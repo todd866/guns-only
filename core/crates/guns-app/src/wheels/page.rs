@@ -223,6 +223,7 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
         // On glass the pedals have their own columns, and the strips keep to the middle.
         // Two in one picture have no map or speed at the foot.
         let dials = if glass.is_some() { 0.0 } else if w.panes() > 1 { 40.0 } else { 330.0 * k };
+        if w.strip.steering(seat).is_some() && !strip.shown() { continue }
         if strip.shown() {
             let layout = cars::draw_strip(o, band, dials, glass.is_some(), device, which);
             if seat == 0 {
@@ -370,6 +371,17 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
     if w.is_open_world() && w.explore.map_view == MapView::Full && !w.is_walking() {
         if let Some(page) = &w.explore.places { return super::places::draw(o,w,page); }
         road_book(o, w);
+        return;
+    }
+    // A staged driver watches the lamps. Keep the other pane usable even if only one driver has stopped.
+    for seat in 0..w.panes() {
+        if let Some((time,best)) = w.strip_time(seat) {
+            let [left,top,right,bottom] = band(o,w.panes(),seat);
+            let k = ((right-left)/510.).min((bottom-top)/720.).min(1.);
+            crate::sheet::strip_time(o,[(left+right)*0.5,top+86.*k],k,time,best);
+        }
+    }
+    if w.panes() == 1 && w.strip.steering(0).is_some() && !w.cars.shown() && w.pad_hint(0).is_none() {
         return;
     }
     // During a flyover each pane follows the traveller, not the parked car.
@@ -796,6 +808,7 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
     for (i, [x, y, width, height]) in areas.into_iter().enumerate() {
         let (x, y, width, height) = (x as f32, y as f32, width as f32, height as f32);
         let mid = x + width * 0.5;
+        if w.strip.steering(i).is_some() && w.pad_hint(i).is_none() { continue }
         let ink = crate::crew::page::COLOURS[i];
         let (device, walking, car, speed) = if i == 0 {
             (w.device, w.is_walking(), w.prompt(), w.car.vel.length())
@@ -987,6 +1000,7 @@ fn event_icon(o:&mut Overlay,at:[f32;2],k:f32,kind:super::events::Kind,won:bool)
 }
 
 fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
+    if w.strip.steering(pane).is_some() { return }
     let split = w.panes() == 2;
     let [x, y, width, height] = guns_render::panes::cut((o.width as u32, HEIGHT as u32), w.panes())[pane];
     let (left, top, width, bottom) = (x as f32, y as f32, width as f32, (y + height) as f32);

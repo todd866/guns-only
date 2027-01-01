@@ -73,6 +73,12 @@ impl Show {
     /// Shadows, the lines of shots, sparks and marks.
     fn flat(&mut self, game: &Shootout) {
         let things = &mut self.things;
+        for part in &game.arena.parts {
+            if part.mid.y <= part.half.y && part.half.x < 1.0 {
+                let p = v3(part.mid.x, 0.065, part.mid.z);
+                things.dark.push(Flat::disc(p, V3::UP, part.half.x as f32 * 1.85, [1.0; 3], 0.55));
+            }
+        }
         for (k, at) in self.drawn.iter().enumerate() {
             let lying = game.fighters[k].lying > 0.5;
             // The shadow of somebody up on the gantry is on the gantry, and of somebody falling fades on the way down.

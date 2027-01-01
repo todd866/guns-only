@@ -273,6 +273,7 @@ impl Sound {
             rolling: wheels.car.vel.length() as f32,
             alive: 1.0,
             stopped: 1.0,
+            snow_crowd: if (0..wheels.panes()).any(|i| wheels.strip_time(i).is_some()) { 0.75 } else { 0. },
             revs: wheels.motor.revs as f32,
             work: wheels.motor.work as f32,
             diesel: if wheels.which == crate::wheels::Which::Tug { 1.0 } else { 0.0 },

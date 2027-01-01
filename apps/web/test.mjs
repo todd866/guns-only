@@ -1,5 +1,5 @@
 // Silent Playwright check of the built site.
-//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|first|pilot|terrain|mail|travel|low|flypast|loop|closed|gravel|drive|duel|foot|day|quad|trail|rejoin|desk|upright|lying] [MAP...]
+//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|first|pilot|terrain|mail|travel|low|flypast|loop|closed|gravel|drive|duel|foot|day|quad|trail|rejoin|desk|upright|lying] [MAP...|desk|upright]
 // SITE comes from build.sh. Default to all demo maps in main.js.
 // Uses software Chromium. Timings do not measure GPU performance.
 import { SLOW } from "./test-menus.mjs";
@@ -15,6 +15,8 @@ import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
 const only = process.argv[4];
 const maps = process.argv.length > 5 ? process.argv.slice(5) : ["canyon", "alaska"];
+// `mail` and `travel` go twice, at a desk and with a thumb on an upright telephone. Named after them, the one alone.
+const kinds = ["desk", "upright"].filter(kind => !process.argv[5] || process.argv[5] === kind);
 await mkdir(out, { recursive: true });
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript" };
 
@@ -104,8 +106,8 @@ try {
   for (const kind of ["desk", "upright", "lying"]) if (wanted(kind)) await visitForTheFirstTime(browser, address, out, watch, kind);
   if (wanted("phone")) await flyWithAThumb(browser, address, out, watch);
   if (wanted("tilt")) await flyByTilting(browser, address, out, watch);
-  if (wanted("mail")) for (const kind of ["desk", "upright"]) await readTheMail(browser, address, out, watch, kind);
-  if (wanted("travel")) for (const kind of ["desk", "upright"]) await goToAlaska(browser, address, out, watch, kind);
+  if (wanted("mail")) for (const kind of kinds) await readTheMail(browser, address, out, watch, kind);
+  if (wanted("travel")) for (const kind of kinds) await goToAlaska(browser, address, out, watch, kind);
   if (wanted("low")) await flyTheLowRoute(browser, address, out, watch);
   if (wanted("flypast")) await flyTheFlypast(browser, address, out, watch);
   if (wanted("loop")) await flyTheLoop(browser, address, out, watch);

@@ -1350,7 +1350,7 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
       color = color * (0.71 + 0.24*diffuser) + vec3f(1.28, 0.012, 0.004) * min(in.lamps, 1.08) * diffuser;
     }
   }
-  color += albedo * headlamps(in.p);
+  color += albedo * (headlamps(in.p) + strip_light(in.p,n));
   if (in.stuff == STAGE_PANEL && dot(in.p,in.p) < 625.) {
     color *= mix(stage_pressing(in.local,footprint),1.,smoothstep(12.,25.,length(in.p)));
   }

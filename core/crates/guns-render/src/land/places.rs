@@ -117,7 +117,11 @@ impl Places {
             super::base::furnish(&mut p, kit, ground, built)?;
             super::city::furnish(&mut p, kit, ground, built)?;
         }
-        map.runways.iter().filter(|r| r.lit).for_each(|r| p.light(r));
+        map.runways.iter().filter(|r| r.lit && !r.closed).for_each(|r| p.light(r));
+        // A taxiway or a live runway may cross a closed one. Leave its full width and shoulders dark.
+        for r in map.runways.iter().filter(|r| r.closed) {
+            p.lamps.retain(|lamp| !on_pavement(r,lamp.at));
+        }
         p.settled = p.standing.len();
         Ok(p)
     }
@@ -367,4 +371,23 @@ impl Places {
         }
         Ok(())
     }
+}
+
+fn on_pavement(r: &Runway, at: V3) -> bool {
+    let ahead = V3::from_heading(r.heading(),0.);
+    let delta = at-r.threshold;
+    let along = delta.dot(ahead);
+    // Seven metres of shoulder on either side, as in runway.wgsl.
+    (-0.5..=r.length+0.5).contains(&along) && delta.dot(V3::UP.cross(ahead)).abs() <= r.width*0.5+7.
+}
+
+#[test]
+fn crossing_lamps_stay_off_the_closed_paving() {
+    let r = maps::ALASKA.runways.iter().find(|r| r.closed).unwrap();
+    for d in [0.,540.,942.,r.length] {
+        for x in [-28.,-5.5,0.,5.5,28.] {
+            assert!(on_pavement(r,r.point(d,x)+V3::UP*0.8));
+        }
+    }
+    assert!(!on_pavement(r,r.point(540.,34.)));
 }

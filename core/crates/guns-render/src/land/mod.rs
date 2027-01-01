@@ -21,6 +21,7 @@ mod neighbourhood;
 mod porches;
 mod paint;
 mod parked;
+pub use parked::{paint as parked_paint, parked_pair};
 mod patches;
 mod places;
 mod plants;
@@ -773,6 +774,15 @@ impl Land {
         // Street lamps on the coast come on at dusk: the lamp, and what it lights of the road.
         let night = (1.0 - (light.sun.y - 0.02) / 0.14).clamp(0.0, 1.0) as f32;
         if night > 0.0 {
+            if *self.map == maps::ALASKA {
+                for foot in guns_world::base::strip_masts() {
+                    let at = foot+V3::UP*24.3;
+                    if (at-eye).length_sq() < 1600.*1600. {
+                        let lamp = places::Lamp { at, radius: 2., color: [1.,0.88,0.73] };
+                        glows.push(lamp.seen_from(eye,8.*night));
+                    }
+                }
+            }
             for &(foot, slope) in &l.street {
                 let away = (foot - eye).length_sq();
                 if away < 1_600.0 * 1_600.0 {
@@ -1024,7 +1034,7 @@ impl Loaded {
                 (V3 { x, y: ground.height(x, z), z }, [lean(6.0, 0.0), lean(0.0, 6.0)])
             })
             .collect();
-        let most_lamps = (places.lamps.len() + MAX_STREET_LAMPS + 2 + 2 * street.len()) * size_of::<Glow>();
+        let most_lamps = (places.lamps.len() + 5 + MAX_STREET_LAMPS + 2 + 2 * street.len()) * size_of::<Glow>();
         let loaded = Loaded {
             other: None, views,
             squares: Squares::new(&ground, budget(gpu).fineness),

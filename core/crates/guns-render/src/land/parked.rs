@@ -21,7 +21,7 @@ pub struct Parked {
 }
 
 /// Its paint: the same as `wall_color` of buildings.wgsl gives to its boxes.
-fn paint(a: f32, b: f32) -> [f32; 3] {
+pub fn paint(a: f32, b: f32) -> [f32; 3] {
     let mix = |p: [f32; 3], q: [f32; 3]| core::array::from_fn(|k| p[k] + (q[k] - p[k]) * b);
     match a {
         a if a < 0.16 => [0.055, 0.10, 0.20],
@@ -62,17 +62,24 @@ impl Parked {
     /// The car and the snow on it. A model's middle is under its back axle, but the boxes are measured from their own.
     fn bodies(&self, winter: bool) -> [Option<Body>; 2] {
         let turn = Quat::from_heading_pitch_bank(self.heading.into(), self.pitch.into(), self.bank.into());
-        let (shape, snow, scale, back) = match self.sort & 3 {
-            0 => (Shape::Car, Shape::CarSnow, 1.0, 1.27),
-            1 => (Shape::Wagon, Shape::WagonSnow, 1.0, 1.27),
-            _ => (Shape::Pickup, Shape::PickupSnow, 0.88, 1.60),
-        };
         let [x, y, z] = self.at.map(f64::from);
-        // What is painted over the ground, a car park among it, lies a little above it.
-        let at = v3(x, y + 0.05, z) - turn.forward() * (back * f64::from(scale));
-        let car = Body { shape, at, turn, scale, tint: self.tint, pose: [0.0; 4], vel: V3::ZERO };
-        [Some(car), (winter && self.sort > 3).then_some(Body { shape: snow, ..car })]
+        let shape = [Shape::Car, Shape::Wagon, Shape::Pickup][(self.sort & 3) as usize];
+        let centre = Body { shape, at: v3(x,y+0.05,z), turn, scale: 1., tint: self.tint, pose: [0.;4], vel: V3::ZERO };
+        let (car,snow) = parked_pair(centre);
+        [Some(car), (winter && self.sort > 3).then_some(snow)]
     }
+}
+
+/// Move from the parking space centre to the model's back axle, including its matching cap of snow.
+pub fn parked_pair(mut car: Body) -> (Body,Body) {
+    let (snow,back) = match car.shape {
+        Shape::Car => (Shape::CarSnow,1.27),
+        Shape::Wagon => (Shape::WagonSnow,1.27),
+        _ => (Shape::PickupSnow,1.60),
+    };
+    if car.shape == Shape::Pickup { car.scale = 0.88; }
+    car.at -= car.turn.forward()*(back*f64::from(car.scale));
+    (car,Body { shape: snow, ..car })
 }
 
 /// The nearest of them as cars, and within how many metres of the eye there is no box left.

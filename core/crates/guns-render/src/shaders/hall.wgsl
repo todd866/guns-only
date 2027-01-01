@@ -42,9 +42,93 @@ fn shade(albedo: vec3f, open: f32, n: vec3f, stuff: u32, solid: f32) -> vec3f {
   return select(albedo * open * indoor(n), albedo * GLOW, stuff == 7u) * LAMPS * solid;
 }
 
-// Its colour is the square root of its light, so that eight bits go further.
-@vertex fn vs_room(@location(0) at: vec3f, @location(1) normal: vec4f, @location(2) color: vec4f) -> Lit {
-  return Lit(eye.view_proj * vec4f(at - eye.at.xyz, 1.0), shade(color.rgb * color.rgb, color.a, normalize(normal.xyz), u32(normal.w * 127.0 + 0.5), 1.0));
+// The static mesh reuses the unused joint pivot for signed box coordinates.
+struct Room {
+  @builtin(position) clip: vec4f,
+  @location(0) light: vec3f,
+  @location(1) p: vec3f,
+  @location(2) n: vec3f,
+  @location(3) local: vec3f,
+  @location(4) @interpolate(flat) kind: u32,
+}
+
+@vertex fn vs_room(@location(0) at: vec3f, @location(1) normal: vec4f, @location(2) color: vec4f,
+                   @location(3) local: vec3f) -> Room {
+  let kind = u32(normal.w * 127.0 + 0.5);
+  let n = normalize(normal.xyz);
+  return Room(eye.view_proj * vec4f(at - eye.at.xyz, 1.0), shade(color.rgb * color.rgb, color.a, n, kind, 1.0),
+              at, n, local, kind);
+}
+
+fn grain(p: vec2f) -> f32 {
+  var a = fract(p.xyx * vec3f(.1031,.103,.0973));
+  a += dot(a, a.yzx + 33.33);
+  return fract((a.x + a.y) * a.z);
+}
+
+fn joint(x: f32, width: f32, pixel: f32) -> f32 {
+  return (1. - smoothstep(width, width + pixel, abs(x))) * width / (width + pixel * .5);
+}
+
+@fragment fn fs_room(i: Room) -> @location(0) vec4f {
+  let p = i.p;
+  let pixel = max(.001, length(fwidth(p)) * .55);
+  let fine = 1. - smoothstep(.012,.065,pixel);
+  let lamp = cos(p.xz * 1.0472) + 1.;
+  let pool = 1. / (1. + dot(lamp, vec2f(1.3,.65)));
+  let gap = vec2f(p.x,14.-p.z);
+  let day = vec3f(.34,.55,.88) / (1. + dot(gap,gap)*.13);
+  var c = i.light * (vec3f(.45,.5,.59) + vec3f(1.12,1.,.79)*pool + day);
+  if i.kind == 7u { return vec4f(i.light,1.); }
+  if i.kind >= 20u {
+    let uv = select(select(i.local.xy,i.local.zy,abs(i.n.x)>.5),i.local.xz,abs(i.n.y)>.5);
+    let edge = 1. - abs(uv);
+    let rim = min(edge.x,edge.y);
+    let strip = fract((uv.y+1.)*3.);
+    let seam = joint(min(strip,1.-strip),.035,pixel*4.);
+    let batten = 1.-smoothstep(.105,.12,rim);
+    let nail = joint(length(vec2f(edge.x-.06,strip-.5)*vec2f(1.,.33)),.017,pixel);
+    if i.kind == 20u {
+      let wood = grain(floor(uv*vec2f(7.,58.)));
+      c *= .82 + .25*wood*fine + .16*fract(floor(uv.y*3.)*.63);
+      c *= mix(1.-seam*.85,1.24,batten);
+      c *= 1.-.6*joint(rim-.12,.009,pixel)-.8*nail;
+    } else if i.kind == 21u && abs(i.n.y)<.5 {
+      let handle = joint(strip-.68,.073,pixel*3.) * (1.-smoothstep(.4,.42,abs(uv.x)));
+      c = mix(c*(1.-.84*seam-.36*batten),vec3f(.52,.54,.53),handle);
+    } else if i.kind == 22u {
+      let net = abs(fract(vec2f(uv.x+uv.y,uv.x-uv.y)*3.)-.5);
+      c *= (.87+.12*sin(uv.y*9.42)+.09*cos(uv.x*6.28))*(1.-.78*joint(min(net.x,net.y),.034,pixel*5.));
+      if i.n.y<.5 && i.local.y< -.8 { c = vec3f(.17,.095,.042)*(1.-seam); }
+    } else {
+      c *= 1.-.46*batten-.46*nail;
+      c += vec3f(.2)*joint(rim-.12,.008,pixel);
+    }
+    c *= smoothstep(-1.3,-.56,i.local.y)*.52+.48;
+  } else if abs(p.y-.06)<.001 && i.n.y>.99 {
+    let slab = abs(fract(p.xz*.25+.5)-.5)*4.;
+    let grit = grain(floor(p.xz*32.))-.5;
+    let tracks = abs(abs(p.x-.55*sin(.24*p.z))-1.6);
+    let walk = min(abs(abs(p.x)-8.), abs(abs(p.z+1.)-11.));
+    let oil = length((p.xz-vec2f(1.,-6.))*vec2f(.83,1.2))+.17*sin(p.x*7.)+.08*sin(p.z*8.);
+    c *= vec3f(.75,.82,.9)*(.93 + .22*grit*fine - .46*joint(min(slab.x,slab.y),.012,pixel));
+    c *= 1.-.26*joint(tracks,.125,pixel)-.49*(1.-smoothstep(.72,1.1,oil));
+    c = mix(c,vec3f(.63,.37,.025)*(.6+pool),joint(walk,.076,pixel)*(.86+.26*grit*fine));
+    // Intersect the mirrored sightline with the plane of the tubes.
+    let ray = p-eye.at.xyz;
+    let hit = p.xz + ray.xz * (7.32/max(.1,-ray.y));
+    let d = cos(hit*1.0472)+1.;
+    let fade = 1.-smoothstep(10.,15.,max(abs(hit.x),abs(hit.y)));
+    c += vec3f(.19,.17,.13)*fade/(1.+dot(d,vec2f(6.,1.5)));
+  } else if abs(abs(p.x)-14.)<.001 || abs(abs(p.z+1.)-15.)<.001 {
+    let u = select(p.x,p.z,abs(i.n.x)>.5);
+    let rib = fract(u*3.);
+    c *= .82+.21*smoothstep(.04,.18,rib)-.31*joint(rib-.84,.07,pixel*3.);
+    if p.y<1.6 { c *= vec3f(.22,.41,.53); }
+    if abs(p.y-1.74)<.055 { c *= vec3f(1.5,.84,.12); }
+    if p.z>13.99 { c *= .72-.45*joint(fract(p.y*.8)-.5,.025,pixel); }
+  }
+  return vec4f(c,1.);
 }
 
 @fragment fn fs_lit(in: Lit) -> @location(0) vec4f { return vec4f(in.light, 1.0); }

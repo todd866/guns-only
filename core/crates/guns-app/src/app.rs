@@ -1839,6 +1839,10 @@ impl App {
             // A rally stage: a gate, and the finish; and a best time on Hatcher Pass that the rally kept before stages were
             // places goes on counting there.
             let (stage_heard, hatcher) = self.wheels.as_mut().map_or_else(|| (Vec::new(), None), |w| (w.take_stage_heard(), w.take_hatcher_best()));
+            if let Some([tick,green]) = self.wheels.as_mut().map(|w| w.strip_cues()) {
+                if tick { self.play(Cue::Back); }
+                if green { self.play(Cue::GatePassed); }
+            }
             for heard in stage_heard {
                 match heard {
                     wheels_stage::Heard::Gate => self.play(Cue::Bing),

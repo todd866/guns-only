@@ -380,6 +380,16 @@ impl Renderer {
             u.shift[2] = r.snow_deep;
             let q = scene.frame.player.att;
             u.craft = [q.x, q.y, q.z, q.w].map(|n| n as f32);
+            if scene.light.sun.y < 0.16 && self.land.ground().is_some_and(|g| *g.map()==guns_world::maps::ALASKA) {
+                let dusk = ((0.16-scene.light.sun.y)/0.14).min(1.) as f32;
+                let feet = guns_world::base::strip_masts();
+                if (feet[2]-scene.camera.eye).length_sq() < 1600.*1600. {
+                    u.floods = feet.map(|at| {
+                        let [x,y,z] = (at+V3::UP*24.3-scene.camera.eye).to_f32();
+                        [x,y,z,dusk]
+                    });
+                }
+            }
             let night = scene.light.sun.y < 0.09;
             // A flyover shares the driver's night sky even when both cars
             // are parked. Only occupied cars supply beams in road_lights.

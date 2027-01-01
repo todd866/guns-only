@@ -127,8 +127,28 @@ fn end_paint(q: vec2f, half: f32, length: f32, name: vec3u, soft: vec2f) -> f32 
   c = mix(vec3f(0.150, 0.145, 0.132) * (0.8 + 0.4 * patchy), c, on_runway);
   let a = band(ax, 0.0, half + SHOULDER - 0.6, max(soft.x, 0.8)) * step(0.0, in.at.y) * step(in.at.y, length);
 
-  // Swept, with what blew back since in streaks across it.
-  c = mix(c, SNOW * 0.9, land.look.w * mix(0.95, 0.16 + 0.55 * smoothstep(0.52, 0.72, stain.g), on_runway));
+  // Wind across the paving. Two different scales break up the ends of each tongue
+  // of snow. The long rubber stains belong to the asphalt alone.
+  var bank = 0.;
+  if (land.look.w > 0.) {
+    let wind = vec2f(in.at.x+0.32*in.at.y,in.at.y-0.32*in.at.x);
+    let coarse = textureSampleLevel(strokes,repeats,wind/vec2f(48.,19.),log2(max(wide*18.,1.))).rg;
+    let fine = textureSampleLevel(strokes,repeats,(wind.yx+coarse)/vec2f(7.,23.),log2(max(wide*44.,1.))).rg;
+    let drift = smoothstep(0.52,0.72,0.56*coarse.g+0.32*fine.r+0.12*patchy);
+    var cover = mix(0.95,0.09+0.42*drift,on_runway);
+    if (closed) {
+      // The plough follows both lanes through the run-out. Its low ridge is outside
+      // the wall, leaving the full lane on the flat, firm runway sheet.
+      let race = smoothstep(425.,490.,in.at.y)*(1.-smoothstep(1110.,1210.,in.at.y));
+      let edge = ax-11.85+(coarse.r-0.5)*1.3+(fine.g-0.5)*0.45;
+      let beyond = smoothstep(-0.74,0.53,edge);
+      bank = race*land.look.w*(1.-smoothstep(0.,0.72+0.38*fine.r,abs(edge)));
+      c *= 1.-0.49*race*land.look.w*(1.-beyond);
+      cover = mix(cover,mix(0.015+0.16*drift,0.94,beyond),race);
+      cover = max(cover,bank);
+    }
+    c = mix(c,SNOW*(0.84+0.12*fine.g),land.look.w*cover);
+  }
 
   var up = vec3f(0.0, 1.0, 0.0);
   var direct = frame.sun.y;
@@ -139,6 +159,11 @@ fn end_paint(q: vec2f, half: f32, length: f32, name: vec3u, soft: vec2f) -> f32 
     up = normalize(vec3f(lane.slope.x,1.,lane.slope.y));
     direct = max(dot(frame.sun.xyz,up),0.);
   }
+  if (bank > 0.) {
+    up = normalize(vec3f(-sign(in.at.x)*bank*0.52,1.,0.));
+    direct = max(0.,dot(frame.sun.xyz,up));
+    c *= 1.-0.18*bank;
+  }
   let o = outlook(place);
   let height = in.p.y + frame.eye.y + fallen(in.p.xz);
   let lit = past_hills(o, height) * jet_shadow(in.p);
@@ -147,6 +172,7 @@ fn end_paint(q: vec2f, half: f32, length: f32, name: vec3u, soft: vec2f) -> f32 
   // The runway covers the ground mesh. Receive both drivers' dipped beams
   // here too, with the same return from reflective paint as the approach road.
   color += c * (1.0 + 0.75 * white * on_runway) * headlamps(in.p);
+  if (closed) { color += c * strip_light(in.p,up); }
   color = misty(color, in.p, place, height, o, sun, lit);
   return vec4f(through_air(color, in.p), a);
 }

@@ -19,6 +19,7 @@ struct Frame {
   road: vec4f,
   headlights: array<vec4f, 2>,
   stops: array<vec4f, 2>,
+  floods: array<vec4f,5>,
   lamp_turns: array<vec4f, 2>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;

@@ -20,6 +20,19 @@ const COATS: [[f32;3];12] = [
     [0.21,0.04,0.14], [0.18,0.19,0.075], [0.55,0.37,0.055], [0.08,0.065,0.16],
 ];
 
+/// A neighbour watching the road. Both panes see the same gestures, independent of the camera.
+pub fn spectator(at: V3, heading: f64, index: usize, time: f64, winter: bool, passing: f64) -> Body {
+    let phase = index as f64 * 2.37;
+    let glance = 0.21*sin(phase+time*0.83);
+    let shift = 0.032*sin(phase+time*1.6);
+    let wave = if index%3 == 1 { passing*(2.45+0.29*sin(phase+time*9.)) } else { 0. };
+    let hood = winter && index%3 != 2;
+    Body { shape: Shape::Person, at, turn: Quat::from_heading_pitch_bank(heading+glance,0.,shift),
+        scale: 0.92+0.025*((index*3)%5) as f32, tint: COATS[index*5%COATS.len()],
+        pose: [0.,if hood { -6. } else { -4. },(0.13+wave) as f32,(0.17+0.12*sin(phase+time)) as f32],
+        vel: V3::ZERO }
+}
+
 fn flat(p: [f64;2]) -> V3 { v3(p[0],0.,p[1]) }
 fn point(p: V3) -> [f64;2] { [p.x,p.z] }
 

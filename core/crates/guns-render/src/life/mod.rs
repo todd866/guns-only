@@ -633,6 +633,18 @@ impl Life {
     }
 
     /// Windows are blended once the land, sky and interior have been drawn.
+    /// Triangles and draws in the current pane's body batches, counting each batch once.
+    pub fn body_geometry(&self) -> (usize,usize) {
+        let mut cost = (0,0);
+        for (k,&(first,end)) in self.batches.iter().enumerate() {
+            if end > first {
+                cost.0 += self.kinds[k/2].spans[k%2].count as usize / 3 * (end-first) as usize;
+                cost.1 += 1;
+            }
+        }
+        cost
+    }
+
     fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>, flat: bool, glass: bool) {
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.set_vertex_buffer(1, self.ones.slice(..));

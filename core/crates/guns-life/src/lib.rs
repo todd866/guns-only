@@ -33,3 +33,4 @@ pub use folk::Temper;
 pub use life::{Happening, Life, What};
 pub use picture::{Body, Picture, Puff, Shape, Sight, Wake};
 pub use sky::Sky;
+pub use townsfolk::spectator;

@@ -259,6 +259,20 @@ fn dipped(p: vec3f, lamp: vec4f, turn: vec4f) -> f32 {
     down * fade / (1.0+0.0012*z*z);
 }
 
+// Apron floods. The street-lamp quadratic falloff modulates the actual surface colour
+// so the same pool can cross the tarmac, a coat, and a passing car.
+fn strip_light(p: vec3f, normal: vec3f) -> vec3f {
+  if (frame.floods[0].w == 0.) { return vec3f(0.); }
+  var power = 0.;
+  for (var i = 0u; i < 5u; i++) {
+    let d = frame.floods[i].xyz - p;
+    let r = max(0., 1.-dot(d.xz,d.xz)/(52.*52.));
+    let diffuse = 0.36+0.64*max(0.,dot(normal,d)*inverseSqrt(max(1.,dot(d,d))));
+    power += r*r*diffuse*smoothstep(0.,12.,d.y)*(1.-smoothstep(27.,45.,d.y));
+  }
+  return vec3f(0.94,0.83,0.69)*power*frame.floods[0].w;
+}
+
 fn headlamps(p: vec3f) -> vec3f {
   let power = driving_dark();
   if (power == 0.0) { return vec3f(0.0); }

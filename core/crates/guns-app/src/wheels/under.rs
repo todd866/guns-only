@@ -381,6 +381,7 @@ impl Near {
                 for k in 0..parts as i32 {
                     let d = (f64::from(k) + 0.5) * long - half[1];
                     let at = [at[0] + s * d, at[1] + c * d];
+                    if base::strip_gate(at) { continue }
                     if !self.gaps.contains(&at) && !self.strips.iter().any(|s| roads::to_line(at, s.a, s.b) < s.half + 0.5 * long + 0.5) {
                         self.solids.push(Solid { at, heading: b.heading.into(), half: [0.3, 0.5 * long], top: land.height(at[0], at[1]) + 2.5, vel: V3::ZERO, who: FENCE });
                     }
