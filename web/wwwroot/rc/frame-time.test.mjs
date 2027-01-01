@@ -114,3 +114,35 @@ test('presentation warm falls back to compile and keeps going when one texture u
   assert.equal(compiled, 1);
   assert.deepEqual(uploaded, ['ok']);
 });
+
+test('opening compiles for the scene pass and restores the previous target before the driver settles', async () => {
+  const scene = {}, camera = {}, buffer = {}, previous = {};
+  let bound = previous, release;
+  const driver = new Promise(resolve => { release = resolve; });
+  const renderer = {
+    getRenderTarget: () => bound,
+    getActiveCubeFace: () => 2,
+    getActiveMipmapLevel: () => 3,
+    setRenderTarget(target, face, level) {
+      bound = target;
+      if (target === previous) assert.deepEqual([face, level], [2, 3]);
+    },
+    compileAsync(root, cam) {
+      assert.equal(root, scene);
+      assert.equal(cam, camera);
+      assert.equal(bound, buffer, 'compile for the composer read buffer');
+      return driver;
+    }
+  };
+  const warming = warmPresentation(renderer, scene, camera, {renderTarget: buffer});
+  assert.equal(bound, previous);
+  release();
+  await warming;
+  delete renderer.compileAsync;
+  renderer.compile = () => {
+    assert.equal(bound, buffer);
+    throw Error('compile failed');
+  };
+  await assert.rejects(warmPresentation(renderer, scene, camera, {renderTarget: buffer}), /compile failed/);
+  assert.equal(bound, previous);
+});

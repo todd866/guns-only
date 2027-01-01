@@ -121,13 +121,23 @@ export function finishSkateparkSurface(geometry, material, paintTexture = null) 
       // Sparse dark pinholes and subtle aggregate, rather than high-contrast gravel.
       const pore = n < 0.025 ? 12 : 0,
         v = grain + mottling - seam - pore;
-      pixels.set([...base.map(c => c + v), 255], i);
+      pixels[i] = base[0] + v;
+      pixels[i + 1] = base[1] + v;
+      pixels[i + 2] = base[2] + v;
+      pixels[i + 3] = 255;
       const bump = 128 + (n - 0.5) * 38 - seam * 2;
-      relief.set([bump, bump, bump, 255], i);
+      // Three reads height from red and perceptual roughness from green.
+      // Keep joints and pores matte while the worn slab reflects a softer highlight.
+      relief[i] = bump;
+      relief[i + 1] = seam || pore ? 248 : 182 + 36 * n + mottling;
+      relief[i + 3] = 255;
     }
   const texture = (data, srgb = false) => {
     const t = new T.DataTexture(data, size, size, T.RGBAFormat);
     t.wrapS = t.wrapT = T.RepeatWrapping;
+    // DataTexture defaults to nearest magnification. At toy height that
+    // turns smooth height gradients into steps under the chase camera.
+    t.magFilter = T.LinearFilter;
     t.generateMipmaps = true;
     t.minFilter = T.LinearMipmapLinearFilter;
     t.anisotropy = 8;
@@ -139,6 +149,8 @@ export function finishSkateparkSurface(geometry, material, paintTexture = null) 
   material.bumpMap = texture(relief);
   material.bumpScale = 0.007;
   material.color.set('#ffffff');
-  material.roughness = 0.82;
+  material.roughnessMap = material.bumpMap;
+  material.roughness = 1;
+  material.metalness = 0;
   material.needsUpdate = true;
 }

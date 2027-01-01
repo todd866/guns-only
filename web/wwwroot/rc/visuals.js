@@ -511,6 +511,8 @@ export async function setupPolish({renderer, scene, camera, indoor, world = fals
   if (grade) composer.addPass(grade);
   composer.addPass(new SMAAPass(w * renderer.getPixelRatio(), h * renderer.getPixelRatio()));
   return {
+    // The scene RenderPass draws into the current read buffer. Later passes swap it.
+    get sceneTarget() { return composer.readBuffer; },
     render: () => composer.render(),
     resize: (W, H) => {
       composer.setSize(W, H);

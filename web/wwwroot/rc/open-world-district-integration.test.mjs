@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {Scene, Texture, TextureLoader} from '../vendor/three.module.js';
+import {prepareDistricts} from './open-world/districts.js';
+import {warmPresentation} from './presentation-warm.mjs';
 import {loadOpenWorld} from './open-world/runtime.js';
 import {DISTRICT_ZONES, districtOffset} from './open-world/district-zones.mjs';
 import {createSession, stepSession, recover} from './physics/session.mjs';
@@ -132,4 +135,30 @@ test('recovery on a high sourced hillside stays above terrain', async () => {
   } finally {
     globalThis.fetch = old;
   }
+});
+
+test('streamed district shaders see one detached mesh at a time and the destination scene', async t => {
+  t.mock.method(globalThis, 'fetch', fetchLocal);
+  t.mock.method(TextureLoader.prototype, 'loadAsync', async () => new Texture());
+  const scene = new Scene(), camera = {}, warmed = [];
+  const renderer = {
+    compile(mesh, cam, target) {
+      warmed.push({mesh, cam, target, attached: !!mesh.parent?.parent});
+    }
+  };
+  const districts = await prepareDistricts({addTri() {}, addQuad() {}}, {eager: []});
+  t.after(() => districts.dispose());
+  await districts.attach(scene);
+  await districts.loadRest(mesh => warmPresentation(renderer, mesh, camera, {targetScene: scene}));
+  const roots = scene.children.filter(o => o.name.startsWith('District_'));
+  assert.equal(roots.length, Object.keys(DISTRICT_ZONES).length + 1);
+  const meshes = roots.flatMap(root => root.children);
+  assert.ok(meshes.length > roots.length);
+  assert.equal(warmed.length, meshes.length);
+  warmed.forEach(({mesh, cam, target, attached}, i) => {
+    assert.equal(mesh, meshes[i]);
+    assert.equal(cam, camera);
+    assert.equal(target, scene);
+    assert.equal(attached, false);
+  });
 });
