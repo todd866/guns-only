@@ -26,6 +26,15 @@ def fetch(url, digest):
     return data
 
 
+def apache():
+    """The Apache License 2.0 as published. The repository keeps one copy, with its example filled in for another library."""
+    licenses = Path(__file__).resolve().parents[2] / "web/wwwroot/vendor/three/licenses"
+    text = (licenses / "BASIS_UNIVERSAL_APACHE-2.0.txt").read_text()
+    if text.count("2019-2026 Binomial LLC") != 1:
+        raise ValueError("The license text has changed")
+    return text.replace("2019-2026 Binomial LLC", "[yyyy] [name of copyright owner]")
+
+
 def pack(out):
     out.mkdir(parents=True, exist_ok=True)
     bundle = fetch("https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.22-rc.20250304.tgz",
@@ -37,7 +46,7 @@ def pack(out):
         for name in archive.getnames():
             if name.startswith("package/wasm/") or name == "package/vision_bundle.mjs":
                 (out / Path(name).name.replace(".mjs", ".js")).write_bytes(archive.extractfile(name).read())
-    (out / "LICENSE-APACHE.txt").write_bytes(Path(__file__).with_name("vision-license.txt").read_bytes())
+    (out / "LICENSE-APACHE.txt").write_text(apache())
     (out / "NOTICE.txt").write_text("MediaPipe Tasks Vision and Face Landmarker, Google. https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker\n")
 
 

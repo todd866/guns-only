@@ -7,6 +7,12 @@ needs:
 skills: rust, javascript
 files: work/home-1.md
 ---
+## Why
+Good work on older branches reaches no player until it is in the one line everybody plays.
+
+## Good looks like
+Every branch in the table is either brought in, or has a reason a reader can check for leaving it out.
+
 ## Branch review
 
 Counts include shared history on each side branch outside the merged line. The rows overlap.
@@ -38,7 +44,7 @@ of the first recovered change. The requested `f16-in` reference was unavailable.
 | jet-round-audio53 | 191 | Brought `0b8ba88da` for passing rounds. Kept the current firing controls. | A close miss sounds once on the correct side as the pilot turns. |
 | story/ether-crossing | 5 | Left because the ferry strike and supernatural backstory expand the wider world beyond the grounded opening. | No new story or on-screen words. |
 
-## Checks
+## Prove it
 
 The initial app and renderer run stopped at the word test. The inherited ski label introduced an
 unlisted word. Restoring the existing label fixed it without changing the test or its list.

@@ -187,7 +187,9 @@ fn driver(w: &Wheels, seat: usize) -> Option<(Device, Which, &cars::Strip, &less
     };
     let free = !w.is_walking() && w.craft().is_none() && jet.is_none() && w.explore.kart.is_none() && w.winter.is_none()
         && (seat == 0 || w.companion().is_some_and(|c| c.person().is_none()));
-    (free && w.pad_hint(seat).is_none()).then(|| (device, which, strip, learned, stuck, learned.part(device)))
+    // Somebody who has put the controller down is asked back at the foot, and shown nothing else there.
+    let here = w.companion().is_none() || w.world.as_ref().is_none_or(|world| world.games.connected[seat]);
+    (free && here && w.pad_hint(seat).is_none()).then(|| (device, which, strip, learned, stuck, learned.part(device)))
 }
 
 /// The band one driver's picture fills: left, top, right and bottom.

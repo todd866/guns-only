@@ -1,9 +1,9 @@
 title: One page for every ride on the ski hill
-area: pages
+area: teaching
 rank: 120
 size: 3h
 state: done
-branch: sub/skipage
+needs:
 skills: rust, words
 files: core/crates/guns-app/src/wheels/winter/page.rs
 ---
