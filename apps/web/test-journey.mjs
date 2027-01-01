@@ -659,21 +659,27 @@ export async function goOnFoot(browser, address, out, watch) {
   // Day one obstacles from the mail.
   assert((await now()).things > 9, JSON.stringify(await now()));
   await picture("1-road");
-  const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
+  /** So many tenths of a second for each of two pictures, and then it waits for whoever looks: hurried on meanwhile, a quick machine
+   *  would drive for a second between two looks with the wheel held over. */
+  const go = tenths => page.evaluate(async n => {
+    window.game.hurry(n);
+    for (let i = 0; i < 2; i++) await new Promise(done => requestAnimationFrame(done));
+    window.game.hurry(0);
+  }, tenths);
   const done = [], began = Date.now();
   let pictures = 0, since = 0;
   let s;
-  for (const end = Date.now() + SLOW * 900_000; (s = await now()).offer !== undefined; await nextPicture(), pictures++) {
+  for (const end = Date.now() + SLOW * 900_000; (s = await now()).offer !== undefined; pictures++) {
     well();
     assert(Date.now() < end, `still at it: ${JSON.stringify(s)}`);
     const wanted = s.leg === 0 ? (s.line >= 0 ? "SHOW YOUR ID" : s.left < 14 ? "GET OUT" : null) : "CLIMB IN";
     if (s.offer && s.offer === wanted) {
       await hold([]);
-      await hurry(1);
       console.log(`foot: ${s.offer}, ${pictures} pictures, ${((Date.now() - began) / 1000).toFixed()} s`);
       await picture(`${done.push(s.offer) + 1}-${s.offer.toLowerCase().replaceAll(" ", "-")}`);
       await page.keyboard.press("Space");
       for (let i = 0; i < 3; i++) await nextPicture();
+      await go(1);
       since = pictures;
       continue;
     }
@@ -685,18 +691,17 @@ export async function goOnFoot(browser, address, out, watch) {
     const fast = s.leg === 0 && s.line < 0 && s.left < 9 ? 0 : s.leg === 0 ? Math.min(11, 0.32 * Math.max(stop, 0) + 0.8, Math.abs(s.aside) > 0.25 ? 6 : 11) : Infinity;
     // On foot the arrows point where he goes, as he sees it.
     const off = s.leg > 0 && s.offer !== "GET IN" ? Math.abs(s.aside) : 0;
-    const go = off > 2 ? "ArrowDown" : off > 1.2 ? null : s.speed < fast ? "ArrowUp" : s.speed > fast + 1 ? "ArrowDown" : null;
-    await hold([go, turn].filter(Boolean));
+    const pedal = off > 2 ? "ArrowDown" : off > 1.2 ? null : s.speed < fast ? "ArrowUp" : s.speed > fast + 1 ? "ArrowDown" : null;
+    await hold([pedal, turn].filter(Boolean));
     // The first of each way with real keys, and the end of it. What is between goes by unseen, a few seconds between pictures:
     // all of it would take most of an hour drawn in software.
     if (pictures - since > 6 && (s.leg === 0 ? stop > 25 : s.left > 20)) {
       await hold([]);
       await page.evaluate(() => window.game.fly_on(3));
     }
-    await hurry(2);
+    await go(s.leg === 0 && turn ? 1 : 2);
   }
   await hold([]);
-  await hurry(0);
   await nextPicture();
   await picture("5-jet");
   assert.deepEqual(done, ["SHOW YOUR ID", "GET OUT", "CLIMB IN"]);
