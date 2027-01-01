@@ -716,6 +716,12 @@ fn seward(args: &[String]) {
                 tour.push((name,[-39_445.,-9_970.],Some(heading),14.,0.15));
             }
         }
+        // Off the road and round in the snow, for the ruts behind the wheels.
+        for (name,hour) in [("ruts",14.),("ruts-late",16.)] {
+            if args.get(4).is_some_and(|names| names.split(',').any(|n| n == name)) {
+                tour.push((name,[-32_070.,-18_640.],Some(12.),hour,0.15));
+            }
+        }
         // Waiting at the line of the drag strip, by day and under its lights.
         if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("strip"))) {
             let (at,heading) = guns_app::wheels::strip::lane(0,-2.);
@@ -738,7 +744,8 @@ fn seward(args: &[String]) {
             let toward = heading.map_or_else(|| milepost(p).heading, deg);
             // Parked is where it says, not on the nearest road.
             let parked = name.ends_with("-parked");
-            let (at,heading,_) = if parked { (p,toward,0.) } else { snap_to_road(p,toward,&ground).expect("a road at every stop") };
+            let ruts = name.starts_with("ruts");
+            let (at,heading,_) = if parked || ruts { (p,toward,0.) } else { snap_to_road(p,toward,&ground).expect("a road at every stop") };
             let mut w = Wheels::free_drive(&ground,None);
             if name=="thaw-slide" { w.change(&ground); w.change(&ground); }
             w.stand(at,heading,&ground);
@@ -747,9 +754,9 @@ fn seward(args: &[String]) {
             app.drive(w);
             stage.cut_pair(&mut app, other.as_mut());
             let slide = name=="thaw-slide";
-            for i in 0..if slide { 185 } else { 90 } {
+            for i in 0..if slide { 185 } else if ruts { 250 } else { 90 } {
                 time += 1./50.;
-                let steer = if slide && i>=154 { 0.85 } else { 0. };
+                let steer = if slide && i>=154 { 0.85 } else if ruts && i>=90 { 0.6 } else { 0. };
                 let view = if name=="driver-seat" && i==12 { button::R3 } else { 0 };
                 app.advance(time,&DeviceInput { left:[steer,0.], buttons:view, pressed:view,
                     triggers: [0.,if parked {0.} else if slide {1.} else {0.55}], ..pad });
@@ -836,6 +843,22 @@ fn seward(args: &[String]) {
                 continue;
             }
             snap(&mut stage,&mut app,name);
+            if ruts {
+                use guns_core::{Quat,V3};
+                use guns_render::guns_life::Shape;
+                let marks: Vec<_> = app.driving().unwrap().bodies().into_iter().filter(|b| b.shape==Shape::Skid).collect();
+                let car = app.driving().unwrap().car.pos;
+                println!("{name}: {} pieces of rut, the truck at {car:?}",marks.len());
+                let mark = marks.iter().filter(|m| (m.at-car).length()>9.).min_by(|a,b| (a.at-car).length().total_cmp(&(b.at-car).length())).expect("a rut behind the truck");
+                let mut scene = app.scene();
+                for (part,off,wide) in [("close",V3::from_heading(0.7,0.)*2.2+V3::UP*1.6,50.),("above",V3::from_heading(3.2,0.)*9.+V3::UP*7.,60.)] {
+                    scene.camera.eye = mark.at+off;
+                    scene.camera.att = Quat::look(mark.at-scene.camera.eye,V3::UP);
+                    scene.camera.fov_y = deg(wide);
+                    for _ in 0..4 { stage.draw(&scene); }
+                    stage.picture(&scene).save(&format!("{dir}/{name}-{part}.png"));
+                }
+            }
             let count = app.life().unwrap().last_picture().bodies.iter()
                 .filter(|b| b.shape == guns_render::guns_life::Shape::Person && b.pose[1]<=-4.).count();
             println!("{name}: {count} pedestrians");

@@ -28,7 +28,7 @@ impl Player {
         let mut app = App::new(Box::new(LAND.clone()), format!("begun yes\nview chase\nover alaska-knik\n{saved}").as_bytes(), false);
         app.set_far(true);
         app.set_shape((1_920, 1_080));
-        for craft in [Craft::Heron, Craft::Swift, Craft::Cub] {
+        for craft in Craft::LATER {
             app.arrives(craft, true);
         }
         app.open_front();

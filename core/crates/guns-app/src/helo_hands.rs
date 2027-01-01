@@ -283,6 +283,7 @@ impl HeloHands {
             self.glance = !self.glance;
         }
         if self.help == Help::Easy {
+            if self.eased { self.look.turn(held.look, dt); }
             // Flown for the player: the left stick says which way to go (the stick forward is ahead, which to the law of one thumb
             // is the cyclic forward), the right stick up and down asks to climb, and across turns. Nothing of it stays, and nobody
             // has to trim it.

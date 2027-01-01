@@ -65,9 +65,11 @@ pub fn lamps(
     // strength, so with distance it is let grow to what the eye makes of it.
     let back = world.point(v3(0.0, 1.0, -2.5) * scale);
     let strobe = if flashing && jet.alive && jet.side != Side::Player { STROBE } else { 0.0 };
-    let nose = world.point(v3(0.0, -1.1, 5.4) * scale);
+    let tandem = jet.kind == guns_core::JetKind::Gunship;
+    let nose = world.point(if tandem { v3(0.0, -1.08, 3.15) } else { v3(0.0, -1.1, 5.4) } * scale);
     let ahead = math::smoothstep(world.direction(V3::FORWARD).dot(-nose.unit_or(V3::UP)), 0.80, 0.995);
     let landing = if jet.surfaces.gear > 0.98 && jet.running > 0.9 && jet.alive { LANDING * ahead } else { 0.0 };
+    let landing = if tandem { landing * (0.13 - 0.12 * math::smoothstep(sun.y, -0.02, 0.16)) } else { landing };
     // The painted surfaces already reflect the sun. In the clear sight
     // keep the extra glint as compact as the daytime strobe.
     let radius = if fighter { strobe_radius(world.origin, sun.y) } else { carries(world.origin) };

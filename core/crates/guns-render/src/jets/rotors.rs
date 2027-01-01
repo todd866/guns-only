@@ -20,6 +20,8 @@ pub enum Turning {
     Blade(u8),
     Tail,
     Tailplane,
+    Optics,
+    Strut(usize),
     /// Left, right and tail.
     Wheel(u8),
     /// Left and right.
@@ -43,6 +45,10 @@ impl Turning {
             "blade_4" => Turning::Blade(3),
             "tail_rotor" => Turning::Tail,
             "tailplane" => Turning::Tailplane,
+            "optics" | "mount" => Turning::Optics,
+            "leg_main_l" => Turning::Strut(0),
+            "leg_main_r" => Turning::Strut(1),
+            "leg_tail" => Turning::Strut(2),
             "wheel_main_l" => Turning::Wheel(0),
             "wheel_main_r" => Turning::Wheel(1),
             "wheel_tail" => Turning::Wheel(2),
@@ -80,6 +86,11 @@ impl Turning {
         match self {
             // Anticlockwise from above is backwards about "up" in these axes.
             Turning::Hub => about(-r.turn[0] as f64),
+            Turning::Optics => Affine::about(V3::UP, r.look[0] as f64).of(&Affine::about(V3::RIGHT, -r.look[1] as f64)),
+            Turning::Strut(k) => {
+                let length = if k == 2 { 1.36 } else { 1.061 };
+                Affine { y: V3::UP * (1.0 - r.squash[k] as f64 / length), ..Affine::IDENTITY }
+            }
             Turning::Tail => about(-r.turn[1] as f64),
             Turning::Blade(k) => {
                 let round = r.turn[0] as f64 + k as f64 * math::FRAC_PI_2;
@@ -176,6 +187,7 @@ const PICTURE: f64 = 1.0 / 60.0;
 pub fn discs(jet: &JetFrame, world: &Affine) -> impl ExactSizeIterator<Item = DiscUniforms> {
     let r = &jet.surfaces.rotors;
     let mut out = Vec::with_capacity(2);
+    let tandem = jet.kind == JetKind::Gunship;
     let row = |v: V3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
     if jet.kind == JetKind::Cub {
         if r.spin[0] >= 4.0 * BLUR {
@@ -197,9 +209,9 @@ pub fn discs(jet: &JetFrame, world: &Affine) -> impl ExactSizeIterator<Item = Di
         // Over the tail, and then to the right.
         let (back, right) = (V3 { x: 0.0, y: s, z: -c }, V3::RIGHT);
         out.push(DiscUniforms {
-            middle: row(world.point(HUB), 8.178),
+            middle: row(world.point(HUB), if tandem { 7.3152 } else { 8.178 }),
             x: row(world.direction(back), 1.4),
-            y: row(world.direction(right), 0.527),
+            y: row(world.direction(right), if tandem { 0.533 } else { 0.527 }),
             z: row(world.direction(axis), r.spin[0] as f64 * PICTURE),
             lie: [r.turn[0], r.cone, r.forward, r.left],
             paint: [0.022, 0.023, 0.024, 0.945],
@@ -207,11 +219,11 @@ pub fn discs(jet: &JetFrame, world: &Affine) -> impl ExactSizeIterator<Item = Di
         });
     }
     if r.spin[1] >= 4.0 * BLUR {
-        let (s, c) = math::sin_cos(CANT);
+        let (s, c) = math::sin_cos(if tandem { 0.0 } else { CANT });
         let axis = V3 { x: c, y: s, z: 0.0 };
         let (back, up) = (-V3::FORWARD, V3 { x: -s, y: c, z: 0.0 });
         out.push(DiscUniforms {
-            middle: row(world.point(TAIL_HUB), 1.676),
+            middle: if tandem { row(world.point(guns_core::v3(-0.42, 1.76, -8.7)), 1.4) } else { row(world.point(TAIL_HUB), 1.676) },
             x: row(world.direction(back), 0.22),
             y: row(world.direction(up), 0.25),
             z: row(world.direction(axis), r.spin[1] as f64 * PICTURE),

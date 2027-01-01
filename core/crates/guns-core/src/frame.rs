@@ -43,6 +43,7 @@ pub enum JetKind {
     Signer,
     /// Something on four wheels. It is drawn with the people and the traffic, not here.
     Car,
+    Gunship,
 }
 
 impl JetKind {
@@ -137,6 +138,8 @@ pub struct Signs {
 /// The moving parts of a helicopter, for drawing. Angles in radians. All zero on anything else.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rotors {
+    /// Nose optics azimuth and elevation, radians.
+    pub look: [f32; 2],
     /// How far the main and tail rotors have turned, and how fast they turn, rad/s. The main rotor starts
     /// with a blade over the tail and goes anticlockwise seen from above.
     pub turn: [f32; 2],

@@ -6,6 +6,8 @@ struct Meter {
   stops: atomic<i32>,
   count: atomic<i32>,
   exposure: f32,
+  // How much warmer than white the sunlit snow is, in stops between red and blue, as far as the eye takes it for white.
+  warm: f32,
 }
 struct Finish {
   // grey, tunnel, red, awake: see PilotFrame.
@@ -24,6 +26,8 @@ const DUSK = 1.5;
 // And for a sun low enough to look into.
 const LOW_SUN = 0.5;
 const SNOW_ALLOWED = 0.6;
+// Nobody takes snow under a low sun for sand: the eye makes it white again, all but a little. (judgement)
+const SNOW_IS_WHITE = 0.6;
 
 @compute @workgroup_size(8, 8) fn look(@builtin(global_invocation_id) id: vec3u) {
   let uv = (vec2f(id.xy) + 0.5) / EYE_ACROSS;
@@ -62,6 +66,9 @@ fn enclosed() -> f32 {
   let low = 1.0 - smoothstep(0.05, 0.35, frame.sun.y);
   let dusk = 1.0 - smoothstep(-0.1, 0.03, frame.sun.y);
   let wanted = exp2(-2.0 - 0.82 * day - narrowed * (1.0 - inside) + WHITEOUT * inside - DUSK * dusk - LOW_SUN * low) * frame.lens.w;
+  // Snow lies every way, so more of it faces the sun than level ground does. As the sun goes down the colours stay as they are.
+  let sunlit = ambient[10].rgb * max(frame.sun.y, 0.35) + ambient[0].rgb;
+  meter.warm = clamp(log2(max(sunlit.r, 1e-4) / max(sunlit.b, 1e-4)), 0.0, 2.0) * SNOW_IS_WHITE * frame.white.z * smoothstep(0.03, 0.10, frame.sun.y);
   // Eyes close quickly against glare and open slowly in the dark. A cloud is crossed in a second, so
   // inside one they may not dawdle.
   // Retain the road paint and instrument detail when the unlit sky fills the view.

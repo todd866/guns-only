@@ -241,6 +241,9 @@ pub(crate) fn strip_time(seconds: f64) -> String {
 
 pub(crate) fn kart_place(place: usize) -> String { place.to_string() }
 
+pub const TANDEM: &str = "ATTACK HELICOPTER";
+pub const LOW_FLIGHT: &str = "LOW FLIGHT";
+
 #[cfg(test)]
 mod tests {
     use super::*;

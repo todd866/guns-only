@@ -205,7 +205,7 @@ fn every_activity_can_be_read() {
             app.set_shape((1920, 1080));
             app.advance(0.0, &hands(device, 8.0));
             app.fly_to(go, &hands(device, 8.0));
-            for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
+            for craft in Craft::LATER { app.arrives(craft, true); }
             for frame in 1..1500 {
                 let t = f64::from(frame) / 60.0;
                 app.advance(t, &hands(device, t));
@@ -260,6 +260,35 @@ fn hardware_hint(text: &str) -> bool {
          "TRIGGER", "KEYBOARD", "GAMEPAD", "PRESS SPACE", "ARROW KEYS"].iter().any(|key| upper.contains(key))
 }
 
+/// The page begins before every aircraft has come over the line, and says so on the way.
+#[test]
+fn what_is_still_on_its_way_can_be_read_on_a_phone() {
+    let lands = [country("world"), alaska()];
+    let (mut found, mut said) = (BTreeMap::new(), 0);
+    for (shape, edges) in [((390, 844), [0.0, 47.0, 0.0, 34.0]), ((844, 390), [47.0, 0.0, 47.0, 21.0])] {
+        for go in Go::all().filter(|go| Craft::LATER.contains(&go.craft())) {
+            let word = go.word().unwrap_or("?");
+            let land = lands.iter().find(|l| guns_app::Land::map(*l) == go.map()).unwrap().clone();
+            let mut app = App::new(Box::new(land), b"begun yes", false);
+            app.set_glass(Some(guns_app::Glass { tall: shape.1 as f32, edges }));
+            app.set_shape(shape);
+            let still = DeviceInput { device: Device::Touch as u32, ..Default::default() };
+            app.advance(0.0, &still);
+            app.fly_to(go, &still);
+            for frame in 1..900 {
+                app.advance(f64::from(frame) / 60.0, &still);
+                if frame % 30 != 0 { continue; }
+                let overlay = app.overlay(shape);
+                said += u32::from(overlay.labels().iter().any(|(words, _)| words.to_uppercase().contains("ON ITS WAY")));
+                inspect(&overlay, &format!("{word} {}", if shape.0 < shape.1 { "upright" } else { "lying" }), &mut found);
+            }
+        }
+    }
+    assert!(said > 100, "said {said} times");
+    for (what, times) in &found { println!("{times:5} {what}"); }
+    assert!(found.is_empty(), "{} things cannot be read", found.len());
+}
+
 /// Every activity on glass in both orientations.
 #[test]
 fn every_activity_can_be_read_on_a_phone() {
@@ -275,7 +304,7 @@ fn every_activity_can_be_read_on_a_phone() {
             let still = DeviceInput { device: Device::Touch as u32, ..Default::default() };
             app.advance(0.0, &still);
             app.fly_to(go, &still);
-            for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
+            for craft in Craft::LATER { app.arrives(craft, true); }
             for frame in 1..1800 {
                 app.advance(f64::from(frame) / 60.0, &still);
                 if frame % 30 != 0 { continue; }
@@ -308,7 +337,7 @@ fn a_thumb_on_the_word_menu_opens_it() {
             let still = DeviceInput { device: Device::Touch as u32, ..Default::default() };
             app.advance(0.0, &still);
             app.fly_to(go, &still);
-            for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
+            for craft in Craft::LATER { app.arrives(craft, true); }
             for frame in 1..240 { app.advance(f64::from(frame) / 60.0, &still); }
             if app.page() != Page::Flying { continue; }
             let o = app.overlay(shape);
@@ -386,7 +415,7 @@ fn the_tower_does_not_speak_to_the_next_flight() {
     let map = guns_app::Land::map(&land);
     let mut app = App::new(Box::new(land.clone()), b"begun yes", false);
     app.set_shape((1920, 1080));
-    for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
+    for craft in Craft::LATER { app.arrives(craft, true); }
     let still = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
     let mut t = 0.0;
     for go in Go::all().filter(|go| go.map() == map && *go != Go::Day) {

@@ -103,7 +103,7 @@ impl Hangar {
         let family = self.skins.len();
         let aircraft = files.kinds.iter().map(|(kind, models)| Aircraft::load(gpu, *kind, models, family)).collect::<Result<Vec<_>, _>>()?;
         // Only the player's jet is ever seen close enough for the largest pictures on the small machine.
-        let own = files.kinds.iter().any(|(kind, _)| matches!(kind, JetKind::F15EX | JetKind::Heron | JetKind::Swift | JetKind::Cub | JetKind::Signer));
+        let own = files.kinds.iter().any(|(kind, _)| matches!(kind, JetKind::F15EX | JetKind::Gunship | JetKind::Heron | JetKind::Swift | JetKind::Cub | JetKind::Signer));
         let skip = usize::from(gpu.quality.detail == 0 && !own);
         let texture = Texture::new(gpu, files.detail, skip)?;
         let skins = files.colors.iter().map(|(livery, file)| Ok((*livery, texture.skin(gpu, layout, sheen, file, false)?))).collect::<Result<Vec<_>, ModelError>>()?;

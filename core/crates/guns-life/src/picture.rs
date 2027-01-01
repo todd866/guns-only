@@ -148,11 +148,11 @@ pub enum Shape {
     TalusA, TalusB, TalusC, TalusD,
     RoughSign, TrailRock, Ruts, Ford, TimberBridge, LookoutBench,
     /// Only in car parks: see guns-models/src/living/parked.rs.
-    Plough, GritBin, PloughTrim, PloughGear, PloughGlass, Blade, Beacon, Chains, RoadSnow, SnowPost, ServiceStar, Yard, YardLit, Wagon, WagonSnow, CarSnow, PickupSnow, KartTyre, Kerb, KartSign, KartStand,
+    Plough, GritBin, PloughTrim, PloughGear, PloughGlass, Blade, Beacon, Chains, RoadSnow, SnowPost, ServiceStar, Yard, YardLit, Wagon, WagonSnow, CarSnow, PickupSnow, KartTyre, Kerb, KartSign, ParkedTandem, KartStand,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 220] = [
+    pub const ALL: [Shape; 221] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
@@ -179,7 +179,7 @@ impl Shape {
         Shape::DragTree, Shape::TreeBulb, Shape::StripWall, Shape::StripLine, Shape::StripSign, Shape::StripTurn,
         Shape::TalusA, Shape::TalusB, Shape::TalusC, Shape::TalusD,
         Shape::RoughSign, Shape::TrailRock, Shape::Ruts, Shape::Ford, Shape::TimberBridge, Shape::LookoutBench,
-        Shape::Plough, Shape::GritBin, Shape::PloughTrim, Shape::PloughGear, Shape::PloughGlass, Shape::Blade, Shape::Beacon, Shape::Chains, Shape::RoadSnow, Shape::SnowPost, Shape::ServiceStar, Shape::Yard, Shape::YardLit, Shape::Wagon, Shape::WagonSnow, Shape::CarSnow, Shape::PickupSnow, Shape::KartTyre, Shape::Kerb, Shape::KartSign, Shape::KartStand,
+        Shape::Plough, Shape::GritBin, Shape::PloughTrim, Shape::PloughGear, Shape::PloughGlass, Shape::Blade, Shape::Beacon, Shape::Chains, Shape::RoadSnow, Shape::SnowPost, Shape::ServiceStar, Shape::Yard, Shape::YardLit, Shape::Wagon, Shape::WagonSnow, Shape::CarSnow, Shape::PickupSnow, Shape::KartTyre, Shape::Kerb, Shape::KartSign, Shape::ParkedTandem, Shape::KartStand,
     ];
 
     /// These shell batches reserve pose[1] for road film. Only the clear

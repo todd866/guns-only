@@ -16,6 +16,7 @@ pub(crate) mod winter;
 mod sea;
 pub use sea::Craft;
 mod wingman;
+mod tandem;
 mod navigation;
 mod places;
 mod plough;
@@ -542,6 +543,8 @@ impl Companion {
 /// What a person walking up to a car in the open world finds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
+    /// A fighter that stands about: he climbs in and flies.
+    Jet([f64; 2]),
     Current,
     Fleet(usize),
     Lot([f64; 2], f64),
@@ -554,6 +557,7 @@ struct OpenWorld {
     walk: Walk,
     roads: Option<std::sync::Arc<guns_render::guns_world::roads::Roads>>,
     air: [Option<Box<wingman::Wingman>>; 2],
+    stand: Option<tandem::Stand>,
     vessel: Option<sea::Vessel>,
     joined: bool,
     easy_jet: bool,
@@ -1366,6 +1370,10 @@ pub struct Wheels {
     strip: strip::Strip,
     track: Option<Box<karting::Track>>,
     pickup: Option<pickup::Pickup>,
+    /// The jet he came in, where it was parked.
+    own_jet: Option<JetFrame>,
+    /// He has climbed into a jet: see [`Wheels::take_jet`].
+    climbed_in: bool,
 }
 
 impl Wheels {
@@ -1392,6 +1400,7 @@ impl Wheels {
             pads: Default::default(),
             walk: Walk::default(),
             air: [None, None],
+            stand: tandem::Stand::new(land),
             vessel: None,
             joined: false,
             easy_jet: false,
@@ -1514,6 +1523,7 @@ impl Wheels {
             pads: Default::default(),
             walk: Walk::default(),
             air: [None, None],
+            stand: tandem::Stand::new(land),
             vessel: None,
             joined: false,
             easy_jet: false,
@@ -1584,6 +1594,8 @@ impl Wheels {
             scuffs: 0,
             sky: DriveSky::default(),
             pickup: None,
+            own_jet: None,
+            climbed_in: false,
             explore: {
                 let mut ex = Exploration::default();
                 ex.region = land.map();
@@ -1898,6 +1910,17 @@ impl Wheels {
     pub fn stand_among(&mut self, all: Vec<Solid>) {
         self.parked = all;
         self.parked.extend_from_slice(&self.roadside);
+        self.parked.extend(self.own_jet.iter().flat_map(|jet| aircraft(jet.kind, jet.pos, jet.att.forward().heading(), V3::ZERO, OWN_JET)));
+    }
+
+    /// Whether he has climbed into a jet since anybody asked.
+    pub(crate) fn take_jet(&mut self) -> bool {
+        std::mem::take(&mut self.climbed_in)
+    }
+
+    /// The car stays where it is while he flies, and he is beside it when he comes again.
+    pub(crate) fn left_for_the_jet(&self) -> DriveSave {
+        DriveSave { at: [self.car.pos.x, self.car.pos.z], heading: self.car.att.forward().heading(), level: Some(self.car.floor().y), ..self.snapshot() }
     }
 
     pub(crate) fn jet_help(&mut self, easy: bool) {
@@ -2182,6 +2205,13 @@ impl Wheels {
         for (i, parked) in w.fleet.iter().enumerate() {
             offer(parked.solid(), Target::Fleet(i), parked.which.drive_prompt());
         }
+        // One seat, and only for somebody who is here alone.
+        if seat == 0 && w.companion.is_none() {
+            for s in self.parked.iter().filter(|s| is_a_fighter(s.who)) {
+                // Anywhere beside it will do: nobody looks for the ladder.
+                offer(Solid { half: s.half.map(|h| h + 1.5), ..*s }, Target::Jet(s.at), "FLY");
+            }
+        }
         for s in near.solids.iter().filter(|s| s.who == 2) {
             if w.taken.iter().any(|t| sq(t[0] - s.at[0]) + sq(t[1] - s.at[1]) < 1.0) {
                 continue;
@@ -2198,13 +2228,14 @@ impl Wheels {
         let at = match target {
             Target::Current => car_solid(&self.companion()?.car).at,
             Target::Fleet(i) => self.world.as_ref()?.fleet[i].solid().at,
-            Target::Lot(at,_) => at,
+            Target::Lot(at,_) | Target::Jet(at) => at,
         };
         Some((target,at))
     }
 
     /// The action offered right now: getting out when stopped, or getting into a nearby car while on foot.
     pub fn prompt(&self) -> Option<&'static str> {
+        if self.at_tandem(0) { return Some(crate::words::TANDEM); }
         self.world.as_ref()?;
         if self.is_walking() {
             self.nearby_car(0).map(|(_, label)| label).or_else(|| self.door(0).filter(|(_, open)| *open).map(|(door, _)| door.name))
@@ -2236,6 +2267,10 @@ impl Wheels {
     }
 
     fn board(&mut self, seat: usize, target: Target, land: &dyn Land, input: &DeviceInput) {
+        if let Target::Jet(_) = target {
+            self.climbed_in = true;
+            return;
+        }
         let split = self.panes() == 2;
         let Some(w) = &mut self.world else { return };
         let (car,which,near) = if seat == 0 { (&self.car,self.which,&self.near) } else {
@@ -2247,6 +2282,7 @@ impl Wheels {
         let chosen = match target {
             Target::Current => old,
             Target::Fleet(i) => std::mem::replace(&mut w.fleet[i],old),
+            Target::Jet(_) => old,
             Target::Lot(at, heading) => {
                 w.fleet.push(old);
                 w.taken.push(at);
@@ -2499,7 +2535,8 @@ impl Wheels {
         }
         let touched = picked.is_none() && self.device == Device::Touch
             && input.pressed & button::A != 0
-            && crate::glass::under(&page::action_box(wide, glass), wide, input);
+            // Beside a truck that waits for him there is nothing else to tap.
+            && (self.pickup_ready() || crate::glass::under(&page::action_box(wide, glass), wide, input));
         if self.is_walking() {
             self.hoots = false;
             if let Some(w) = &mut self.world {
@@ -3178,6 +3215,7 @@ impl Wheels {
 
     fn draw_cars(&self, pane: usize, walking: bool, mut partner: Option<&mut Vec<Body>>) -> Vec<Body> {
         let mut all: Vec<Body> = self.trail.lines(self.time).chain(self.trail.stones(self.time)).collect();
+        if let Some(stand) = self.world.as_ref().and_then(|w| w.stand) { all.push(stand.body()); }
         if let Some(v) = self.world.as_ref().and_then(|w| w.vessel.as_ref()) { v.bodies(&mut all); }
         let driving = self.jet_for(0).is_none() && !walking && self.craft().is_none();
         let p1_inside = driving && pane == 0 && self.inside;
@@ -3212,7 +3250,7 @@ impl Wheels {
                 all.extend(parts);
             }
         };
-        add(&mut all, 0, car_bodies(self.which, &self.shown, p1_inside, driving || self.pickup.is_some(), Some((&self.motor, self.hands.back)), &self.car,
+        add(&mut all, 0, car_bodies(self.which, &self.shown, p1_inside, driving || self.is_fetched(), Some((&self.motor, self.hands.back)), &self.car,
             Finish { wear: self.wear, buggy: if self.panes() == 2 { GLACIER } else { SUNSET } }));
         if let Some(w) = &self.world {
             let rain = if self.is_open_world() { self.sky.road_weather(self.car.pos).1 } else { 0. };
@@ -3338,6 +3376,13 @@ pub fn aircraft(kind: JetKind, at: V3, heading: f64, vel: V3, who: u32) -> Vec<S
     } else {
         vec![part(0.0, 0.0, [1.1, 9.0]), part(0.0, -2.0, [6.5, 1.9]), part(0.0, -7.6, [4.2, 1.0])]
     }
+}
+
+/// The jet he came in, and the first of those that stand about.
+const OWN_JET: u32 = 9_499;
+/// Whether this is a fighter on the ramp, and not one of the big ones.
+fn is_a_fighter(who: u32) -> bool {
+    who == OWN_JET || who.checked_sub(OWN_JET + 1).and_then(|k| base::PARKED.get(k as usize)).is_some_and(|p| !p.kind.is_heavy())
 }
 
 /// Those that stand about at home.

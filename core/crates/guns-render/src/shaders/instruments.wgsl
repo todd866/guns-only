@@ -276,6 +276,46 @@ fn flight_display(uv: vec2f, screen: u32, pixel: f32, vertical: vec3f,
                   data: vec4f, readings: vec4f, air: vec4f, approach: vec4f, motion: vec4f, systems: vec4f) -> vec3f {
   // An unpowered Eagle screen reflects ambient light but emits none.
   if (data.w == -2.0) { return vec3f(0.0); }
+  if (data.w == 5.0) {
+    let q = uv*2.0-1.0;
+    let ink = vec3f(0.35,1.3,0.82);
+    let gold = vec3f(1.3,0.86,0.18);
+    let edge = clamp(pixel,0.006,0.03);
+    // The left display in the back seat, and the one between the grips in front.
+    if (screen == 1u || screen == 2u) {
+      // North-up strip map. The shoreline follows the highway survey along Turnagain Arm.
+      let coast = array<vec2f,9>(vec2f(-42,-18),vec2f(-35,-29),vec2f(-31,-33),vec2f(-27,-35),
+        vec2f(-23,-36.6),vec2f(-19,-36.5),vec2f(-15,-39),vec2f(-10,-43),vec2f(0,-42));
+      let point = air.xy*0.001 + q*vec2f(10,-10);
+      var color = vec3f(0.015,0.075,0.057);
+      for (var i=1u;i<9u;i++) {
+        let a = coast[i-1u];
+        let b = coast[i];
+        if (point.x>=a.x && point.x<b.x) {
+          let y = mix(a.y,b.y,(point.x-a.x)/(b.x-a.x));
+          if (point.y<y) { color = vec3f(0.014,0.093,0.19); }
+          if (abs(point.y-y)<0.12) { color = ink*0.7; }
+        }
+      }
+      let r = length(q);
+      if (abs(r-0.44)<edge || abs(r-0.89)<edge) { color += ink*0.31; }
+      let along = vec2f(sin(readings.z),-cos(readings.z));
+      let f = dot(q,along);
+      if (abs(f)<0.14 && abs(dot(q,vec2f(along.y,-along.x))) < (0.15-f)*0.38) { color=gold; }
+      if (distance(point,vec2f(-36.53,-6.81))<0.42 || distance(point,vec2f(32.86,30.30))<0.42) { color=ink; }
+      return color;
+    }
+    let y = dot(q,vec2f(-sin(data.z),cos(data.z)))-data.y*1.65;
+    var c = select(vec3f(0.17,0.093,0.041),vec3f(0.035,0.18,0.37),y<0.0);
+    if (abs(y)<edge || (abs(q.x)<0.22 && abs(fract(y*3.5+0.5)-0.5)<edge*3.5)) { c=ink; }
+    if (abs(q.y)<0.024 && abs(q.x)<0.32) { c=gold; }
+    if (abs(q.y)>0.68) { c=vec3f(0.012,0.032,0.038); }
+    c += ink*digits((q-vec2f(-0.57,-0.83))/0.157,readings.x,3u,edge*5.0,false);
+    c += ink*digits((q-vec2f(0.5,-0.83))/0.157,readings.y,5u,edge*5.0,false);
+    c += gold*digits((q-vec2f(-0.67,0.83))/0.157,data.x*100.0,3u,edge*5.0,false);
+    if (abs(q.y-0.83)<0.052 && q.x> -0.32 && q.x<data.x*1.15-0.32) { c=gold; }
+    return c;
+  }
   // The data window and left MFD occupy disjoint parts of one sheet.
   let window = screen == 1u && uv.y < 0.25;
   var p = uv * 2.0 - 1.0;

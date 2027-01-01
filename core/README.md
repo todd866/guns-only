@@ -178,6 +178,10 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   game: the menu, the wait and each trip.
 - `guns helo all DIRECTORY` draws it, `guns helo clearing DIRECTORY` flies a sortie and keeps pictures, and
   `guns helo time` times them.
+- `guns gunship DIRECTORY` draws eleven views of the tandem helicopter at 1280 by 720 in each light and quality.
+  To repeat a few, append a quality (`tv` or `mac`), a day (`snow`, `dusk`, `summer` or `night`) and view names.
+  For example, `guns gunship target/views tv snow pilot front turn` gives both seats and the bank over the arm.
+  These are staged pictures. The flight and boarding tests are in the two `tests/gunship.rs` files.
 - The ship's blocks are written twice: `helo/deck.rs` to stand on, and the model's `build.py` to look at.
 - `guns-app/src/scene` has what is flown on somebody's voice: `hover.rs`, a square to stay over, and `lift.rs`, a winch whose
   hook the pilot cannot see. `patter.rs` makes the operator's calls from the true gap, `voice.rs` says them one at a time,

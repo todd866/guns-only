@@ -312,7 +312,7 @@ impl Jets {
             // The first shadow map is the player's even when he is out of the picture. From his seat
             // the cockpit has it, and what he sees of his jet takes the next.
             let slot = usize::from(inside) + if jet.id == player.id { 0 } else { self.ranks.of(jet.id).saturating_add(1) };
-            let show = if own && matches!(jet.kind, JetKind::Heron | JetKind::F15EX) { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else if jet.surfaces.signs.apart { Show { crew: false, ..Show::ALL } } else { Show::ALL };
+            let show = if own && matches!(jet.kind, JetKind::Gunship | JetKind::Heron | JetKind::F15EX) { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else if jet.surfaces.signs.apart { Show { crew: false, ..Show::ALL } } else { Show::ALL };
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
             let level = if own && jet.kind == JetKind::Cub { 0 } else if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
             self.place(&view, jet, *aircraft, seen, level, &show, slot, shading.contains(&jet.id));
@@ -514,7 +514,7 @@ fn glass(kind: JetKind) -> [f32; 4] {
     match kind {
         // Thick acrylic, a little smoky.
         JetKind::F22 => [0.82, 0.85, 0.84, 0.05],
-        JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
+        JetKind::Gunship | JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
         // Flat, thin and a little scratched.
         JetKind::Cub => [0.90, 0.93, 0.92, 0.05],
         // Clear, and scratched by ten thousand students.
@@ -534,7 +534,7 @@ fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
         // Flat paint, so that nothing glints.
         JetKind::F22 => [0.03, 0.50, 0.0, 0.0],
-        JetKind::Heron => [0.03, 0.52, 0.0, 0.0],
+        JetKind::Gunship | JetKind::Heron => [0.03, 0.52, 0.0, 0.0],
         JetKind::Ship => [0.03, 0.46, 0.0, 0.0],
         // Gloss paint, polished by students.
         JetKind::Swift => [0.045, 0.16, 0.0, 0.0],

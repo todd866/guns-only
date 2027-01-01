@@ -98,6 +98,10 @@ pub struct Shown<'a> {
     pub landed: Option<(Landing, Touchdown)>,
     /// And whether he can drive back to the ramp from there.
     pub way_back: bool,
+    /// What the next press does, when there is one thing to do and no list: home, or out of the jet.
+    pub asks: Option<&'static str>,
+    /// The jet brings itself down to the runway after a fight, and he may lean on it.
+    pub brought: bool,
     /// Calibrated airspeed to raise the nose at, m/s.
     pub rotate: f64,
     /// The mission being flown.
@@ -168,6 +172,10 @@ impl Shown<'_> {
             && matches!(item, Item::Compass | Item::Speed | Item::Height | Item::Power
                 | Item::Ladder | Item::Ground | Item::Load | Item::Runway)
         {
+            return true;
+        }
+        // Out of a fight and on the way down to land, whatever he has been taught.
+        if self.brought && !matches!(item, Item::Load | Item::Power) {
             return true;
         }
         // Open air, dogfights, rejoins and duels always show speed and power so the power bar is always readable.
@@ -388,7 +396,13 @@ pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> O
         }
     }
     let centre = o.width * 0.5;
-    if let Some((landing, touchdown)) = s.landed.filter(|_| s.menu.page == Page::Flying && s.crashed.is_none()) {
+    if let Some(what) = s.asks {
+        crate::dogfight::page::ask(&mut o, what, s.device);
+        if let Some((landing, _)) = s.landed {
+            let k = s.glass.map_or(1.0, |g| g.unit() / 1.6);
+            o.text(&format!("{}   {}", landing.reason, landing.grade), [centre, guns_render::overlay::HEIGHT * 0.86 - 76.0], Align::Middle, 26.0 * k, WHITE);
+        }
+    } else if let Some((landing, touchdown)) = s.landed.filter(|_| s.menu.page == Page::Flying && s.crashed.is_none()) {
         match &s.glass {
             Some(g) => glass::landed(&mut o, g, &landing, &touchdown),
             None => landed(&mut o, s.device, s.way_back, &landing, &touchdown),
@@ -640,7 +654,7 @@ fn circuit_strip(o: &mut Overlay, s: &Shown, guided: bool) {
 
 fn note(o: &mut Overlay, s: &Shown, words: &str, ink: Ink) {
     if let Some(g) = &s.glass {
-        return glass::note(o, g, words, if ink == AMBER { AMBER } else { WHITE }, draws_hands(s));
+        return glass::note(o, g, words, if ink == AMBER { AMBER } else { WHITE }, draws_hands(s), combiner::projected(s));
     }
     if let Some((on,action)) = words.split_once(": ")
         && matches!(on,"Ⓐ" | "ENTER" | "MIDDLE" | "THE MIDDLE" | "PLAY / PAUSE" | "HOLD D-PAD DOWN")
@@ -1147,6 +1161,10 @@ fn angle_bracket(o: &mut Overlay, [x, y]: [f32; 2], k: f32, slow: f32, ink: Ink)
 /// The one thing to do next, on the ground and round the circuit.
 fn advice(s: &Shown) -> Option<(String, Ink)> {
     let (jet, a) = (&s.frame.player, &s.frame.approach);
+    // It lands itself: there is nothing to be told.
+    if s.brought {
+        return None;
+    }
     let per = |pad: &'static str, remote: &'static str, touch: &'static str, keys: &'static str| match s.device {
         Device::Pad => pad,
         Device::Remote => remote,
@@ -1684,6 +1702,7 @@ pub mod words {
             (true, true) => TILTED[1],
             (true, false) => TILTED[0],
             (_, true) if s.menu.crew => in_crew(s.device),
+            (_, true) if s.helo.is_some_and(|h| h.hands.eased) => in_tandem(s.device),
             (_, true) => in_helicopter(s.device),
             // With the jet's own stick in the hands the card is the one for flying it that way, whatever help is set.
             _ if s.own && s.fight.0.phase.has_him() && matches!(s.device, Device::Keyboard | Device::None) => {
@@ -1963,6 +1982,35 @@ pub mod words {
                 ("I J K L", "LOOK ROUND"),
                 ("C", "COCKPIT OR CHASE VIEW"),
                 ("R", "START AGAIN"),
+            ],
+        }
+    }
+
+    /// The attack helicopter: flown for the player on every device, so the sticks only say which way to go.
+    pub fn in_tandem(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[
+                ("LEFT STICK", "GO THAT WAY. LET GO TO STOP"),
+                ("RIGHT STICK UP / DOWN", "UP / DOWN"),
+                ("RIGHT STICK LEFT / RIGHT", "TURN"),
+                ("HOLD RB: RIGHT STICK", "LOOK ROUND"),
+                ("R3", "COCKPIT OR CHASE VIEW"),
+            ],
+            Device::Remote => remote::card(Part::Tandem),
+            Device::Touch => &[
+                ("SLIDE A THUMB", "GO THAT WAY"),
+                ("LIFT YOUR THUMB", "IT STOPS"),
+                ("+ / -", "UP / DOWN"),
+                ("SLIDE A SECOND THUMB", "TURN"),
+                ("TAP", "THE MENU"),
+            ],
+            _ => &[
+                ("ARROWS", "GO THAT WAY. LET GO TO STOP"),
+                ("W / S", "UP / DOWN"),
+                ("A / D", "TURN"),
+                ("SPACE", "KEEP THIS SPEED"),
+                ("I J K L", "LOOK ROUND"),
+                ("C", "COCKPIT OR CHASE VIEW"),
             ],
         }
     }
@@ -2253,6 +2301,8 @@ mod tests {
                                 runway: Some(runway),
                                 landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
                                 way_back: false,
+                                asks: None,
+                                brought: false,
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0, false),
@@ -2365,6 +2415,8 @@ mod tests {
                                 runway: Some(runway),
                                 landed: Some((touchdown.landing(), touchdown)),
                                 way_back: false,
+                                asks: None,
+                                brought: false,
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0, false),

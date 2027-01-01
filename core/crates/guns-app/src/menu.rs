@@ -225,6 +225,10 @@ pub enum Go {
     /// One flies and one works the winch.
     Crew,
     Hover,
+    Turnagain,
+    TandemRamp,
+    TandemArm,
+    TandemValley,
     Storm,
     /// And the ones that somebody talks the player through.
     Still,
@@ -285,7 +289,7 @@ pub enum Go {
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 61] = [
+    const WORDS: [(&str, Go); 65] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -316,6 +320,10 @@ impl Go {
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
         ("canyon-heli-crew", Go::Crew),
+        ("alaska-tandem", Go::Turnagain),
+        ("alaska-tandem-ramp", Go::TandemRamp),
+        ("alaska-tandem-arm", Go::TandemArm),
+        ("canyon-tandem", Go::TandemValley),
         ("canyon-heli-free", Go::Hover),
         ("canyon-storm", Go::Storm),
         ("alaska-heli-hover", Go::Still),
@@ -366,6 +374,10 @@ impl Go {
             Go::Rescue => Sortie::winch(),
             Go::Crew => Crew::sortie(),
             Go::Hover => Sortie::home(),
+            Go::Turnagain => Sortie::gunship((-26_952.0,-37_100.0), 106.0, 35.0),
+            Go::TandemRamp => Sortie::gunship(Sortie::APRON, 5.0, 0.0),
+            Go::TandemArm => Sortie::gunship((-39_000.0,1_000.0), 67.0, 65.0),
+            Go::TandemValley => Sortie::gunship(Sortie::home().from, 20.0, 0.0),
             Go::Storm => Sortie { speed: 26.0, height: 105.0, calm: true, livery: guns_core::Livery::Navy, ..Sortie::home() },
             Go::Still | Go::Lift | Go::Dusk | Go::Snow | Go::Auto => Scene::sortie(self.scene()?),
             _ => return None,
@@ -374,7 +386,9 @@ impl Go {
 
     /// What flies it.
     pub fn craft(self) -> Craft {
-        if self.sortie().is_some() {
+        if matches!(self, Go::Turnagain | Go::TandemRamp | Go::TandemArm | Go::TandemValley) {
+            Craft::Gunship
+        } else if self.sortie().is_some() {
             Craft::Heron
         } else if matches!(self, Go::Gravel | Go::AirRace) {
             Craft::Cub
@@ -497,6 +511,7 @@ impl Go {
             Go::Rescue => "RESCUE A SWIMMER",
             Go::Crew => "THE HOIST",
             Go::Hover => "FREE FLIGHT",
+            Go::Turnagain | Go::TandemRamp | Go::TandemArm | Go::TandemValley => crate::words::TANDEM,
             Go::Storm => "STORM WINGS",
             Go::Still => "LEARN TO HOVER",
             Go::Lift => "WINCH BY VOICE",
@@ -508,7 +523,7 @@ impl Go {
 
     /// There is something for a second person to do in it.
     pub fn takes_two(self) -> bool {
-        matches!(self, Go::Crew | Go::Back | Go::Pair | Go::NoRadio | Go::Tow | Go::AirRace | Go::SpaceCoop | Go::SpaceMatch | Go::GoldRun)
+        matches!(self, Go::Turnagain | Go::TandemRamp | Go::TandemArm | Go::TandemValley | Go::Crew | Go::Back | Go::Pair | Go::NoRadio | Go::Tow | Go::AirRace | Go::SpaceCoop | Go::SpaceMatch | Go::GoldRun)
     }
 
     /// What the player does, in one plain line. Nothing in it that the flight does not do.

@@ -703,9 +703,12 @@ def export():
     for s in [-1,1]:
         side(s)
     gear(0,5.25,.26,'nose')
+    write_glb(OUT/f'f15_lod{level}.glb')
+
+def write_glb(path):
     data = bytearray()
     mats = ['skin','plain']+list(MATERIAL.values())
-    scene = dict(asset=dict(version='2.0'),scene=0,scenes=[dict(nodes=list(range(len(nodes))))],nodes=nodes,
+    scene = dict(asset=dict(version='2.0'),scene=0,scenes=[dict(nodes=[i for i in range(len(nodes)) if not any(i in n.get('children',[]) for n in nodes)])],nodes=nodes,
                  materials=[dict(name=m) for m in mats],meshes=[],accessors=[],bufferViews=[])
     def accessor(values,kind):
         values = np.asarray(values,dtype='<u2' if kind=='SCALAR' else '<f4')
@@ -742,7 +745,7 @@ def export():
     result = struct.pack('<4sIII4s',b'glTF',2,28+len(header)+len(data),len(header),b'JSON')+header
     result += struct.pack('<I4s',len(data),b'BIN\0')+data
     print(level,total,len(result))
-    (OUT/f'f15_lod{level}.glb').write_bytes(result)
+    path.write_bytes(result)
 
 if __name__=='__main__':
     if 'paint' not in sys.argv:

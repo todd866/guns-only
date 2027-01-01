@@ -139,9 +139,13 @@ pub const STANDS: f64 = -LEGS[0].foot.y;
 
 impl Helo {
     pub fn new(start: Start, wind: V3, day: Atmosphere) -> Helo {
-        let mass = EMPTY_KG + CREW_KG + start.cargo + start.fuel;
+        Self::of(&UTILITY, start, wind, day)
+    }
+
+    pub fn of(make: &'static Make, start: Start, wind: V3, day: Atmosphere) -> Helo {
+        let mass = make.empty + make.crew + start.cargo + start.fuel;
         let density = day.at(start.pos.y).density;
-        let mut rotor = Rotor::hovering(mass * G0, density);
+        let mut rotor = Rotor::for_make(make, mass * G0, density);
         if start.parked {
             (rotor.inflow, rotor.thrust, rotor.cone) = (0.0, 0.0, 0.0);
         }
@@ -158,7 +162,7 @@ impl Helo {
             rotor,
             tail_rotor: TailRotor::default(),
             power: if start.parked { 3e5 } else { 1.3e6 },
-            available: 2.0 * power::ENGINE,
+            available: 2.0 * make.engine,
             governor: 0.0,
             needed: if start.parked { 3e5 } else { 1.3e6 },
             tailplane: deg(tail::tailplane_target((start.vel - wind).length())),
@@ -180,7 +184,7 @@ impl Helo {
     }
 
     pub fn mass(&self) -> f64 {
-        EMPTY_KG + CREW_KG + self.cargo + self.fuel
+        self.rotor.make.empty + self.rotor.make.crew + self.cargo + self.fuel
     }
     pub fn air(&self) -> Air {
         self.day.at(self.pos.y)
@@ -193,11 +197,11 @@ impl Helo {
     }
     /// Rotor speed as the pilot reads it, 1 for all of it.
     pub fn rotor_speed(&self) -> f64 {
-        self.rotor.omega / main::OMEGA
+        self.rotor.omega / self.rotor.make.omega
     }
     /// Torque as the pilot reads it, both engines together.
     pub fn torque(&self) -> f64 {
-        self.power / power::FULL / self.rotor_speed().max(0.3)
+        self.power / self.rotor.make.full / self.rotor_speed().max(0.3)
     }
     /// The most torque the gearbox is cleared for at this speed.
     pub fn torque_limit(&self) -> f64 {
@@ -258,7 +262,7 @@ impl Helo {
         let air = self.air();
         let hub = self.place(main::HUB);
         // The rotor meets what is over its whole disc, not what one point of it meets.
-        let felt = air::over_disc(wind, hub, self.att.right(), self.att.forward(), main::RADIUS);
+        let felt = air::over_disc(wind, hub, self.att.right(), self.att.forward(), self.rotor.make.radius);
         self.velocity_in_air = self.vel - felt;
         let body_v = self.att.unrotate(self.velocity_in_air);
         let above = (hub.y - below.under(hub).height).max(1.0);
@@ -290,16 +294,16 @@ impl Helo {
             moment += arm(at, f);
         };
 
-        let (f, turn) = tail::body(body_v - wash * (1.0 - 0.6 * smoothstep(back, 1.5, 6.0)), air.density, self.extra_drag);
+        let (f, turn) = tail::body(body_v - wash * (1.0 - 0.6 * smoothstep(back, 1.5, 6.0)), air.density, self.extra_drag + self.rotor.make.drag);
         add(body::AT, f);
         let there = |at: V3, share: f64| body_v + turning(self.rates, at) - wash * share;
         // The tailplane comes into the wake between about 15 and 30 knots, and lifts the nose.
         let bathed = 1.5 * smoothstep(back, 0.4, 1.0) * (1.0 - 0.55 * smoothstep(back, 2.0, 7.0));
-        add(fins::PLANE, tail::plane(there(fins::PLANE, bathed), self.tailplane, air.density));
+        add(self.rotor.make.plane, tail::plane(there(self.rotor.make.plane, bathed), self.tailplane, air.density, self.rotor.make.plane_area));
         add(fins::FIN, tail::fin(there(fins::FIN, 0.0), air.density));
         let pedal = (-self.servos.yaw + tail_mix() * (self.servos.collective - 0.5) * 2.0).clamp(-1.0, 1.0);
-        let push = self.tail_rotor.step(pedal, there(data::tail::HUB, 0.0), air.density, self.rotor_speed(), dt);
-        add(data::tail::HUB, push);
+        let push = self.tail_rotor.step(self.rotor.make, pedal, there(self.rotor.make.tail_hub, 0.0), air.density, self.rotor_speed(), dt);
+        add(self.rotor.make.tail_hub, push);
         if let Some((at, f)) = pull {
             add(at, self.att.unrotate(f));
         }
@@ -355,7 +359,7 @@ impl Helo {
         let forward = deg(if s.pitch < 0.0 { -s.pitch * main::FORWARD.0 } else { -s.pitch * main::FORWARD.1 });
         let right = deg(s.roll * main::SIDEWAYS);
         let (sp, cp) = sin_cos(main::PHASE);
-        Swash { collective: deg(lerp(main::COLLECTIVE.0, main::COLLECTIVE.1, s.collective)), forward: forward * cp + right * sp, right: right * cp - forward * sp }
+        Swash { collective: deg(lerp(main::COLLECTIVE.0, if self.rotor.make == &GUNSHIP { 30.0 } else { main::COLLECTIVE.1 }, s.collective)), forward: forward * cp + right * sp, right: right * cp - forward * sp }
     }
 
     /// A stalled blade or a rotor in its own wake shakes the whole aircraft.
@@ -380,11 +384,11 @@ impl Helo {
         let omega = self.rotor.omega;
         let working = self.engines.iter().filter(|e| **e).count() as f64 * f64::from(u8::from(self.fuel > 0.0));
         // Thin or hot air feeds an engine less: surrogate, near the published hover ceilings.
-        self.available = working * power::ENGINE * (air.pressure / 101_325.0) * (1.0 - 0.0065 * (air.temperature - 288.15));
+        self.available = working * self.rotor.make.engine * (air.pressure / 101_325.0) * (1.0 - 0.0065 * (air.temperature - 288.15));
         let turning = self.rotor.torque * omega + self.tail_rotor.power.max(0.0);
         let needed = turning.max(0.0) / power::GEARS + power::EXTRAS * f64::from(u8::from(omega > 5.0));
         self.needed += (needed - self.needed) * lag(dt, 0.12);
-        let slow = 1.0 - omega / main::OMEGA;
+        let slow = 1.0 - omega / self.rotor.make.omega;
         self.governor = (self.governor + slow * 6e6 * dt).clamp(-4e5, 4e5);
         let asked = (self.needed + self.governor + slow * 1.2e7).clamp(0.0, self.available);
         let tau = if asked > self.power { 0.28 } else { 0.22 };
@@ -394,12 +398,12 @@ impl Helo {
         }
         let through = (self.power - power::EXTRAS).max(0.0) * power::GEARS - turning;
         // Gears and pumps slow it once it is off the engines and standing still.
-        self.rotor.omega = (omega + through / (omega.max(3.0) * main::SPIN_INERTIA) * dt - 0.02 * dt).max(0.0);
+        self.rotor.omega = (omega + through / (omega.max(3.0) * self.rotor.make.spin_inertia) * dt - 0.02 * dt).max(0.0);
     }
 
     fn turn(&mut self, m: V3, dt: f64) {
-        let size = self.mass() / REFERENCE_KG;
-        let [ix, iy, iz, ixz] = [IXX, IYY, IZZ, IXZ].map(|i| i * size);
+        let size = self.mass() / self.rotor.make.reference;
+        let [ix, iy, iz, ixz] = self.rotor.make.inertia.map(|i| i * size);
         let V3 { x: p, y: q, z: r } = self.rates;
         let l = m.x + (iy - iz) * q * r + ixz * p * q;
         let n = m.z + (ix - iy) * p * q - ixz * q * r;
@@ -443,7 +447,7 @@ impl Helo {
             let hub = self.place(main::HUB);
             for k in 0..8 {
                 let (s, c) = sin_cos(k as f64 * core::f64::consts::FRAC_PI_4);
-                let tip = hub + self.att.rotate(v3(s, self.rotor.cone + self.rotor.left * s - self.rotor.forward * c, c)) * main::RADIUS;
+                let tip = hub + self.att.rotate(v3(s, self.rotor.cone + self.rotor.left * s - self.rotor.forward * c, c)) * self.rotor.make.radius;
                 if tip.y < below.under(tip).height {
                     self.broken.get_or_insert(Broken::Rotor);
                 }

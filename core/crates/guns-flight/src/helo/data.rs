@@ -169,3 +169,53 @@ pub fn hardest_landing(mass: f64) -> f64 {
 }
 /// Never faster than this [3], m/s indicated.
 pub const NEVER_EXCEED: f64 = 193.0 * guns_core::units::KT;
+
+/// SI except for the additive equivalent flat plate area (square feet, like the body tables).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Make {
+    pub empty: f64,
+    pub crew: f64,
+    pub reference: f64,
+    pub inertia: [f64; 4],
+    pub engine: f64,
+    pub full: f64,
+    pub radius: f64,
+    pub blades: f64,
+    pub chord: f64,
+    pub omega: f64,
+    pub spin_inertia: f64,
+    pub flap_inertia: f64,
+    pub flap_moment: f64,
+    pub tail_hub: V3,
+    pub tail_radius: f64,
+    pub tail_omega: f64,
+    pub tail_cant: f64,
+    pub tail_solidity: f64,
+    pub plane: V3,
+    pub plane_area: f64,
+    pub drag: f64,
+}
+
+pub const UTILITY: Make = Make {
+    empty: EMPTY_KG, crew: CREW_KG, reference: REFERENCE_KG, inertia: [IXX, IYY, IZZ, IXZ],
+    engine: power::ENGINE, full: power::FULL,
+    radius: main::RADIUS, blades: main::BLADES, chord: main::CHORD, omega: main::OMEGA,
+    spin_inertia: main::SPIN_INERTIA, flap_inertia: main::FLAP_INERTIA, flap_moment: main::FLAP_MOMENT,
+    tail_hub: tail::HUB, tail_radius: tail::RADIUS, tail_omega: tail::OMEGA, tail_cant: tail::CANT,
+    tail_solidity: tail::SOLIDITY, plane: fins::PLANE, plane_area: fins::PLANE_AREA, drag: 0.0,
+};
+
+pub const GUNSHIP: Make = Make {
+    empty: 5165.0, crew: 200.0, reference: 6838.0, inertia: [5400.0, 41000.0, 39500.0, 1550.0],
+    engine: 1994.0 * HP, full: 2800.0 * HP,
+    radius: 24.0 * FT, blades: 4.0, chord: 0.533, omega: 289.0 * PI / 30.0,
+    spin_inertia: 8200.0, flap_inertia: 1550.0, flap_moment: 340.0,
+    tail_hub: v3(-0.42, 1.76, -8.7), tail_radius: 1.4, tail_omega: 147.0, tail_cant: 0.0,
+    tail_solidity: 0.20, plane: v3(0.0, -0.08, -8.1), plane_area: 3.2, drag: 11.0,
+};
+
+impl Default for &'static Make {
+    fn default() -> Self {
+        &UTILITY
+    }
+}

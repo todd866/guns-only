@@ -16,23 +16,23 @@ pub struct TailRotor {
 impl TailRotor {
     /// `pedal` is -1 right pedal's end of its travel .. 1 left's. `v` is its velocity through the air in
     /// body axes. Returns the force on the hub.
-    pub fn step(&mut self, pedal: f64, v: V3, density: f64, speed: f64, dt: f64) -> V3 {
-        let (s, c) = sin_cos(tail::CANT);
+    pub fn step(&mut self, make: &super::data::Make, pedal: f64, v: V3, density: f64, speed: f64, dt: f64) -> V3 {
+        let (s, c) = sin_cos(make.tail_cant);
         let axis = v3(c, s, 0.0);
-        let tip = (speed * tail::OMEGA * tail::RADIUS).max(5.0);
+        let tip = (speed * make.tail_omega * make.tail_radius).max(5.0);
         let climb = v.dot(axis);
         let across = v.reject(axis).length();
         let mu2 = sq(across / tip);
         let pitch = deg(lerp(tail::PITCH.0, tail::PITCH.1, 0.5 + 0.5 * pedal.clamp(-1.0, 1.0)));
         const SLOPE: f64 = 5.73;
-        let most = 0.12 * tail::SOLIDITY;
-        let ct = (0.5 * tail::SOLIDITY * SLOPE * (pitch / 3.0 * (1.0 + 1.5 * mu2) - 0.5 * (climb + self.inflow) / tip)).clamp(-most, most);
-        let q = density * tail::AREA * tip * tip;
+        let most = 0.12 * make.tail_solidity;
+        let ct = (0.5 * make.tail_solidity * SLOPE * (pitch / 3.0 * (1.0 + 1.5 * mu2) - 0.5 * (climb + self.inflow) / tip)).clamp(-most, most);
+        let q = density * (guns_core::math::PI * make.tail_radius * make.tail_radius) * tip * tip;
         self.thrust = ct * q;
         let through = (sq(across) + sq(climb + self.inflow)).sqrt().max(3.0);
-        let target = 1.2 * self.thrust / (2.0 * density * tail::AREA * through);
+        let target = 1.2 * self.thrust / (2.0 * density * (guns_core::math::PI * make.tail_radius * make.tail_radius) * through);
         self.inflow += (target - self.inflow) * lag(dt, 0.06);
-        self.power = (self.thrust * (climb + self.inflow)).max(-0.5 * q * tip * 0.002) + tail::SOLIDITY * 0.011 / 8.0 * (1.0 + 4.7 * mu2) * q * tip;
+        self.power = (self.thrust * (climb + self.inflow)).max(-0.5 * q * tip * 0.002) + make.tail_solidity * 0.011 / 8.0 * (1.0 + 4.7 * mu2) * q * tip;
         let free = 1.0 - tail::BLOCKED * (1.0 - smoothstep(across, 0.0, 30.0 * KT));
         axis * (self.thrust * free)
     }
@@ -89,7 +89,7 @@ fn wing(alpha: f64, slope: f64) -> (f64, f64) {
 }
 
 /// Force of the tailplane, set `up` radians leading edge up, at `fins::PLANE`.
-pub fn plane(v: V3, up: f64, density: f64) -> V3 {
+pub fn plane(v: V3, up: f64, density: f64, area: f64) -> V3 {
     let flow = v3(0.0, v.y, v.z);
     let speed = flow.length();
     if speed < 0.5 {
@@ -99,7 +99,7 @@ pub fn plane(v: V3, up: f64, density: f64) -> V3 {
     let alpha = atan2(-v.y, v.z) + up;
     let (cl, cd) = wing(alpha, fins::PLANE_SLOPE);
     // The body ahead takes some of the wind.
-    let q = 0.5 * density * speed * speed * fins::PLANE_AREA * 0.75;
+    let q = 0.5 * density * speed * speed * area * 0.75;
     (along.cross(V3::RIGHT) * cl - along * cd) * q
 }
 

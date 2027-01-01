@@ -108,6 +108,7 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::RescueChute => rescue::canopy(),
         Shape::RescueSeat => rescue::seat(),
         Shape::Rotorcraft => aircraft::rotorcraft(),
+        Shape::ParkedTandem => aircraft::tandem(),
         Shape::Washing => (washing(), washing(), [[2.2, 0.55, 0.06, 1.25, 0.0, 0.8], NOTHING]),
         Shape::Gull => (gull(true), gull(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.45, 0.02, 0.08, 0.0, 0.0, 0.7]]),
         Shape::Crow => (crow(true), crow(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.40, 0.02, 0.10, 0.0, 0.0, 0.7]]),

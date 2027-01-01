@@ -32,9 +32,18 @@ fn unturned(q: vec4f, v: vec3f) -> vec3f { return v - 2.0 * cross(q.xyz, q.w * v
     let p = at.xyz + turned(turn,local);
     var clip = frame.view_proj * vec4f(p,1.);
     let height = max(abs(unturned(turn,at.xyz).y),0.65);
-    clip.z *= 1. + min(0.045,0.036/height);
+    // Snow lies in swells that the wheel's point of contact knows nothing of: its rut is drawn over those as well.
+    clip.z *= 1. + select(min(0.045,0.036/height),min(0.11,0.17/height),one_more.z > 1.5);
     let fade = 1. - smoothstep(24.,55.,length(at.xyz));
-    return V(clip,local,vec3f(0.),one,one_more,two,two_more,vec3f(fade),p);
+    var left = vec3f(1.);
+    if (one_more.z > 1.5) {
+      // A rut in snow has walls, and one of them stands in its own shade.
+      let up = turned(turn,vec3f(0.,1.,0.));
+      let sky = sky_light(up);
+      let lit = sun_light(at.xyz+vec3f(0.,0.3,0.))*max(dot(up,frame.sun.xyz),0.);
+      left = mix(vec3f(1.),sky/max(sky+lit,vec3f(1e-4)),smoothstep(-0.01,0.035,frame.sun.y));
+    }
+    return V(clip,local,unturned(turn,frame.sun.xyz),one,one_more,two,vec4f(fade,0.,0.,0.),left,p);
   }
   let sun = unturned(turn, frame.sun.xyz);
   let size = at.w;
@@ -226,12 +235,41 @@ fn jackrabbit(g: vec2f, slope: vec2f, lean: vec2f, height: f32) -> f32 {
   return max(shade, wheel);
 }
 
+// How deep a wheel presses into loose snow, m, for the shade in the rut. (judgement)
+const RUT = 0.075;
+
+// A wheel's rut in snow: the wall on the sun's side shades the floor, the other one catches the light, and the edges crumble.
+fn rut(in: V, pixel: vec2f) -> vec3f {
+  let lateral = in.at.x/in.one.x;
+  let soft = min(pixel.x/in.one.x,0.5);
+  let place = frame.eye.xz+in.p.xz;
+  let crumbs = sin(place.x*9.1+2.3*sin(place.y*6.7))*sin(place.y*8.3+2.1*sin(place.x*5.9))
+    + 0.6*(1.-smoothstep(0.02,0.07,max(pixel.x,pixel.y)))*sin(place.x*37.+1.7*sin(place.y*29.))*sin(place.y*33.+1.9*sin(place.x*23.));
+  let out = abs(lateral)+0.09*crumbs;
+  let inside = 1.-smoothstep(0.64-0.5*soft,0.84+0.5*soft,out);
+  let slope = in.sun.x/max(in.sun.y,0.10);
+  let sunward = lateral*sign(slope)+0.05*crumbs;
+  let reach = min(abs(slope)*RUT/in.one.x,1.7);
+  let shade = smoothstep(0.52-reach-soft,0.78-reach+soft,sunward)*inside*smoothstep(0.05,0.5,abs(slope));
+  let bright = (1.-smoothstep(-0.74,-0.52,sunward))*(1.-smoothstep(0.86,1.,out))*min(0.10*abs(slope),0.26)*(1.-shade);
+  // The blocks of the tread, pressed a little deeper, while a pixel is smaller than one.
+  let rate = in.two.y;
+  let clear = (1.-smoothstep(0.18,0.55,abs(rate)*pixel.y+soft))*smoothstep(1.,7.,abs(rate));
+  let phase = in.two.x+rate*in.at.z+0.98*abs(lateral);
+  let block = smoothstep(0.12,0.26,abs(fract(phase+0.5)-0.5))*smoothstep(0.02,0.10,abs(abs(lateral)-0.28));
+  let floor = inside*(0.09+0.13*(block-0.5)*clear);
+  return mix(vec3f(1.),in.left,0.82*shade)*(1.+bright)*(1.-floor*vec3f(1.,0.93,0.80));
+}
+
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let ground_pixel = fwidth(in.at.xz);
   if (in.one_more.w > 3.5) {
     // Multiply the road beneath the track, preserving stones and paint.
     let x = abs(in.at.x)/in.one.x;
     let end = 1.-smoothstep(in.one.z-0.035,in.one.z+0.035,abs(in.at.z));
+    if (in.one_more.z > 1.5) {
+      return vec4f(mix(vec3f(1.),rut(in,ground_pixel),end*in.two_more.x*in.one_more.y),1.);
+    }
     let loose = in.one_more.z;
     let edge = 1.-smoothstep(mix(0.67,0.32,loose),1.,x);
     let ribs = 1.-0.36*(1.-smoothstep(0.01,0.16,abs(x-0.41)));
@@ -259,7 +297,7 @@ fn jackrabbit(g: vec2f, slope: vec2f, lean: vec2f, height: f32) -> f32 {
       let scraped = 1.-smoothstep(0.48,0.96,x);
       impression = mix(pressed,scraped*0.91+0.48*bank,abs(sweep));
     }
-    let depth = end * impression * in.left.x * in.one_more.y;
+    let depth = end * impression * in.two_more.x * in.one_more.y;
     return vec4f(vec3f(1.) - depth*mix(vec3f(1.),vec3f(0.84,0.95,1.),loose),1.);
   }
   if (in.one_more.w > 1.5) {

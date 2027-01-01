@@ -118,6 +118,8 @@ const HOME_LB: f64 = 4_000.0;
 const FINAL: f64 = 4_200.0;
 const OFF_LINE: f64 = 55.0;
 const OFF_PATH: f64 = 12.0;
+/// How far out somebody is put who is brought home, metres.
+const HOME_FROM: f64 = 5_200.0;
 /// Airspeed at which a leader waits to be joined, knots: AFMAN 11-2F-22A volume 3, 3.7.2.
 const JOINING: f64 = 300.0;
 
@@ -244,7 +246,18 @@ impl Flight {
 
     /// Coming straight in to land, wheels down, a little off the line.
     pub fn on_final(law: Handling, runway: &Runway) -> Flight {
-        let mut flight = Flight::coming_in(law, runway, FINAL, [OFF_LINE, OFF_PATH]);
+        Flight::lined_up_to_land(law, runway, FINAL, [OFF_LINE, OFF_PATH])
+    }
+
+    /// The same for somebody who is brought home after a fight: on the line, and far enough out to look about.
+    pub(crate) fn brought_home(law: Handling, runway: &Runway) -> Flight {
+        let mut flight = Flight::lined_up_to_land(law, runway, HOME_FROM, [0.0; 2]);
+        flight.runway = Some(*runway);
+        flight
+    }
+
+    fn lined_up_to_land(law: Handling, runway: &Runway, far: f64, off: [f64; 2]) -> Flight {
+        let mut flight = Flight::coming_in(law, runway, far, off);
         // The app routes the first input before the first physics tick. An
         // uninitialised leg selects free flight and latches full power on keys.
         flight.circuit.watch(&flight.jet, runway);
