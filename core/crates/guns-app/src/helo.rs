@@ -81,7 +81,10 @@ pub struct Sortie {
 pub const CLEARING: (f64, f64) = (34_958.0, 32_378.0);
 
 impl Sortie {
-    pub const APRON: (f64,f64) = (-35_242.0,-6_440.0);
+    /// Across the lane from the two parked fighters, in the sight of whoever begins at the cars and out of their way. Its nose, in
+    /// degrees, points between the fighters and the cars.
+    pub const APRON: (f64,f64) = (-35_256.0,-6_462.0);
+    pub const APRON_HEADING: f64 = 20.0;
     pub fn gunship(from: (f64, f64), heading: f64, height: f64) -> Self {
         Self {
             from, heading: deg(heading), height, cargo: 573.0, job: Job::Gunship, calm: true,

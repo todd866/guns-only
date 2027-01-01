@@ -375,7 +375,7 @@ impl Go {
             Go::Crew => Crew::sortie(),
             Go::Hover => Sortie::home(),
             Go::Turnagain => Sortie::gunship((-26_952.0,-37_100.0), 106.0, 35.0),
-            Go::TandemRamp => Sortie::gunship(Sortie::APRON, 5.0, 0.0),
+            Go::TandemRamp => Sortie::gunship(Sortie::APRON, Sortie::APRON_HEADING, 0.0),
             Go::TandemArm => Sortie::gunship((-39_000.0,1_000.0), 67.0, 65.0),
             Go::TandemValley => Sortie::gunship(Sortie::home().from, 20.0, 0.0),
             Go::Storm => Sortie { speed: 26.0, height: 105.0, calm: true, livery: guns_core::Livery::Navy, ..Sortie::home() },

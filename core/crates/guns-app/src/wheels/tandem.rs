@@ -2,6 +2,9 @@
 use super::*;
 use crate::helo::Sortie;
 
+/// The helicopter's number among the solid things that stand about.
+const STAND: u32 = 9_498;
+
 #[derive(Clone, Copy)]
 pub(super) struct Stand {
     at: V3,
@@ -11,7 +14,13 @@ pub(super) struct Stand {
 impl Stand {
     pub(super) fn new(land: &dyn Land) -> Option<Self> {
         let (x,z) = Sortie::APRON;
-        (*land.map() == maps::ALASKA).then(|| Self { at: v3(x,land.height(x,z),z), heading: deg(5.0) })
+        (*land.map() == maps::ALASKA).then(|| Self { at: v3(x,land.height(x,z),z), heading: deg(Sortie::APRON_HEADING) })
+    }
+
+    /// Its body. Whoever climbs down walks away under the stub wings and the rotor.
+    fn solid(self) -> Solid {
+        let at = self.at-V3::from_heading(self.heading,0.0)*2.0;
+        Solid { at: [at.x,at.z], heading: self.heading, half: [1.3,7.2], top: f64::MAX, vel: V3::ZERO, who: STAND }
     }
 
     pub(super) fn body(self) -> Body {
@@ -23,6 +32,20 @@ impl Stand {
 }
 
 impl Wheels {
+    /// It is solid where it stands now.
+    pub(super) fn stand_tandem(&mut self) {
+        self.parked.retain(|s| s.who != STAND);
+        self.parked.extend(self.world.as_ref().and_then(|w| w.stand).map(Stand::solid));
+    }
+
+    /// What the second player's button does just now, on foot or in a car that has stopped.
+    pub(super) fn second_prompt(&self) -> Option<&'static str> {
+        if self.at_tandem(1) { return Some(crate::words::TANDEM) }
+        let c = self.companion()?;
+        if c.person().is_some() { self.nearby_car(1).map(|(_,label)| label) }
+        else { (c.car.vel.length() < 0.6).then(|| self.way_out(1)) }
+    }
+
     pub(super) fn at_tandem(&self, seat: usize) -> bool {
         let Some(world) = &self.world else { return false };
         let Some(stand) = world.stand else { return false };
@@ -32,7 +55,7 @@ impl Wheels {
             else { return false };
         let door = stand.at + V3::from_heading(stand.heading,0.0)*2.1;
         if let Some(person) = person {
-            (person.pos-door).length() < 3.6 && self.nearby_car(seat).is_none()
+            (person.pos-door).length() < 4.8 && self.nearby_car(seat).is_none()
         } else {
             car.vel.length()<0.6 && (car.pos-door).length()<5.5 && self.craft().is_none()
         }
@@ -44,7 +67,9 @@ impl Wheels {
             Device::Touch => hand.pressed & button::A != 0 && crate::glass::under(&page::action_box(wide,glass),wide,hand),
             _ => together::action(hand),
         };
-        pressed && self.at_tandem(seat)
+        // An open list, an invitation and the map have the button first.
+        let busy = self.world.as_ref().is_none_or(|w| w.games.holds_driver(seat)) || self.explore.map_view == explore::MapView::Full && !self.walker_at(seat);
+        pressed && !busy && self.at_tandem(seat)
     }
 
     pub(crate) fn parked_tandem(&self) -> Option<Sortie> {
@@ -67,5 +92,6 @@ impl Wheels {
         walk.arrive(Person::at([p.x,p.z],heading,land));
         world.cut = true;
         world.save_dirty = true;
+        self.stand_tandem();
     }
 }

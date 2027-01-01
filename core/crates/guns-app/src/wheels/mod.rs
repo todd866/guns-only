@@ -1911,6 +1911,7 @@ impl Wheels {
         self.parked = all;
         self.parked.extend_from_slice(&self.roadside);
         self.parked.extend(self.own_jet.iter().flat_map(|jet| aircraft(jet.kind, jet.pos, jet.att.forward().heading(), V3::ZERO, OWN_JET)));
+        self.stand_tandem();
     }
 
     /// Whether he has climbed into a jet since anybody asked.

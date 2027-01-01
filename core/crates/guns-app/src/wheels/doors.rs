@@ -122,6 +122,7 @@ impl Wheels {
 
     /// What the button that opens the car door does for a seat whose car has stopped.
     pub(super) fn way_out(&self, seat: usize) -> &'static str {
+        if self.at_tandem(seat) { return crate::words::TANDEM }
         self.door(seat).filter(|(_, open)| *open).map_or("GET OUT", |(door, _)| door.name)
     }
 

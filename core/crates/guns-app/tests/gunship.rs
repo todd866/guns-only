@@ -90,8 +90,14 @@ impl Visit {
     fn pos(&self) -> V3 { self.app.frame().player.pos }
 }
 
+/// A car beside the tail of the helicopter on the apron, its nose north.
+fn beside() -> DriveSave {
+    let (x,z) = guns_app::helo::Sortie::APRON;
+    DriveSave { has_saved: true, at: [x+3.0,z-8.0], heading: 0.0, ..Default::default() }
+}
+
 fn visit(device: Device) {
-    let save = DriveSave { has_saved: true, at: [-35_239.0,-6448.0], heading: 0.0, ..Default::default() };
+    let save = beside();
     let mut app = App::new(Box::new(Apron), b"begun yes\n", false);
     app.fly_free();
     app.drive(Wheels::free_drive(&Apron,Some(&save)));
@@ -128,8 +134,11 @@ fn visit(device: Device) {
     assert!(w.is_walking() && (w.car.pos-car).flat().length()<0.5);
     for _ in 0..19500 {
         let w = v.app.driving().unwrap();
-        if w.prompt().is_some_and(|p| p!=guns_app::words::TANDEM) { break; }
-        let delta = car-w.person().unwrap().pos;
+        if w.prompt().is_some_and(|p| p.starts_with("DRIVE")) { break; }
+        // Home along the open lane, north of the row of transports, and not through them.
+        let person = w.person().unwrap().pos;
+        let lane = guns_core::math::v3(-35_200.0,0.0,-6_436.0);
+        let delta = if person.x > lane.x+2.0 { lane-person } else { car-person };
         let error = guns_core::math::wrap_pi(delta.heading()-yaw);
         if device == Device::Pad {
             let (s,c) = guns_core::math::sin_cos(error);
@@ -211,5 +220,100 @@ fn alaska_departures() {
         }
         let jet = play.frame(&land).player;
         assert!(jet.alive && jet.agl > 10.0,"{go:?} {:?}",jet.pos);
+    }
+}
+
+fn pads(first: DeviceInput, second: DeviceInput) -> [guns_core::Held; 2] {
+    [first,second].map(|input| DeviceInput { device: Device::Pad as u32, pads: 2, ..input }).into_iter().enumerate()
+        .map(|(i,input)| guns_core::Held { id: i as u32+1, model: 1, input }).collect::<Vec<_>>().try_into().unwrap()
+}
+
+/// Two who begin at the cars, take two of them, drive off together and stop, get out on their feet. Nobody climbs into the helicopter.
+#[test]
+fn two_who_stop_by_the_cars_get_out_on_their_feet() {
+    let hand = |pressed: u32| DeviceInput { pressed, buttons: pressed, ..Default::default() };
+    let gas = |right: f32| DeviceInput { triggers: [0.0,right], ..Default::default() };
+    for driven in [6,12,24,36,48] {
+        let mut app = App::new(Box::new(Apron), b"begun yes\n", false);
+        app.set_shape((1280,720));
+        app.open_base();
+        let mut frame = 0;
+        let mut go = |app: &mut App, n: usize, first: DeviceInput, second: DeviceInput| for k in 0..n {
+            frame += 1;
+            let once = |h: DeviceInput| DeviceInput { pressed: if k == 0 { h.pressed } else { 0 }, ..h };
+            app.advance_all(f64::from(frame)/24.0,&pads(once(first),once(second)));
+        };
+        go(&mut app,8,hand(0),hand(0));
+        go(&mut app,1,hand(0),hand(button::A));
+        go(&mut app,6,hand(0),hand(0));
+        go(&mut app,1,hand(button::A),hand(button::A));
+        go(&mut app,24,hand(0),hand(0));
+        go(&mut app,1,hand(0),hand(button::Y));
+        go(&mut app,4,hand(0),hand(0));
+        go(&mut app,driven,gas(0.85),gas(0.65));
+        go(&mut app,72,hand(button::RB),hand(button::RB));
+        let seated = |app: &App| {
+            let w = app.driving().unwrap_or_else(|| panic!("after {driven} frames somebody flies"));
+            [!w.is_walking(),w.companion().expect("two play").person().is_none()]
+        };
+        assert_eq!(seated(&app),[true;2],"after {driven} frames");
+        let w = app.driving().unwrap();
+        let at = [w.car.pos,w.companion().unwrap().car.pos];
+        go(&mut app,1,hand(button::A),hand(button::A));
+        go(&mut app,4,hand(0),hand(0));
+        assert_eq!(app.wants(),None,"after {driven} frames, from {at:?}");
+        assert_eq!(seated(&app),[false;2],"after {driven} frames, from {at:?}");
+    }
+}
+
+/// Beside the helicopter the button belongs to an open list, and to the helicopter once the list is away.
+#[test]
+fn an_open_list_keeps_its_button_beside_the_helicopter() {
+    let mut app = App::new(Box::new(Apron), b"begun yes\n", false);
+    app.fly_free();
+    app.drive(Wheels::free_drive(&Apron,Some(&beside())));
+    app.set_shape((1280,720));
+    let mut frame = 0;
+    let mut go = |app: &mut App, pressed: u32, forward: f32| {
+        frame += 1;
+        let first = DeviceInput { pressed, buttons: pressed, left: [0.0,forward], ..Default::default() };
+        app.advance_all(f64::from(frame)/30.0,&pads(first,Default::default()));
+    };
+    for _ in 0..30 { go(&mut app,0,0.0); }
+    app.advance_all(1.05,&pads(Default::default(),DeviceInput { pressed: button::A, buttons: button::A, ..Default::default() }));
+    for _ in 0..30 { go(&mut app,0,0.0); }
+    assert_eq!(app.panes(),2);
+    go(&mut app,button::A,0.0);
+    for _ in 0..150 {
+        if app.driving().unwrap().prompt()==Some(guns_app::words::TANDEM) { break; }
+        go(&mut app,0,1.0);
+    }
+    assert_eq!(app.driving().unwrap().prompt(),Some(guns_app::words::TANDEM));
+    for _ in 0..10 { go(&mut app,0,0.0); }
+    go(&mut app,button::X,0.0);
+    for _ in 0..10 { go(&mut app,0,0.0); }
+    go(&mut app,button::A,0.0);
+    go(&mut app,0,0.0);
+    assert_eq!(app.wants(),None,"the helicopter took the button from the list");
+    assert!(app.driving().unwrap().invitation().is_some(),"the list did not get the button");
+    go(&mut app,button::B,0.0);
+    for _ in 0..40 { go(&mut app,0,0.0); }
+    assert!(app.driving().unwrap().invitation().is_none());
+    go(&mut app,button::A,0.0);
+    assert_eq!(app.wants(),Some(Craft::Gunship));
+}
+
+/// It is not driven or walked through.
+#[test]
+fn the_parked_helicopter_is_solid() {
+    let (x,z) = guns_app::helo::Sortie::APRON;
+    let save = DriveSave { has_saved: true, at: [x-16.0,z], heading: guns_core::units::deg(90.0), ..Default::default() };
+    let mut app = App::new(Box::new(Apron), b"begun yes\n", false);
+    app.fly_free();
+    app.drive(Wheels::free_drive(&Apron,Some(&save)));
+    for frame in 1..240 {
+        app.advance(f64::from(frame)/60.0,&DeviceInput { device: Device::Pad as u32, pads: 1, triggers: [0.0,0.5], ..Default::default() });
+        let at = app.driving().unwrap().car.pos;
+        assert!(at.x < x+1.0 || (at.z-z).abs() > 6.0,"the car drove through it: {at:?}");
     }
 }
