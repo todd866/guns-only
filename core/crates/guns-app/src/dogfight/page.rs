@@ -43,6 +43,11 @@ pub(crate) fn ask(o: &mut Overlay, what: &str, device: Device) {
     crate::sheet::keys(o, o.width*0.5, HEIGHT*0.86, o.width-48., 1.6, &[(with,what)]);
 }
 
+/// Where a finger answers it: a little more than the words.
+pub(crate) fn ask_box(wide: f32) -> [f32; 4] {
+    [wide * 0.5 - 300.0, HEIGHT * 0.86 - 90.0, wide * 0.5 + 300.0, HEIGHT * 0.86 + 80.0]
+}
+
 /// How to steer and how to fire with what he holds, until he has done each.
 pub(crate) fn how(o: &mut Overlay, fight: &Fight, device: Device, y: f32) {
     let (steer, fire) = match device {
@@ -591,6 +596,8 @@ mod tests {
             runway: None,
             landed: None,
             way_back: false,
+            asks: None,
+            brought: false,
             rotate: 70.0,
             mission: None,
             album: (&career, 0, false),

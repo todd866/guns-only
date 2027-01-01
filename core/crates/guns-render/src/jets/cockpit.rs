@@ -80,12 +80,20 @@ impl Jets {
         let around = SunView { square: sun_view.square.of(&Affine { origin: -eye, ..Affine::IDENTITY }), ..sun_view };
         let show = Show { canopy: true, ..Show::FROM_INSIDE };
         // The canopy and its frame are near enough for the finest model. Their shadows are not.
-        let has_shell = !matches!(jet.kind, JetKind::Heron | JetKind::Cub);
+        let has_shell = !matches!(jet.kind, JetKind::Gunship | JetKind::Heron | JetKind::Cub);
         // The trainer's cockpit has rails of its own, and needs nothing in between.
         let seal = if jet.kind == JetKind::Swift { 0.0 } else { SEAL };
         let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show, jet.att);
+        let mut inside = cockpit.pose(jet, variation);
+        if jet.kind == JetKind::Gunship && jet.att.unrotate(view.camera.eye - jet.pos).z > 2.4 {
+            for (part, pose) in cockpit.shape.model.parts.iter().zip(&mut inside) {
+                if !matches!(part.name.as_str(), "frame" | "grips" | "screen_right" | "sill") {
+                    *pose = Affine::HIDDEN;
+                }
+            }
+        }
         let mut add = |pose: Vec<Affine>| self.parts.add(pose.iter().map(Affine::rows));
-        let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet, variation)), add(shell(0)), add(shell(1))) else { return false };
+        let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(inside), add(shell(0)), add(shell(1))) else { return false };
         // The glass comes within a hand of the pilot's head, so it is drawn like the cockpit.
         let clip = close_up(&view.clip);
         let [instruments,readings,air,approach] = panel_values(frame,variation);
@@ -159,6 +167,15 @@ fn systems(frame: &Frame) -> [f32;4] {
 
 fn panel_values(frame: &Frame, variation: f64) -> [[f32;4];4] {
     let jet = &frame.player;
+    if jet.kind == JetKind::Gunship {
+        let (heading, pitch, bank) = jet.att.heading_pitch_bank();
+        return [
+            [jet.power as f32, pitch as f32, bank as f32, 5.0],
+            [to_kt(jet.cas) as f32, to_ft(jet.agl) as f32, heading as f32, 0.0],
+            [jet.pos.x as f32, jet.pos.z as f32, 0.0, 0.0],
+            [0.0;4],
+        ];
+    }
     let nose = jet.att.forward().heading();
     let magnetic = (to_deg(nose)-variation).rem_euclid(360.0);
     let instruments = if jet.kind == JetKind::F15EX {
@@ -236,7 +253,7 @@ fn moved(part: &Part, jet: &JetFrame, variation: f64) -> Affine {
     let swing = |hinge: &Option<Hinge>, x: f64| {
         hinge.map_or(Affine::IDENTITY, |h| Affine::about(h.axis, if x >= 0.0 { x * h.min } else { -x * h.max }))
     };
-    if jet.kind == JetKind::Heron {
+    if matches!(jet.kind, JetKind::Heron | JetKind::Gunship) {
         return dials::moved(&part.name, jet).unwrap_or(Affine::IDENTITY);
     }
     if jet.kind == JetKind::Swift {

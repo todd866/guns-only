@@ -68,3 +68,24 @@ short of the line. The final solo camera moved from the left lane to the centre.
 
 The grid includes three guest karts in solo play and one in split screen.
 These software renders measure geometry only. Frame time needs a device.
+
+## Attack helicopter
+
+Before this aircraft there were no files, triangles or calls for it. The model directory goes
+from 20,576,775 to 21,923,151 bytes. The six files below add 1,346,376 bytes on selection.
+Free Drive uses a shape built in code to park it without fetching those files.
+
+| View | Triangles in mesh | File bytes |
+|---|---:|---:|
+| Near | 7,968 | 475,312 |
+| Middle | 2,064 | 146,140 |
+| Far | 1,396 | 105,976 |
+| Both seats together | 7,212 | 488,980 |
+| Shared colour and detail | 0 | 127,850 + 2,118 |
+| Parked in Free Drive, near / far | 690 / 404 | 0 |
+
+Per view, the near model adds three indexed colour calls for solid, tint and glint.
+The cockpit uses the same three submissions with empty glass ranges. The two spinning
+discs share one instanced call (96 triangles each). Lamps share another. The parked shape
+uses one batch at its chosen distance. These counts exclude shadow, depth, motion and
+instrument passes. They come from the draw code and mesh indices, without device timings.

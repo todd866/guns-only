@@ -22,6 +22,8 @@ fn develop_light(incident: vec3f, uv: vec2f, ndc: vec2f) -> vec3f {
   var light = incident;
   light *= meter.z;
   light += textureSampleLevel(glow, film_sampler, uv, 0.0).rgb * GLOW;
+  // Less red and more blue, by how much warmer than white the eye finds the snow: see meter.wgsl.
+  light *= exp2(meter.w * vec3f(-0.50, 0.0, 0.40));
   light = eyesight(light, ndc, finish.pilot);
   let size = f32(textureDimensions(film).x);
   let at = (log2(max(light, vec3f(1e-5))) - DARKEST) / (BRIGHTEST - DARKEST);

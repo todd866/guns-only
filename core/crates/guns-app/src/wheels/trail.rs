@@ -41,6 +41,14 @@ const STONES: usize = 70;
 const LINES: usize = 420;
 // Distance between samples. Use the actual chord for each piece.
 const PIECE: f64 = 0.38;
+const HOPS: usize = 60;
+/// The longest gap in a rut that is still a hop, m. (judgement)
+const HOP: f64 = 2.6;
+
+/// How plain a rut in the snow is, by how hard the wheel digs. (judgement)
+fn rut(drag: f64) -> f32 {
+    (0.62 + 0.38*drag.clamp(0.,1.).sqrt()) as f32
+}
 
 struct Mark {
     at: V3,
@@ -53,6 +61,8 @@ struct Mark {
     depth: f32,
     print: [f32;3],
     loose: bool,
+    /// A rut in snow rather than stones pressed down.
+    snow: bool,
     born: f64,
 }
 
@@ -87,6 +97,10 @@ pub struct Trail {
     // repairing pointers or mistaking a reused slot for an old mark.
     latest: u64,
     cells: Box<[u64;256]>,
+    /// Snow reaches up to a wheel that hops, so its rut goes on where the tread hardly touched. Only seen: these pack nothing.
+    hops: VecDeque<Mark>,
+    /// Where each wheel last pressed snow.
+    left: [Option<V3>; 4],
     stones: VecDeque<Stone>,
     /// Where each wheel last left a piece, and how much is owed in clouds.
     last: [Option<(V3,bool,f64)>; 4],
@@ -97,7 +111,7 @@ pub struct Trail {
 
 impl Default for Trail {
     fn default() -> Trail {
-        Trail { latest:0, cells:Box::new([0;256]), clouds: VecDeque::new(), lines: VecDeque::new(), stones: VecDeque::new(), thrown: [0.; 4], last: [None; 4], owed: [0.0; 4], luck: Rng::stream(11, "tyres", 0) }
+        Trail { latest:0, cells:Box::new([0;256]), clouds: VecDeque::new(), lines: VecDeque::new(), hops: VecDeque::new(), left: [None; 4], stones: VecDeque::new(), thrown: [0.; 4], last: [None; 4], owed: [0.0; 4], luck: Rng::stream(11, "tyres", 0) }
     }
 }
 
@@ -105,6 +119,7 @@ impl Trail {
     /// It has been lifted off the ground and set down somewhere else.
     pub fn lift(&mut self) {
         self.last = [None; 4];
+        self.left = [None; 4];
         self.owed = [0.; 4];
         self.thrown = [0.; 4];
     }
@@ -164,6 +179,13 @@ impl Trail {
             // Rolling tyres compact a faint strip too, even after a
             // handbrake release. A stationary wheel leaves no trail.
             let cut = if dust { (w.slips/5.).max((speed/8.).min(1.)*0.06) } else { (slides-0.6)/3. };
+            let deep = dust && snow > 0.5;
+            if !deep {
+                self.left[i] = None;
+            } else if weight >= 0.06 {
+                if let (None, Some(from)) = (self.last[i], self.left[i]) { self.hop(from, w.at, up, scale, time); }
+                self.left[i] = Some(w.at);
+            }
             if cut <= 0. || weight < 0.06 {
                 self.last[i] = None;
             } else if let Some((from,was_loose,rotation)) = self.last[i] {
@@ -198,7 +220,8 @@ impl Trail {
                         along: chord/length,
                         // A locked rim ploughs loose stones rather than compressing them.
                         packing: if dust { weight*(1.-guns_core::math::smoothstep(w.slips,0.8,4.)) } else { 0. },
-                        half:0.5*length, width, depth:depth as f32, loose:dust,
+                        half:0.5*length, width, loose:dust, snow:deep,
+                        depth: if deep { rut(drag) } else { depth as f32 },
                     });
                     self.last[i] = Some((w.at,dust,w.rolled));
                 }
@@ -270,6 +293,20 @@ impl Trail {
         while self.lines.len() > LINES || self.lines.front().is_some_and(|m| time-m.born > 24.) {
             self.lines.pop_front();
         }
+        while self.hops.len() > HOPS || self.hops.front().is_some_and(|m| time-m.born > 24.) {
+            self.hops.pop_front();
+        }
+    }
+
+    /// Join the rut over a hop. Anything longer was a jump, and the snow under it is untouched.
+    fn hop(&mut self, from: V3, to: V3, up: V3, scale: f64, time: f64) {
+        let chord = to-from;
+        let length = chord.length();
+        if !(0.05..HOP).contains(&length) || chord.dot(up).abs() > 0.25*length + 0.05 { return; }
+        self.hops.push_back(Mark {
+            print: [0.;3], at: (from+to)*0.5, previous: 0, turn: Quat::look(chord.unit(),up), born: time, along: chord/length,
+            packing: 0., half: 0.5*length, width: scale*0.13, loose: true, snow: true, depth: rut(0.),
+        });
     }
 
     // Sample at the road height, so a bridge cannot pack the road beneath it.
@@ -295,9 +332,11 @@ impl Trail {
     }
 
     pub fn lines(&self, time: f64) -> impl Iterator<Item = Body> + '_ {
-        self.lines.iter().enumerate().map(move |(i,m)| {
-            let room = LINES-self.lines.len()+i;
-            let pose = [m.width as f32,m.half as f32,m.depth*m.fade(time,room) as f32,if m.loose { 1. } else { 0. }];
+        let joined = self.hops.iter().enumerate().map(|(i,m)| (HOPS-self.hops.len()+i,m));
+        self.lines.iter().enumerate().map(|(i,m)| (LINES-self.lines.len()+i,m)).chain(joined).map(move |(room,m)| {
+            // Snow is pushed up beside the tread as well.
+            let width = if m.snow { 1.4*m.width } else { m.width };
+            let pose = [width as f32,m.half as f32,m.depth*m.fade(time,room) as f32,if m.snow { 2. } else if m.loose { 1. } else { 0. }];
             Body { shape:Shape::Skid, at:m.at, turn:m.turn, scale:1., tint:m.print, pose, vel:V3::ZERO }
         })
     }
@@ -387,6 +426,37 @@ mod tests {
             w.rim_speed = 9.;
         }
         car
+    }
+
+    #[test]
+    fn a_rut_in_snow_goes_on_under_a_hop_but_not_under_a_jump() {
+        // One wheel runs straight at 12 m/s and is off the ground for so many steps of half a metre.
+        let ran = |air: usize, snow: f64| {
+            let mut car = sliding();
+            for w in &mut car.wheels { w.load = 0.; }
+            car.vel = V3::FORWARD*12.;
+            let mut trail = Trail::default();
+            for k in 0..20 + air {
+                let up = (10..10 + air).contains(&k);
+                let w = &mut car.wheels[2];
+                (w.slips, w.rim_speed) = (0., 12.);
+                w.load = if up { 0. } else { RALLY.weight*guns_core::math::G0*0.25 };
+                trail.raise(&car, [1.;4], k as f64*0.04, 0., snow, V3::ZERO);
+                car.wheels[2].at += car.vel*0.04;
+            }
+            let hops = trail.hops.len();
+            let mut pieces: Vec<Body> = trail.lines(1.).collect();
+            pieces.sort_by(|a, b| a.at.dot(V3::FORWARD).total_cmp(&b.at.dot(V3::FORWARD)));
+            let gap = pieces.windows(2).map(|p| (p[1].at - p[0].at).length() - f64::from(p[0].pose[1] + p[1].pose[1])).fold(0., f64::max);
+            (hops, gap, pieces)
+        };
+        let (hops, gap, pieces) = ran(3, 1.);
+        assert!(hops == 1 && gap < 0.02, "{hops} joined, {gap} m open");
+        assert!(pieces.iter().all(|m| m.pose[3] == 2. && m.pose[2] > 0.5), "a plain rut all along");
+        let (hops, gap, _) = ran(9, 1.);
+        assert!(hops == 0 && gap > 3., "that was a jump: {hops} joined, {gap} m open");
+        let (hops, gap, pieces) = ran(3, 0.);
+        assert!(hops == 0 && gap > 1. && pieces.iter().all(|m| m.pose[3] == 1.), "stones do not reach up");
     }
 
     #[test]

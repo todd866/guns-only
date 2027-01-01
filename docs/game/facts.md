@@ -109,6 +109,7 @@ flies the existing fighter. No particular operational F-16 block is claimed.
 
 ## The dogfight
 
+- A run in the dogfight begins with 9,000 lb and the tank is not filled between one opponent and the next. At 3,000 lb whoever is there lets you go, and below 4,500 lb nobody new comes. That is about ten minutes of hard flying. GO HOME puts you three miles from the runway, where the jet lands itself and you may lean on it. Leave it alone and you can fly the whole way. (invented)
 - A touch pull uses the first quarter of thumb travel for fine corrections. Beyond that the response increases so that a diagonal drag can still command a hard turn. Moving sideways changes only the roll command. The G the aircraft can deliver still depends on speed and altitude. (judgement)
 - The [green projection](hud-optics.md) uses a model of a narrow-band emitter and a reflective combiner. The wavelength, brightness, line spread and field layout are choices for the game. They have not been verified against F-22 avionics. (judgement)
 - The [F-16 BMS avionics manual, section on the HUD pitch scale](https://cdn.falcon-bms.com/docs/4.38/TO%201F-16CMAM-34-1-1%20BMS.pdf#page=112) describes the zenith star and the nadir circle. The circle spans 31.4 milliradians with twelve stripes and a 15.7 milliradian extension toward level. The game uses the same reach for its star. Its stroke widths and overlap rules are game choices.
@@ -516,3 +517,36 @@ The Free Drive circuit and its three-lap race are invented. The centre line meas
 about 553 m in the game from the closed spline in `wheels/karting.rs`. The start
 lights follow the drag strip. The 15-second stop limit and the drivers’ pace are
 judgement. Times are elapsed simulation steps at 120 Hz from green to the finish.
+
+## Tandem helicopter
+
+The [AH-64E specification](https://www.boeing.com/content/theboeingcompany/us/en/defense/military-rotorcraft/ah-64-apache.html)
+gives two seats, 14.7 m length, 4.7 m height, 48 ft rotor diameter, 6,838 kg mission mass,
+150+ knots level and 2,800+ ft/min climb. Those last two are lower bounds. Service ceiling is not hover ceiling.
+
+[NASA CR-177455, p. 2](https://ntrs.nasa.gov/api/citations/19890008207/downloads/19890008207.pdf)
+describes the earlier A rotor with four blades, 21 inch chord over the central span and
+289 rpm. Using that speed and a uniform 0.533 m chord on the E is judgement.
+The [performance planning exercise](https://rdl.train.army.mil/catalog-ws/view/100.ATSC/07227DCF-16BA-4A2B-8D5E-41BE7E875655-1619727230124/report.pdf)
+calls for the applicable hover chart, gross weight and atmospheric conditions.
+
+The rest of the fit is judgement. Empty 5,165 kg, crew 200 kg, 900 kg fuel and 573 kg other load.
+Inertias in kg m² are 5,400, 41,000, 39,500 and cross term 1,550. Maximum collective
+30 degrees, spin and flap inertias 8,200 and 1,550 kg m²,
+first moment 340 kg m. Tail rotor radius 1.4 m, 147 rad/s, solidity 0.20, no cant, hub
+(-0.42, 1.76, -8.7) m. Tailplane 3.2 m² at (0, -0.08, -8.1) m. Two 1,994 hp engines,
+2,800 hp torque reference. Extra 11 square feet of drag. The other aerodynamic tables,
+gear, mast, control mixing and limits are borrowed from the utility twin (judgement).
+
+Standard day simulation at mission mass gives 1.535 MW hover out of ground effect at sea level,
+122 degrees/s peak roll in the first second from hover and sustained hover at 3,700 m.
+An Easy hover from 3,800 m lost height. The best of eight climbs starting at 30 to 100 knots
+in 10 knot steps was 3,006 ft/min near 67 knots at rated torque. Asking for 152 knots
+gave a mean of 150.6 knots level at a mean of 97 percent, which is where the controls
+hold the torque. Above 145 knots the nose nods by up to 4 degrees with the stick at its
+limit. Easy flying asks for 140 knots at most, where it is steady. These are sample points.
+Hover power, ceiling and roll have no independent validation here.
+
+Airframe sections, tail blade pairing, seat and eye positions, panel layout, map outline,
+lamp strengths, sight field of view and zoom are judgement. The map is a local sketch
+of the arm for orientation. The displays use simulated position and motion.

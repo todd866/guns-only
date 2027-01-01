@@ -357,7 +357,11 @@ fn exit_prompt(o: &mut Overlay, device: Device, glass: Option<Glass>, right: f32
         }
         ([x+18.,192.],1.)
     };
-    if place.is_some() { hill(o,at,k) } else { door(o,at,k) }
+    match place {
+        Some(crate::words::TANDEM) => { sheet::icon(o,sheet::Icon::Helicopter,[at[0]-20.*k,at[1]-20.*k],40.*k,WHITE); }
+        Some(_) => hill(o,at,k),
+        None => door(o,at,k),
+    }
 }
 
 /// How large the name of a place is on its button.
@@ -438,7 +442,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             let from = o.mark();
             let title = format!("P{}   {}", seat+1, walking_controls(device));
             prompt_strip(o, &title, [mid,y as f32+82.], width as f32, 25., ink);
-            let car = if seat == 0 { w.prompt() } else { w.nearby_car(1).map(|(_,label)|label) };
+            let car = if seat == 0 { w.prompt() } else { w.second_prompt() };
             let hint = w.hint(seat, device, true, car);
             if !hint.is_empty() {
                 prompt_strip(o, &hint, [mid,(y+height) as f32-72.], width as f32, 30., ink);
@@ -521,7 +525,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
                 let [x,_,width,_] = guns_render::panes::cut((o.width as u32, HEIGHT as u32),2)[0];
                 (x+width) as f32-SAFE
             } else { o.width-SAFE };
-            let place = w.door(0).filter(|(_,open)|*open).map(|(door,_)|door.name);
+            let place = Some(w.way_out(0)).filter(|name| *name != "GET OUT");
             exit_prompt(o,w.device,v.glass,parked_edge(w,right),place,w.panes()==1 && way_out_beside(w));
         }
         // Last, so that a strip lies over the button to get out while it shows: a thumb on it asks for a car, not the door.
@@ -850,12 +854,7 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
         let (device, walking, car, speed) = if i == 0 {
             (w.device, w.is_walking(), w.prompt(), w.car.vel.length())
         } else {
-            let car = if p2.person().is_some() {
-                w.nearby_car(1).map(|(_,label)|label)
-            } else {
-                (p2.car.vel.length() < 0.6).then_some("GET OUT")
-            };
-            (p2.device, p2.person().is_some(), car, p2.car.vel.length())
+            (p2.device, p2.person().is_some(), w.second_prompt(), p2.car.vel.length())
         };
         let vessel = w.craft().filter(|_| i == 0);
         let player = i + 1;

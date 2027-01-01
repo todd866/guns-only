@@ -132,6 +132,7 @@ fn main() {
         Some("front") => day::front(&args[1..]),
         Some("inbox") => inbox::run(&args[1..]),
         Some("helo") => helo::run(&args[1..]),
+        Some("gunship") => helo::gunship(&args[1..]),
         Some("home") => home::run(&args[1..]),
         Some("cub") => cub::run(&args[1..]),
         Some("pair") => pair::run(&args[1..]),

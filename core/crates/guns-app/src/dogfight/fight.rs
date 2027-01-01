@@ -256,7 +256,12 @@ pub struct Fight {
     his_firing: bool,
     /// Keep the final count readable even when a whole burst fits between pictures.
     ammo_until: f64,
+    /// The fuel has ended the run: nobody comes back, and nobody else comes.
+    spent: bool,
 }
+
+/// Pounds left when the run ends and the jet goes home, and what is too little to begin another one on.
+pub const ENOUGH: [f64; 2] = [3_000.0, 4_500.0];
 
 impl Fight {
     pub fn new(career: &Career) -> Fight {
@@ -294,6 +299,7 @@ impl Fight {
             firing: false,
             his_firing: false,
             ammo_until: 0.0,
+            spent: false,
         }
     }
 
@@ -372,7 +378,7 @@ impl Fight {
         self.airspeed = Airspeed::default();
         self.guns = Guns::default();
         self.smoke.clear();
-        (self.foe, self.seen, self.aim) = (None, None, None);
+        (self.foe, self.seen, self.aim, self.spent) = (None, None, None, false);
         (flight.hurt, flight.wing) = (Hurt::whole(), Wing::default());
         flight.ready_to_fight();
         self.arrive(flight, land);
@@ -558,6 +564,10 @@ impl Fight {
     fn judge(&mut self, me: &Sight, his: Option<JetFrame>, flight: &mut Flight, land: &dyn Land, noise: &mut Noise) {
         let Some(his) = his else { return };
         let far = (his.pos - me.pos).length();
+        let under = |lb: f64| flight.jet.fuel.is_some_and(|left| left < lb);
+        if self.phase.is_on() && under(ENOUGH[0]) && flight.crashed.is_none() && !flight.hurt.gone() {
+            return self.runs_dry(flight, noise);
+        }
         match self.phase {
             Phase::Free => {}
             Phase::Merge => {
@@ -597,7 +607,11 @@ impl Fight {
                     if self.won > self.best {
                         (self.best, self.new_best) = (self.won, true);
                     }
-                    self.again(flight, land);
+                    if flight.jet.fuel.is_some_and(|left| left < ENOUGH[1]) {
+                        self.runs_dry(flight, noise);
+                    } else {
+                        self.again(flight, land);
+                    }
                 }
             }
             Phase::Lost => self.over += DT,
@@ -605,7 +619,7 @@ impl Fight {
                 let to = his.pos - me.pos;
                 let facing = me.nose.dot(to / far.max(1.0)) > cos(deg(FOUND.0)) && me.vel.dot(to) > 0.0;
                 self.found = if facing || far < FOUND.2 { self.found + DT } else { 0.0 };
-                if self.found > FOUND.1 && flight.crashed.is_none() && his.alive {
+                if self.found > FOUND.1 && !self.spent && flight.crashed.is_none() && his.alive {
                     (self.phase, self.over, self.found, self.apart) = (Phase::Fight, 0.0, 0.0, 0.0);
                     noise.said = self.call("Fight's on.");
                 }
@@ -633,8 +647,28 @@ impl Fight {
         self.seen = None;
         (self.guns.gun, flight.hurt) = (Trigger::full(M61), Hurt::whole());
         self.guns.sky.clear();
-        flight.ready_to_fight();
+        // The gun is filled for him. The tank is not: a run lasts as long as its fuel.
         self.arrive(flight, land);
+    }
+
+    /// Too little fuel to go on with. Whoever he was fighting lets him go.
+    fn runs_dry(&mut self, flight: &mut Flight, noise: &mut Noise) {
+        noise.said = self.phase.is_on().then(|| self.call("Knock it off.")).flatten();
+        if self.phase == Phase::Won {
+            // That one is down, and nobody takes his place.
+            (self.phase, self.foe, self.seen, self.aim, flight.wing) = (Phase::Free, None, None, None, Wing::default());
+        } else {
+            self.phase = Phase::Left;
+            if let Some(foe) = &mut self.foe {
+                foe.break_off();
+            }
+        }
+        (self.spent, self.over, self.apart, self.found) = (true, 0.0, 0.0, 0.0);
+    }
+
+    /// The fuel has ended the run.
+    pub fn is_spent(&self) -> bool {
+        self.spent
     }
 
     /// The one thing worth saying, if it has changed and has been left alone long enough.
@@ -715,7 +749,7 @@ impl Fight {
     pub fn stand_down(&mut self) {
         (self.out, self.waits) = (None, false);
         self.phase = Phase::Free;
-        (self.foe, self.end, self.hint, self.over) = (None, None, Hint::None, 0.0);
+        (self.foe, self.end, self.hint, self.over, self.spent) = (None, None, Hint::None, 0.0, false);
         (self.guns.sky, self.smoke) = (Default::default(), Smoke::new());
     }
 

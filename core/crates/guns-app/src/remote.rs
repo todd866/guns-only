@@ -293,6 +293,8 @@ pub enum Part {
     Bush,
     Race,
     Helicopter,
+    /// The attack helicopter: no hook.
+    Tandem,
     Crew,
     Drone,
     Foot,
@@ -303,8 +305,8 @@ pub enum Part {
     Pair,
 }
 
-pub const PARTS: [Part; 14] =
-    [Part::Jet, Part::Own, Part::Landing, Part::Bush, Part::Race, Part::Helicopter, Part::Crew, Part::Drone, Part::Foot, Part::Wheels, Part::Tow, Part::Signs, Part::Back, Part::Pair];
+pub const PARTS: [Part; 15] =
+    [Part::Jet, Part::Own, Part::Landing, Part::Bush, Part::Race, Part::Helicopter, Part::Tandem, Part::Crew, Part::Drone, Part::Foot, Part::Wheels, Part::Tow, Part::Signs, Part::Back, Part::Pair];
 
 /// One row: the control, and what it does.
 pub type Row = (&'static str, &'static str);
@@ -340,6 +342,7 @@ pub fn card(part: Part) -> &'static [Row] {
         Part::Bush => &[(STEER, "LEAN, CLIMB, DIVE"), (GO, "THE WATCH, THEN POWER"), (SLOW, "LESS, AND BRAKES"), PAUSE],
         Part::Race => &[(STEER, "ROLL AND PITCH"), (GO, "FASTER, FULL POWER"), (SLOW, "SLOWER, OR HOLD"), PAUSE],
         Part::Helicopter => &[(STEER, "GO. LET GO: STOP"), ("HELD TO ONE SIDE", "TURN"), (GO, "UP"), (SLOW, "DOWN, OR THE HOOK"), PAUSE],
+        Part::Tandem => &[(STEER, "GO. LET GO: STOP"), ("HELD TO ONE SIDE", "TURN"), (GO, "UP"), (SLOW, "DOWN"), PAUSE],
         Part::Crew => &[
             ("FLYING: RING", "GO. LET GO: STOP"),
             ("MIDDLE, PLAY / PAUSE", "UP, DOWN"),

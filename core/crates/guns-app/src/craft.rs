@@ -17,6 +17,7 @@ pub enum Craft {
     Swift,
     /// The small aeroplane on big tyres.
     Cub,
+    Gunship,
 }
 
 const HERON: [&str; 14] = [
@@ -51,7 +52,7 @@ const CUB: [&str; 4] = ["models/cub.glb", "models/cub_detail.webp", "models/cub_
 
 impl Craft {
     /// Those with files of their own.
-    pub const LATER: [Craft; 3] = [Craft::Heron, Craft::Swift, Craft::Cub];
+    pub const LATER: [Craft; 4] = [Craft::Heron, Craft::Swift, Craft::Cub, Craft::Gunship];
 
     /// Every file, by its place in the assets folder.
     pub fn files(self) -> &'static [&'static str] {
@@ -60,6 +61,10 @@ impl Craft {
             Craft::Heron => &HERON,
             Craft::Swift => &SWIFT,
             Craft::Cub => &CUB,
+            Craft::Gunship => &[
+                "models/gunship_lod0.glb", "models/gunship_lod1.glb", "models/gunship_lod2.glb",
+                "models/gunship_detail.webp", "models/gunship_color.webp", "models/gunship_cockpit.glb",
+            ],
         }
     }
 
@@ -70,19 +75,20 @@ impl Craft {
             Craft::Heron => &[(4, 3), (5, 3), (7, 8), (13, 12)],
             Craft::Swift => &[(4, 3), (6, 7)],
             Craft::Cub => &[(2, 1)],
+            Craft::Gunship => &[(4, 3)],
         }
     }
 
     pub(crate) fn on_its_way(self) -> &'static str {
         match self {
-            Craft::Heron => "THE HELICOPTER IS ON ITS WAY",
+            Craft::Heron | Craft::Gunship => "THE HELICOPTER IS ON ITS WAY",
             Craft::Cub => "THE AEROPLANE IS ON ITS WAY",
             _ => "THE TRAINER IS ON ITS WAY",
         }
     }
     pub(crate) fn did_not_come(self) -> &'static str {
         match self {
-            Craft::Heron => "THE HELICOPTER DID NOT COME",
+            Craft::Heron | Craft::Gunship => "THE HELICOPTER DID NOT COME",
             Craft::Cub => "THE AEROPLANE DID NOT COME",
             _ => "THE TRAINER DID NOT COME",
         }
@@ -132,6 +138,14 @@ impl CraftAssets {
                 renderer.jets.load_cockpit_of(gpu, JetKind::Heron, &cockpit).map_err(|e| format!("the helicopter's cockpit: {e}"))?;
                 let ship = AircraftFiles { kinds: &[(JetKind::Ship, [ship0, ship1, ship2])], detail: ship_detail, colors: &[(Livery::Navy, ship_color)] };
                 renderer.jets.load(gpu, &ship).map_err(|e| format!("the ship: {e}"))
+            }
+            (Craft::Gunship, [near, middle, far, detail, color, model]) => {
+                let files = AircraftFiles {
+                    kinds: &[(JetKind::Gunship, [near, middle, far])], detail, colors: &[(Livery::Army, color)],
+                };
+                renderer.jets.load(gpu, &files).map_err(|e| format!("tandem: {e}"))?;
+                renderer.jets.load_cockpit_of(gpu, JetKind::Gunship, &CockpitFiles { model, color, detail })
+                    .map_err(|e| format!("tandem cockpit: {e}"))
             }
             (Craft::Swift, [near, middle, far, detail, color, inside, inside_color, inside_detail]) => {
                 let swift = AircraftFiles { kinds: &[(JetKind::Swift, [near, middle, far])], detail, colors: &[(Livery::School, color)] };

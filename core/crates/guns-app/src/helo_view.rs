@@ -57,6 +57,9 @@ impl HeloChase {
 }
 
 pub fn cockpit(aircraft: &JetFrame, look: Look) -> (Camera, Seat) {
+    if aircraft.kind == guns_core::JetKind::Gunship {
+        return tandem(aircraft, look, false);
+    }
     let motion = head::motion(aircraft);
     let turned = Quat::from_heading_pitch_bank(look.right, look.up - deg(3.0), 0.0);
     (Camera { eye: motion.eye(aircraft, EYE), att: aircraft.att * motion.applied(turned), fov_y: deg(COCKPIT_FOV), near: 0.05 }, Seat::Cockpit)
@@ -163,6 +166,9 @@ fn crossed(s: &Seen) -> [f32; 2] {
 pub fn write(o: &mut Overlay, s: &Seen) {
     let Seen { flight, frame, camera, land, .. } = *s;
     let aircraft = &frame.player;
+    if s.inside && aircraft.kind == guns_core::JetKind::Gunship {
+        return helmet(o, aircraft, camera);
+    }
     let wide = o.width;
     let from = o.mark();
     let on_screen = |p: V3| {
@@ -245,4 +251,43 @@ fn numbers(o: &mut Overlay, s: &Seen) {
     o.line([left, foot], [left + long, foot], 2.0, QUIET);
     o.line([left, foot], [left + long * (torque as f32).clamp(0.0, 1.1), foot], 7.0, ink);
     o.figures("TORQUE", [left, foot + 26.0], Align::Left, 14.0, QUIET);
+}
+
+pub fn tandem(jet: &JetFrame, look: Look, front: bool) -> (Camera, Seat) {
+    let eye = if front { v3(0.0,0.37,2.98) } else { v3(0.0,0.79,1.47) };
+    let att = jet.att * Quat::from_heading_pitch_bank(look.right, look.up - deg(9.0), 0.0);
+    (Camera { eye: jet.pos + jet.att.rotate(eye), att, fov_y: deg(79.0), near: 0.04 }, Seat::Cockpit)
+}
+
+pub fn helmet(o: &mut Overlay, jet: &JetFrame, camera: &Camera) {
+    let mark = o.mark();
+    helmet_in(o, jet, camera, [0.0,0.0,o.width,HEIGHT]);
+    o.project_since(mark, 0.8, |_| 1.0);
+}
+
+pub(crate) fn helmet_in(o: &mut Overlay, jet: &JetFrame, camera: &Camera, [left,top,w,h]: [f32;4]) {
+    let ink = [0.25,1.0,0.45,0.94];
+    let (x,y) = (left+w*0.5, top+h*0.5);
+    let span = (w*0.31).min(415.0);
+    let heading = guns_core::units::to_deg(camera.att.forward().heading()).round().rem_euclid(360.0) as u16 as f64;
+    for (value,at) in [(heading,[x,y-h*0.22]), (jet.cas/KT,[x-span,y-h*0.09]),
+                       (jet.agl.max(0.0)/FT,[x+span,y-h*0.09]), (jet.power*100.0,[x-span,y-h*0.033])] {
+        o.figures(&format!("{value:.0}"),at,Align::Middle,28.0,ink);
+        o.line([at[0]-37.0,at[1]+6.0],[at[0]+37.0,at[1]+6.0],2.0,ink);
+    }
+    if let Some((u,v)) = camera.project((w/h) as f64, jet.pos + jet.att.forward()*1000.0) {
+        let (a,b) = (x+w*0.5*u as f32, y-h*0.5*v as f32);
+        if a>left+28.0 && a<left+w-28.0 && b>top+15.0 && b<top+h-15.0 {
+            for sign in [-1.0,1.0] {
+                o.line([a+sign*25.0,b],[a+sign*8.0,b],2.0,ink);
+                o.line([a+sign*8.0,b],[a,b+8.0],2.0,ink);
+            }
+        }
+    }
+    if jet.vel.flat().length()<14.0 {
+        let v = camera.att.unrotate(jet.vel.flat());
+        o.ring([x,y],16.0,2.0,ink);
+        o.line([x,y],[x+v.x as f32*11.0,y-v.z as f32*11.0],2.0,ink);
+    }
+
 }

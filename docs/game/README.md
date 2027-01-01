@@ -1,6 +1,6 @@
 # What the game is
 
-**Apple TV first. A children's game about exploring Alaska together.** Start on foot on the air base. Either young adult can run across the ramp, take a vehicle or go flying. Keep the same two people and their places through every activity. The wider world comes later. Keep the opening grounded and leave the story in the background.
+**Apple TV first. A children's game about exploring Alaska together.** It opens in a dogfight over the winter country. Shot down, you come down by parachute and are picked up; out of fuel, you land, park and take the truck. Either way you drive on, and the main menu leads to everything else. On the air base either young adult can run across the ramp, take a vehicle or go flying. Keep the same two people and their places through every activity. The wider world comes later. Keep the opening grounded and leave the story in the background.
 
 Design and test the couch co-op journey first. Keep solo play with one remote, Mac and browser play working. Read [the plan for the television](apple-tv.md) and [the couch rules](couch.md) before choosing a job.
 

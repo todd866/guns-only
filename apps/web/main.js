@@ -8,7 +8,7 @@ import { Sound } from "./sound.js";
 import { tracking } from "./tracking.js";
 import { Tilt } from "./tilt.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024, AEROPLANE = 2048, KARTS = 8192;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024, AEROPLANE = 2048, KARTS = 8192, GUNSHIP = 16384;
 /** Caption and accessible names by Buttons value. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"],
   ["Power", "More power", "Less power"], null, null, ["", "Fire gun", "Toggle padlock"]];
@@ -277,7 +277,7 @@ async function bringAnother(which, game, module, little) {
       [files[color], files[detail]] = await ask("pair", given[color].slice(), given[detail].slice(), little);
     }
     game.craft(which, files);
-    console.log(`[guns] page: ${["the helicopter", "the trainer", "the small aeroplane"][which]} is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
+    console.log(`[guns] page: ${["the helicopter", "the trainer", "the small aeroplane", "the tandem helicopter"][which]} is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
   } catch (error) {
     console.warn("[guns] page: it did not come:", error);
     game.craft(which, []);
@@ -483,10 +483,11 @@ async function main() {
     if (state & HELICOPTER) bringAnother(0, game, module, !large);
     if (state & TRAINER) bringAnother(1, game, module, !large);
     if (state & AEROPLANE) bringAnother(2, game, module, !large);
+    if (state & GUNSHIP) bringAnother(3, game, module, !large);
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");
-    if (state & HELICOPTER) sound.bring("sound-helo");
+    if (state & (HELICOPTER | GUNSHIP)) sound.bring("sound-helo");
     if (state & ANTHEM) sound.bring("sound-anthem");
     const settings = game.unsaved();
     if (settings) remembered.write(settings);

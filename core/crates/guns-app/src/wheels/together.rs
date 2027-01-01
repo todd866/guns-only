@@ -183,7 +183,7 @@ pub(super) struct Invitations {
 }
 
 impl Invitations {
-    fn holds_driver(&self, seat: usize) -> bool {
+    pub(super) fn holds_driver(&self, seat: usize) -> bool {
         self.browsing[seat].is_some() || self.offer.is_some_and(|(from,_)| from == seat)
     }
 

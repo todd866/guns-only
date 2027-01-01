@@ -46,6 +46,7 @@ pub const SEA: V3 = v3(400_000.0, 0.0, 0.0);
 /// What there is to do. Everything it needs to know is here, so a mission is one value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Job {
+    Gunship,
     /// Nothing: fly.
     None,
     /// Put it down within this far of a place on the ground.
@@ -80,6 +81,17 @@ pub struct Sortie {
 pub const CLEARING: (f64, f64) = (34_958.0, 32_378.0);
 
 impl Sortie {
+    /// Across the lane from the two parked fighters, in the sight of whoever begins at the cars and out of their way. Its nose, in
+    /// degrees, points between the fighters and the cars.
+    pub const APRON: (f64,f64) = (-35_256.0,-6_462.0);
+    pub const APRON_HEADING: f64 = 20.0;
+    pub fn gunship(from: (f64, f64), heading: f64, height: f64) -> Self {
+        Self {
+            from, heading: deg(heading), height, cargo: 573.0, job: Job::Gunship, calm: true,
+            speed: if height > 0.0 { 51.4 } else { 0.0 }, snow: true, ..Self::home()
+        }
+    }
+
     /// Beside the home runway with the rotor turning.
     pub fn home() -> Sortie {
         Sortie { livery: Livery::Army, from: (32_860.0, 30_300.0), height: 0.0, heading: deg(20.0), speed: 0.0, cargo: 400.0, ship: None, job: Job::None, snow: false, deep: false, calm: false }
@@ -191,7 +203,11 @@ impl HeloFlight {
         let pos = V3 { y: ground + STANDS + sortie.height, ..from };
         let parked = sortie.height <= 0.0;
         let start = Start { pos, vel: V3::from_heading(sortie.heading, 0.0) * sortie.speed, heading: sortie.heading, cargo: sortie.cargo, fuel: 0.85 * data::FUEL_KG, parked };
-        let mut helo = Helo::new(start, wind(&sortie)(pos), Atmosphere::Temperate);
+        let mut helo = if sortie.job == Job::Gunship {
+            Helo::of(&data::GUNSHIP, Start { fuel: 900.0, ..start }, wind(&sortie)(pos), Atmosphere::Temperate)
+        } else {
+            Helo::new(start, wind(&sortie)(pos), Atmosphere::Temperate)
+        };
         if parked {
             // Let it settle on its legs before anyone looks.
             for _ in 0..240 {
@@ -275,7 +291,7 @@ impl HeloFlight {
     /// The place the job is about, now.
     pub fn goal(&self, land: &dyn Land) -> Option<V3> {
         match self.sortie.job {
-            Job::None => None,
+            Job::None | Job::Gunship => None,
             Job::Land { at, .. } => Some(V3 { y: land.height(at.x, at.z), ..at }),
             Job::Deck => Some(self.sortie.ship?.at(self.time()).place(CIRCLE)),
             Job::Winch { .. } => self.pickup.map(|p| p.at),
@@ -413,7 +429,7 @@ impl HeloFlight {
         let near = 1.0 - smoothstep(h.height, 4.0, 28.0);
         JetFrame {
             id: PLAYER,
-            kind: JetKind::Heron,
+            kind: if self.sortie.job == Job::Gunship { JetKind::Gunship } else { JetKind::Heron },
             livery: self.sortie.livery,
             pos: h.pos,
             vel: h.vel,
@@ -444,9 +460,10 @@ impl HeloFlight {
 
     fn rotors(&self, near: f64, surface: impl Fn(V3) -> f64) -> Rotors {
         let (h, r) = (&self.helo, &self.helo.rotor);
-        let tail = data::tail::OMEGA / data::main::OMEGA;
+        let tail = r.make.tail_omega / r.make.omega;
         let hook = h.att.unrotate(self.winch.hook - h.pos);
         Rotors {
+            look: [0.0; 2],
             turn: [r.turn as f32, (r.turn * tail % guns_core::math::TAU) as f32],
             spin: [r.omega as f32, (r.omega * tail) as f32],
             cone: r.cone as f32,

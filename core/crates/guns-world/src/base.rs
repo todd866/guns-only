@@ -46,6 +46,9 @@ const fn parked(kind: JetKind, east: f64, north: f64, heading_deg: f64) -> Parke
     Parked { kind, at: [east, north], heading_deg }
 }
 
+/// The place in the row of fighters that is kept for whoever lands here: east and north, and the heading of the nose, degrees.
+pub const OWN: ([f64; 2], f64) = ([-36_442.0, -6_764.0], 268.0);
+
 /// Beside the way out from the stand, and along the long ramp.
 pub const PARKED: [Parked; 18] = [
     parked(JetKind::F22, -36_533.0, -6_704.0, 88.0),

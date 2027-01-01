@@ -35,6 +35,7 @@ pub struct Meets {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rotor {
+    pub make: &'static super::data::Make,
     pub omega: f64,
     /// Angle the blades have turned, 0 with one over the tail.
     pub turn: f64,
@@ -64,18 +65,22 @@ pub struct Load {
 impl Rotor {
     /// Spinning at full speed and carrying `weight` in still air.
     pub fn hovering(weight: f64, density: f64) -> Rotor {
-        let inflow = (weight / (2.0 * density * AREA)).sqrt() * SPREAD;
-        Rotor { omega: OMEGA, inflow, thrust: weight, cone: 0.05, ..Default::default() }
+        Self::for_make(&super::data::UTILITY, weight, density)
+    }
+
+    pub(super) fn for_make(make: &'static super::data::Make, weight: f64, density: f64) -> Rotor {
+        let inflow = (weight / (2.0 * density * (PI * make.radius * make.radius))).sqrt() * SPREAD;
+        Rotor { make, omega: make.omega, inflow, thrust: weight, cone: 0.05, ..Default::default() }
     }
 
     /// Speed of the air pushed down through a hovering disc, m/s, for the thrust it has.
     pub fn hover_inflow(&self, density: f64) -> f64 {
-        (self.thrust.max(0.05 * 60_000.0) / (2.0 * density * AREA)).sqrt()
+        (self.thrust.max(0.05 * 60_000.0) / (2.0 * density * (PI * self.make.radius * self.make.radius))).sqrt()
     }
 
     pub fn step(&mut self, swash: &Swash, m: &Meets, dt: f64) -> Load {
         let omega = self.omega.max(0.5);
-        let tip = omega * RADIUS;
+        let tip = omega * self.make.radius;
         let across = (sq(m.velocity.x) + sq(m.velocity.z)).sqrt();
         let mu = across / tip;
         let flow = self.across_disc(m.velocity, mu);
@@ -83,7 +88,7 @@ impl Rotor {
         let [mut up, mut right, mut ahead, mut torque] = [0.0; 4];
         let [mut m0, mut mc, mut ms] = [0.0; 3];
         let (mut stalled, mut retreating) = (0.0, 0.0);
-        let width = RADIUS * (1.0 - ROOT) / ALONG as f64;
+        let width = self.make.radius * (1.0 - ROOT) / ALONG as f64;
         for k in 0..ROUND {
             let (s, c) = sin_cos(TAU * k as f64 / ROUND as f64);
             // Outward along the blade is (s, -c) in right and forward, and it moves toward (c, s).
@@ -93,8 +98,8 @@ impl Rotor {
             let pitch = swash.collective - swash.right * c - swash.forward * s;
             let rise = omega * (self.left * c - self.forward * s) - m.rates.y * c - m.rates.x * s;
             for i in 0..ALONG {
-                let r = RADIUS * ROOT + width * (i as f64 + 0.5);
-                let x = r / RADIUS;
+                let r = self.make.radius * ROOT + width * (i as f64 + 0.5);
+                let x = r / self.make.radius;
                 let ut = (omega - m.rates.z) * r + along;
                 let up_through = m.velocity.y - out * flap + rise * r;
                 let un = up_through + self.inflow * (1.0 + flow.0 * x * c + flow.1 * x * s);
@@ -103,8 +108,8 @@ impl Rotor {
                 let blade = pitch + twist(x);
                 let alpha = if ut >= 0.0 { blade - phi } else { -blade - phi };
                 let (cl, cd, past) = section(alpha, speed / m.sound);
-                let q = 0.5 * m.density * speed * speed * CHORD * width;
-                let kept = if i == ALONG - 1 { 1.0 - (1.0 - TIP_LOSS) * RADIUS / width } else { 1.0 };
+                let q = 0.5 * m.density * speed * speed * self.make.chord * width;
+                let kept = if i == ALONG - 1 { 1.0 - (1.0 - TIP_LOSS) * self.make.radius / width } else { 1.0 };
                 let (sp, cp) = (un / speed, ut.abs() / speed);
                 let (lift, drag) = (q * cl * kept, q * cd);
                 let normal = lift * cp - drag * sp;
@@ -124,17 +129,17 @@ impl Rotor {
             }
         }
         let share = 1.0 / ROUND as f64;
-        let all = BLADES * share;
+        let all = self.make.blades * share;
         self.thrust = up * all;
         self.torque = torque * all;
         self.stall = stalled / retreating;
 
-        self.lean(m, [m0, mc, ms].map(|v| v * share / (FLAP_INERTIA * omega * omega)), omega, dt);
+        self.lean(m, [m0, mc, ms].map(|v| v * share / (self.make.flap_inertia * omega * omega)), omega, dt);
         self.breathe(m, across, dt);
         self.turn = (self.turn + omega * dt) % TAU;
 
         // The hinges stand out from the mast, so a leaning disc also bends it over.
-        let stiff = 0.5 * BLADES * FLAP_MOMENT * HINGE * omega * omega;
+        let stiff = 0.5 * self.make.blades * self.make.flap_moment * HINGE * omega * omega;
         Load {
             force: v3(right * all, self.thrust, ahead * all),
             // It turns anticlockwise, so the body is pushed round to the right.
@@ -145,15 +150,15 @@ impl Rotor {
     /// The disc answers a change in about a tenth of a second, a quarter of a turn round from where the
     /// change is made. The faster wobble that blades also have is left out.
     fn lean(&mut self, m: &Meets, [m0, mc, ms]: [f64; 3], omega: f64, dt: f64) {
-        const SPRING: f64 = 1.5 * HINGE / (RADIUS - HINGE);
-        let sag = FLAP_MOMENT * G0 / (FLAP_INERTIA * omega * omega);
-        self.cone += ((m0 - sag) / (1.0 + SPRING) - self.cone) * lag(dt, 0.06);
-        let damp = m.density * SLOPE * CHORD * sq(sq(RADIUS)) / FLAP_INERTIA / 8.0;
-        let c = mc + 2.0 * m.rates.x / omega - SPRING * self.forward;
-        let s = ms - 2.0 * m.rates.y / omega - SPRING * self.left;
+        let spring = 1.5 * HINGE / (self.make.radius - HINGE);
+        let sag = self.make.flap_moment * G0 / (self.make.flap_inertia * omega * omega);
+        self.cone += ((m0 - sag) / (1.0 + spring) - self.cone) * lag(dt, 0.06);
+        let damp = m.density * SLOPE * self.make.chord * sq(sq(self.make.radius)) / self.make.flap_inertia / 8.0;
+        let c = mc + 2.0 * m.rates.x / omega - spring * self.forward;
+        let s = ms - 2.0 * m.rates.y / omega - spring * self.left;
         let part = omega * dt / (damp * damp + 4.0);
         // Stops keep the blades off the body when the rotor is slow.
-        let stop = lerp(0.05, 0.35, smoothstep(omega / OMEGA, 0.35, 0.75));
+        let stop = lerp(0.05, 0.35, smoothstep(omega / self.make.omega, 0.35, 0.75));
         self.forward = (self.forward + (damp * c - 2.0 * s) * part).clamp(-stop, stop);
         self.left = (self.left + (2.0 * c + damp * s) * part).clamp(-stop, stop);
         self.cone = self.cone.clamp(-0.05, 0.25);
@@ -161,15 +166,15 @@ impl Rotor {
 
     /// Air takes a moment to get moving through the disc.
     fn breathe(&mut self, m: &Meets, across: f64, dt: f64) {
-        let hover = (self.thrust.abs() / (2.0 * m.density * AREA)).sqrt();
+        let hover = (self.thrust.abs() / (2.0 * m.density * (PI * self.make.radius * self.make.radius))).sqrt();
         // The ground holds the air back, less so once the wake trails behind.
-        let near = RADIUS / (4.0 * m.above.max(0.35 * RADIUS));
+        let near = self.make.radius / (4.0 * m.above.max(0.35 * self.make.radius));
         let cushion = near * near / (1.0 + sq(across / hover.max(3.0)));
         let sinking = -m.velocity.y / hover.max(3.0);
         let target = steady(self.thrust, hover, m.velocity.y, across) * (1.0 - cushion);
         self.ring = smoothstep(sinking, 0.45, 0.9) * (1.0 - smoothstep(sinking, 1.5, 1.95)) * (1.0 - smoothstep(across / hover.max(3.0), 0.5, 1.0));
         let through = (sq(across) + sq(m.velocity.y + self.inflow)).sqrt().max(0.4 * hover).max(3.0);
-        self.inflow += (target - self.inflow) * lag(dt, 0.42 * RADIUS / (2.0 * through));
+        self.inflow += (target - self.inflow) * lag(dt, 0.42 * self.make.radius / (2.0 * through));
     }
 
     /// How the inflow grows toward the tail, and to the side, once the disc moves edgeways. The change

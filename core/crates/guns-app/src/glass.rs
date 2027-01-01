@@ -362,14 +362,20 @@ pub fn helicopter(o: &mut Overlay, s: &Shown, g: &Glass, helo: &HeloPlay) {
 /// How far the live drawing of the controls reaches from the left, with a little to spare: see grip.rs.
 const HANDS: f32 = 120.0;
 
-/// A passing message, under the numbers. With the live drawing there, a phone held upright has room only beside it.
-pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink, hands: bool) {
+/// A passing message, under the numbers, or over the heading where that is `on_the_glass` of a jet. With the live drawing there, a
+/// phone held upright has room only beside it.
+/// Under whatever is written at the top already, such as a mission's own strip.
+pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink, hands: bool, on_the_glass: bool) {
     let u = g.unit();
     let [left, top, right, _] = g.clear(o.width);
     let middle = (left + right) * 0.5;
     let left = if hands { left + HANDS * u } else { left };
     let half = (Overlay::text_width(words, 11.0 * u) * 0.5 + 10.0 * u).min((right - left) * 0.5);
-    note_at(o, g, words, middle.max(left + half), top + 60.0 * u, half, ink);
+    let first = if on_the_glass && o.width > HEIGHT { 44.0 } else { 60.0 };
+    let centre = middle.max(left + half);
+    let clear = |down: &f32| o.is_clear([centre - half, top + (down - 20.0) * u, centre + half, top + (down + 9.0) * u]);
+    let down = (0..12).map(|i| first + 6.0 * i as f32).find(clear).unwrap_or(first);
+    note_at(o, g, words, centre, top + down * u, half, ink);
 }
 
 /// `half` is the most it may reach to either side.
@@ -538,11 +544,11 @@ mod tests {
     fn a_message_keeps_clear_of_the_drawing_of_the_controls() {
         for (across, tall, edges) in PHONES {
             let g = Glass { tall, edges };
-            for words in ["I ALREADY FLY: TAP HERE", "MORE TO FLY IS IN THE MENU"] {
+            for (words, on_the_glass) in [("I ALREADY FLY: TAP HERE", false), ("MORE TO FLY IS IN THE MENU", false), ("MIN FUEL: GO HOME AND LAND", true)] {
                 let mut o = Overlay::new(((across * 2.0) as u32, (tall * 2.0) as u32));
-                note(&mut o, &g, words, WHITE, true);
-                let [left, _, right, _] = o.bounds().map(|x| x * 0.5);
-                assert!(left >= edges[0] + 114.0 && right <= across - edges[2], "{across} {words}: {left} {right}");
+                note(&mut o, &g, words, WHITE, true, on_the_glass);
+                let [left, top, right, _] = o.bounds().map(|x| x * 0.5);
+                assert!(left >= edges[0] + 114.0 && right <= across - edges[2] && top >= edges[1], "{across} {words}: {left} {right} {top}");
             }
         }
     }

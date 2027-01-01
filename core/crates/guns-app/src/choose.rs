@@ -107,7 +107,7 @@ impl Part {
                 Line::One(One::Winch),
                 Line::Fly(Go::Snow),
                 Line::Fly(Go::Auto),
-                Line::Fly(Go::Storm),
+                if day { Line::One(One::Run) } else { Line::Fly(Go::Storm) },
             ],
             Part::Space => vec![Line::Fly(Go::Lunar),Line::Fly(Go::Mars),Line::Fly(Go::Venus),Line::Fly(Go::Astronaut)],
             Part::Ground => vec![Line::Fly(Go::Rally), Line::Fly(Go::Drive), Line::Fly(Go::Tow), Line::Fly(Go::Drone), Line::Fly(Go::Errand), Line::Fly(Go::Day)],
@@ -128,10 +128,11 @@ pub enum One {
     Sortie,
     /// Once round the pattern at Elmendorf and down, in the F-15EX or the F-16.
     Circuit,
+    Run,
 }
 
 impl One {
-    const ALL: [One; 5] = [One::Join, One::Winch, One::Formation, One::Sortie, One::Circuit];
+    const ALL: [One; 6] = [One::Join, One::Winch, One::Formation, One::Sortie, One::Circuit, One::Run];
 
     /// A phone is held by one person, and joining up with a person in each jet needs a screen for both.
     fn things(self, phone: bool) -> &'static [Go] {
@@ -141,6 +142,7 @@ impl One {
             One::Winch => &[Go::Lift, Go::Dusk, Go::Rescue],
             One::Formation => &[Go::Lead, Go::Trail, Go::Push],
             One::Sortie => &[Go::AirRace, Go::Low, Go::Flypast, Go::Photographs],
+            One::Run => &[Go::Turnagain, Go::Storm],
             One::Circuit => &[Go::Eagle, Go::Viper],
         }
     }
@@ -163,6 +165,7 @@ impl List {
                 One::Formation => "FORMATION",
                 One::Sortie => "SORTIE",
                 One::Circuit => "CIRCUIT",
+                One::Run => crate::words::LOW_FLIGHT,
             },
         }
     }
@@ -177,7 +180,7 @@ enum Place {
 }
 
 /// Every way to begin with nothing to do. What flies it is the [`Go`]'s own affair.
-const STARTS: [(Go, Place, &str); 16] = [
+const STARTS: [(Go, Place, &str); 19] = [
     (Go::About, Place::Valley, "IN THE AIR"),
     (Go::TakeOff, Place::Valley, "THE RUNWAY"),
     (Go::Ramp, Place::Valley, "THE RAMP"),
@@ -194,6 +197,9 @@ const STARTS: [(Go, Place, &str); 16] = [
     (Go::SchoolOverhead, Place::Valley, "THE OVERHEAD"),
     (Go::SchoolStraightIn, Place::Valley, "THE WAY IN TO LAND"),
     (Go::Hover, Place::Valley, "BESIDE THE RUNWAY"),
+    (Go::TandemRamp, Place::Elmendorf, "THE RAMP"),
+    (Go::TandemArm, Place::Elmendorf, "IN THE AIR"),
+    (Go::TandemValley, Place::Valley, "BESIDE THE RUNWAY"),
 ];
 
 impl Group {
@@ -256,7 +262,7 @@ impl Group {
         match line {
             Line::Fly(that) => that == go,
             Line::One(one) => one.things(phone).contains(&go),
-            Line::Into(part) => part.lines(false).iter().any(|l| match *l {
+            Line::Into(part) => part.lines(true).iter().any(|l| match *l {
                 Line::Fly(that) => that == go,
                 Line::One(one) => one.things(phone).contains(&go),
                 _ => false,
@@ -321,6 +327,7 @@ fn craft_name(craft: Craft) -> &'static str {
         Craft::Raptor => "F-15EX",
         Craft::Swift => "TRAINER",
         Craft::Heron => "HELICOPTER",
+        Craft::Gunship => crate::words::TANDEM,
         Craft::Cub => "SMALL AEROPLANE",
     }
 }
@@ -662,7 +669,7 @@ impl Chooser {
                     .collect(),
                 Line::Into(part) => match part {
                     Part::About => part.lines(true).iter().map(|l| word(*l)).collect(),
-                    Part::Helicopter | Part::Ground | Part::Space => part.lines(false).iter().flat_map(|l| match *l {
+                    Part::Helicopter | Part::Ground | Part::Space => part.lines(true).iter().flat_map(|l| match *l {
                         Line::One(one) => one.things(self.phone).iter().filter_map(|go| go.word()).map(str::to_owned).collect(),
                         _ => vec![word(*l)],
                     }).collect(),

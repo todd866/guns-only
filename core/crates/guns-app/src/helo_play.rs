@@ -24,6 +24,10 @@ const LESSON_AIR: f64 = 5.0;
 
 pub struct HeloPlay {
     pub flight: HeloFlight,
+    pub front: bool,
+    pub pilot: usize,
+    pub observer: Option<crate::hands::Look>,
+    pub zoom: bool,
     pub(crate) storm: Option<crate::storm::Storm>,
     pub hands: HeloHands,
     pub chase: HeloChase,
@@ -51,9 +55,13 @@ impl HeloPlay {
         flight.in_rough_air(None);
         HeloPlay {
             storm: None,
+            front: false,
+            pilot: 0,
+            observer: None,
+            zoom: false,
             visitors: sortie.visitors(),
             flight,
-            hands: HeloHands::with(help),
+            hands: if sortie.job == Job::Gunship { HeloHands::eased(help) } else { HeloHands::with(help) },
             chase: HeloChase::default(),
             ask: Ask::default(),
             scene: None,
@@ -86,14 +94,14 @@ impl HeloPlay {
 
     /// Somebody joins a rescue that one person began.
     pub fn becomes_a_crew(&mut self) {
-        if self.crew.is_none() && self.takes_two() {
+        if self.crew.is_none() && self.takes_two() && self.flight.sortie().job != Job::Gunship {
             self.crew = Some(Crew::new(self.hands.help));
             self.done = None;
         }
     }
     /// There is a winch to work, and nobody who talks as if they worked it.
     pub fn takes_two(&self) -> bool {
-        self.crew.is_some() || self.scene.is_none() && matches!(self.flight.sortie().job, Job::Winch { .. }) && self.flight.stage() != Stage::Done
+        self.flight.sortie().job == Job::Gunship || self.crew.is_some() || self.scene.is_none() && matches!(self.flight.sortie().job, Job::Winch { .. }) && self.flight.stage() != Stage::Done
     }
 
     /// Everybody's controls, once for each picture.
@@ -231,8 +239,37 @@ impl HeloPlay {
         };
     }
 
+    /// One aircraft, one pair of flight controls. The other stick only moves the optics.
+    pub fn observe(&mut self, hand: Option<&DeviceInput>, dt: f64) {
+        let Some(hand) = hand else { self.observer = None; self.zoom = false; return };
+        let look = self.observer.get_or_insert_with(Default::default);
+        let axis = |k: usize| {
+            let v = if hand.right[k].abs()>0.12 { hand.right[k] } else { hand.left[k] };
+            if v.abs()>0.12 { f64::from(v) } else { 0.0 }
+        };
+        let rate = if self.zoom { 0.55 } else { 1.65 };
+        look.right = (look.right + axis(0)*rate*dt).clamp(-1.6,1.6);
+        look.up = (look.up + axis(1)*rate*dt).clamp(-0.95,0.3);
+        if hand.pressed & (button::A | button::CLICK) != 0 { self.zoom = !self.zoom; }
+        if hand.pressed & button::R3 != 0 { *look = Default::default(); }
+    }
+
+    pub fn tandem_view(&self, jet: &JetFrame, seat: usize) -> (guns_render::Camera, guns_render::Seat) {
+        if seat == self.pilot { return crate::helo_view::tandem(jet,self.hands.look,false); }
+        let look = self.observer.unwrap_or_default();
+        let att = jet.att * guns_core::Quat::from_heading_pitch_bank(look.right,look.up,0.0);
+        let eye = jet.pos + jet.att.rotate(guns_core::v3(0.0,-0.32,4.52)) + att.forward()*0.95;
+        let fov_y = guns_core::units::deg(if self.zoom { 19.0 } else { 62.0 });
+        (guns_render::Camera { eye, att, fov_y, near: 0.05 }, guns_render::Seat::Outside)
+    }
+
     pub fn frame(&self, land: &dyn Land) -> Frame {
-        self.flight.frame(land)
+        let mut frame = self.flight.frame(land);
+        if self.flight.sortie().job == Job::Gunship {
+            let look = self.observer.unwrap_or(self.hands.look);
+            frame.player.surfaces.rotors.look = [look.right.clamp(-1.6,1.6) as f32, look.up.clamp(-0.95,0.3) as f32];
+        }
+        frame
     }
 
     /// The stabilisation as the cross on a controller has just switched it, once.
@@ -328,7 +365,7 @@ impl HeloPlay {
         let goal = f.goal(land)?;
         let away = (goal - f.helo.pos).flat().length();
         let words = match (f.sortie().job, f.stage()) {
-            (_, Stage::Done | Stage::Failed) | (Job::None, _) => return None,
+            (_, Stage::Done | Stage::Failed) | (Job::None | Job::Gunship, _) => return None,
             (Job::Winch { .. }, Stage::Working) => "ON THE HOOK: HOLD STILL",
             (Job::Winch { .. }, _) if away < 9.0 => {
                 per("HOLD D-PAD DOWN: THE HOOK", "PLAY / PAUSE: LOWER THE HOOK", ["TAP TO LOWER THE HOOK"; 2], "HOLD G TO LOWER THE HOOK")

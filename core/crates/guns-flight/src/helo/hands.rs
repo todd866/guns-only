@@ -276,9 +276,17 @@ impl Hands {
             _ => -ask.pitch * EASY_BACK,
         };
         // Up to speed gently; slowing down may be quicker, as people let go when they want to stop.
-        self.ahead = approach(self.ahead, asked, if asked.abs() < self.ahead.abs() { 3.6 } else { 3.0 } * DT);
+        let quick = helo.rotor.make == &super::data::GUNSHIP;
+        let brake = asked.abs() < self.ahead.abs();
+        let rate = match (quick, brake) {
+            (true, true) => 5.2,
+            (true, false) => 4.0,
+            (false, true) => 3.6,
+            (false, false) => 3.0,
+        };
+        self.ahead = approach(self.ahead, asked, rate * DT);
         self.aside = approach(self.aside, ask.roll * EASY_ASIDE * (1.0 - fast), 3.0 * DT);
-        let turn = ask.yaw * lerp(0.75, 0.25, fast) + ask.roll * fast * (G0 * 0.62 / relative.length().max(20.0)).min(0.32);
+        let turn = ask.yaw * lerp(0.75, 0.25, fast) + ask.roll * fast * (G0 * if quick { 0.88 } else { 0.62 } / relative.length().max(20.0)).min(0.32);
         self.heading = wrap_pi(self.heading + turn * DT);
         // Never let the wish run far ahead of the nose.
         self.heading = wrap_pi(heading + wrap_pi(self.heading - heading).clamp(-0.6, 0.6));
@@ -332,7 +340,8 @@ impl Hands {
         if missing.length() < 4.0 && !helo.on_ground() {
             self.lean = (self.lean + missing * (0.06 * DT)).clamp_length(1.5);
         }
-        let mut lean = (missing * lerp(0.55, 0.40, fast) + self.lean).clamp_length(lerp(2.4, 4.2, fast));
+        let quick = helo.rotor.make == &super::data::GUNSHIP;
+        let mut lean = (missing * lerp(0.55, 0.40, fast) + self.lean).clamp_length(lerp(2.4, if quick { 7.5 } else { 4.2 }, fast));
         // Height comes before speed: with no power to spare for both, stop pushing the nose down.
         let push = lean.dot(nose);
         lean -= nose * (push - push.min(lerp(-0.6, 3.0, self.eager)));
@@ -340,7 +349,7 @@ impl Hands {
         let air = helo.velocity_in_air.dot(nose);
         let drag = 0.0002 * air * air.abs();
         let near_ground = 1.0 - smoothstep(helo.height, 1.0, 6.0);
-        let most = lerp(deg(20.0), deg(8.0), near_ground);
+        let most = lerp(deg(if quick { 28.0 } else { 20.0 }), deg(8.0), near_ground);
         let want_pitch = (deg(HOVER_NOSE) * (1.0 - fast) - atan((lean.dot(nose) + drag) / G0)).clamp(-most, most);
         let want_bank = (atan(lean.dot(side) / G0) + deg(HOVER_BANK) * (1.0 - fast)).clamp(-lerp(most, deg(35.0), fast), lerp(most, deg(35.0), fast));
 

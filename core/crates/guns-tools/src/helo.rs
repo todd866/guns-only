@@ -563,3 +563,59 @@ fn time(args: &[String]) {
         }
     }
 }
+
+pub fn gunship(args: &[String]) {
+    let dir = args.first().expect("a picture directory");
+    std::fs::create_dir_all(dir).unwrap();
+    for (quality, label) in [(Quality::TV, "tv"), (Quality::MAC, "mac")] {
+        if args.get(1).is_some_and(|s| s != label) { continue }
+        let mut stage = Stage::open((1280,720), Quality { scale: 1.0, ..quality });
+        load(&mut stage, &folder());
+        let files = |file: &str| read(&folder(), None, "gunship", file);
+        load_aircraft(&mut stage, JetKind::Gunship, "gunship", files, &[(Livery::Army, "gunship_color.webp".into())]).unwrap();
+        load_land(&mut stage, &assets(), &maps::ALASKA);
+        stage.load_cockpit_of(JetKind::Gunship, &CockpitFiles {
+            model: &files("gunship_cockpit.glb").unwrap(), color: &files("gunship_color.webp").unwrap(),
+            detail: &files("gunship_detail.webp").unwrap(),
+        }).unwrap();
+        let ground = stage.land().ground().unwrap().clone();
+        for (day, winter, elevation) in [("snow",1.0,23.0),("dusk",1.0,3.0),("summer",0.0,45.0),("night",1.0,-9.0)] {
+            if args.get(1).is_some_and(|s| s != label) || args.get(2).is_some_and(|s| s != day) { continue }
+            stage.land().season = Season { winter, snow_line: 300.0, ..Season::of(&maps::ALASKA) };
+            for (name, from, height) in [
+                ("pilot",V3::ZERO,35.0), ("front",V3::ZERO,35.0),
+                ("quarter",v3(-9.0,2.4,11.0),0.0), ("side",v3(15.0,1.3,-1.0),0.0),
+                ("rear",v3(-8.0,2.7,-14.0),0.0), ("turn",v3(4.0,4.0,-17.0),24.0),
+                ("nose",v3(0.0,0.2,14.0),31.0), ("below",v3(5.0,-13.0,6.0),32.0),
+                ("hover",v3(8.0,1.0,13.0),6.0), ("landing",v3(-12.0,0.5,4.0),0.25),
+                ("pair",v3(-43.0,4.0,55.0),120.0),
+            ] {
+                if args.len() > 3 && !args[3..].iter().any(|s| s == name) { continue }
+                let (x,z) = if height > 10.0 { (-26952.0,-37100.0) } else { Sortie::APRON };
+                let pos = v3(x,ground.height(x,z)+1.78+height,z);
+                let mut rotors = if height == 0.0 { Rotors::default() } else { turning(0.35) };
+                if name == "hover" { rotors.snow = winter * 0.85; }
+                if height == 0.0 { rotors.squash = [0.15,0.15,0.13]; }
+                let att = Quat::from_heading_pitch_bank(0.0,0.0,if name == "turn" { deg(32.0) } else { 0.0 });
+                let player = JetFrame { kind: JetKind::Gunship, cas: 51.4, vel: V3::FORWARD*51.4, power: 0.67, agl: height, ..heron(pos,att,Livery::Army,rotors) };
+                let mut frame = Frame { player, ..Default::default() };
+                if name == "pair" {
+                    frame.others.push(JetFrame { id: JetId(2), ..heron(pos+v3(23.0,1.0,0.0),att,Livery::Navy,turning(0.8)) });
+                }
+                let camera = Camera { eye: pos+from, att: Quat::look(v3(0.0,0.2,-1.6)-from,V3::UP), fov_y: deg(44.0), near: 0.05 };
+                let light = Light { sun: V3::from_heading(deg(-52.0),deg(elevation)) };
+                let mut overlay = Overlay::new((1280,720));
+                let (camera,seat) = if from == V3::ZERO {
+                    let view = guns_app::helo_view::tandem(&player, Default::default(), name == "front");
+                    guns_app::helo_view::helmet(&mut overlay,&player,&view.0);
+                    view
+                } else { (camera,Seat::Outside) };
+                let scene = Scene { camera, seat, light, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame };
+                let path = format!("{dir}/{label}-{day}-{name}.png");
+                stage.picture_under(&scene, &overlay).save(&path);
+                println!("{path}");
+            }
+        }
+
+    }
+}

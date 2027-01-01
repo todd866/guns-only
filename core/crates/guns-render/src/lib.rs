@@ -391,6 +391,8 @@ impl Renderer {
                 }
             }
             let night = scene.light.sun.y < 0.09;
+            // Keep the same moonlight and eye adaptation after boarding on the apron.
+            if scene.frame.player.kind == guns_core::JetKind::Gunship { u.road[1] = f32::from(night); }
             // A flyover shares the driver's night sky even when both cars
             // are parked. Only occupied cars supply beams in road_lights.
             if let Some(lamps) = self.life.road_lights
