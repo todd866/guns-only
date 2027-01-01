@@ -127,6 +127,8 @@ try {
 /** Listens to a page. Anything that goes wrong in it ends the test. */
 function watch(page) {
   const lines = [], bad = [];
+  // To leave a page, it must first finish its picture, and without a graphics card that and what is queued behind it take a while.
+  page.setDefaultNavigationTimeout(SLOW * 120_000);
   page.on("console", m => { lines.push(m.text()); console.log(m.text()); if (m.type() === "error") bad.push(m.text()); });
   page.on("pageerror", e => bad.push(String(e)));
   const heard = async (text, seconds) => {
@@ -155,8 +157,13 @@ async function flyTheDemo(map) {
   await page.keyboard.press("KeyI");
   await heard("page: sound at", 60);
   await heard("sound-flight is open", 60);
-  await page.waitForTimeout(6000);
-  const level = await loudness(page);
+  // It swells from picture to picture, and without a graphics card those are seconds apart.
+  let level;
+  for (const end = Date.now() + SLOW * 60_000; ; ) {
+    await page.waitForTimeout(3000);
+    level = await loudness(page);
+    if (level[1] > 0.002 || Date.now() > end) break;
+  }
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
   // Draft terrain precedes full detail.

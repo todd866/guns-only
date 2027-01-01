@@ -233,7 +233,9 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
             );
         }
         let fuel = s.frame.sortie.fuel;
-        if fuel > 0.0 && !s.learn.no_runway && b < HEIGHT {
+        // The bottom of the cockpit glass is also the speaker's place in landscape.
+        let speaking = s.glass.is_some() && o.width > HEIGHT && s.learn.caption.line.is_some();
+        if fuel > 0.0 && !s.learn.no_runway && b < HEIGHT && !speaking {
             o.figures(
                 &format!("FUEL {:.1}", fuel / 1000.0),
                 [left, b - 13.0 * k],

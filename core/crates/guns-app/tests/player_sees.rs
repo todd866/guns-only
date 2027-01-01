@@ -88,23 +88,26 @@ fn read(app: &App, at: &str, found: &mut BTreeMap<String, u32>) { read_on(app, &
 
 fn read_on(app: &App, displays: &[(u32, u32)], at: &str, found: &mut BTreeMap<String, u32>) {
     for &display in displays {
-        let o = app.overlay(display);
-        let labels = o.labels();
-        let kind = |t: &str| if t.trim().is_empty() { "a picture".into() } else { t.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>() };
-        for (i, (text, a)) in labels.iter().enumerate() {
-            if !text.trim().is_empty() && (a[0] < 0.0 || a[2] > o.width || a[1] < 0.0 || a[3] > 1080.0) {
-                *found.entry(format!("{at}: {} is cut off", kind(text))).or_default() += 1;
+        inspect(&app.overlay(display), at, found);
+    }
+}
+
+fn inspect(o: &guns_render::overlay::Overlay, at: &str, found: &mut BTreeMap<String, u32>) {
+    let labels = o.labels();
+    let kind = |t: &str| if t.trim().is_empty() { "a picture".into() } else { t.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>() };
+    for (i, (text, a)) in labels.iter().enumerate() {
+        if !text.trim().is_empty() && (a[0] < 0.0 || a[2] > o.width || a[1] < 0.0 || a[3] > 1080.0) {
+            *found.entry(format!("{at}: {} is cut off", kind(text))).or_default() += 1;
+        }
+        for (other, b) in &labels[i + 1..] {
+            // What is set on a card comes after the card, and lies on it from edge to edge. What sticks out is under it.
+            if text.trim().is_empty() && a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3] {
+                continue;
             }
-            for (other, b) in &labels[i + 1..] {
-                // What is set on a card comes after the card, and lies on it from edge to edge. What sticks out is under it.
-                if text.trim().is_empty() && a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3] {
-                    continue;
-                }
-                let over = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
-                let small = ((a[2] - a[0]) * (a[3] - a[1])).min((b[2] - b[0]) * (b[3] - b[1]));
-                if over > 0.12 * small {
-                    *found.entry(format!("{at}: {} over {}", kind(other), kind(text))).or_default() += 1;
-                }
+            let over = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+            let small = ((a[2] - a[0]) * (a[3] - a[1])).min((b[2] - b[0]) * (b[3] - b[1]));
+            if over > 0.12 * small {
+                *found.entry(format!("{at}: {} over {}", kind(other), kind(text))).or_default() += 1;
             }
         }
     }
@@ -220,10 +223,20 @@ fn every_activity_can_be_read() {
     assert!(found.is_empty(), "{} things cannot be read", found.len());
 }
 
-/// And on a phone held either way: a page that had no room for its words once stopped the game there. What lies over what there is
-/// printed, and not yet held against the pages.
+/// A touch screen has no key caps. Check the finished words, including prompts inside longer lines.
+fn hardware_hint(text: &str) -> bool {
+    let upper = text.to_uppercase();
+    upper.contains(['Ⓐ','Ⓑ','Ⓧ','Ⓨ']) ||
+        upper.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| matches!(word,
+            "RT" | "LT" | "RB" | "LB" | "L3" | "R3" | "WASD" | "ESC" | "ENTER" | "SHIFT" | "TAB" | "SPACEBAR")) ||
+        matches!(upper.trim(), "A" | "B" | "X" | "Y" | "SPACE" | "ARROWS" | "W A S D" | "STICK") ||
+        ["LEFT STICK", "RIGHT STICK", "D-PAD", "PRESS A", "PRESS B", "PRESS X", "PRESS Y", "HOLD X", "HOLD Y",
+         "TRIGGER", "KEYBOARD", "GAMEPAD", "PRESS SPACE", "ARROW KEYS"].iter().any(|key| upper.contains(key))
+}
+
+/// Every activity on glass in both orientations.
 #[test]
-fn every_activity_plays_on_a_phone() {
+fn every_activity_can_be_read_on_a_phone() {
     let lands = [country("world"), alaska()];
     let mut found = BTreeMap::new();
     for (shape, edges) in [((390, 844), [0.0, 47.0, 0.0, 34.0]), ((844, 390), [47.0, 0.0, 47.0, 21.0])] {
@@ -239,11 +252,50 @@ fn every_activity_plays_on_a_phone() {
             for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
             for frame in 1..1800 {
                 app.advance(f64::from(frame) / 60.0, &still);
-                if frame % 30 == 0 { read_on(&app, &[shape], &format!("{word} {}", if shape.0 < shape.1 { "upright" } else { "lying" }), &mut found); }
+                if frame % 30 != 0 { continue; }
+                let at = format!("{word} {}", if shape.0 < shape.1 { "upright" } else { "lying" });
+                let overlay = app.overlay(shape);
+                inspect(&overlay, &at, &mut found);
+                for (text, _) in overlay.labels() {
+                    if hardware_hint(text) {
+                        *found.entry(format!("{at}: hardware prompt {text}")).or_default() += 1;
+                    }
+                }
             }
         }
     }
     for (what, times) in &found { println!("{times:5} {what}"); }
+    assert!(found.is_empty(), "{} things cannot be read", found.len());
+}
+
+/// On a phone the word MENU is a button, wherever it stands: a thumb on it opens the menu.
+#[test]
+fn a_thumb_on_the_word_menu_opens_it() {
+    let lands = [country("world"), alaska()];
+    let (mut dead, mut tried) = (Vec::new(), 0);
+    for (shape, edges) in [((390, 844), [0.0, 47.0, 0.0, 34.0]), ((390, 844), [0.0; 4]), ((844, 390), [47.0, 0.0, 47.0, 21.0]), ((844, 390), [0.0; 4])] {
+        for go in Go::all().filter(|go| *go != Go::Day) {
+            let land = lands.iter().find(|l| guns_app::Land::map(*l) == go.map()).unwrap().clone();
+            let mut app = App::new(Box::new(land), b"begun yes", false);
+            app.set_glass(Some(guns_app::Glass { tall: shape.1 as f32, edges }));
+            app.set_shape(shape);
+            let still = DeviceInput { device: Device::Touch as u32, ..Default::default() };
+            app.advance(0.0, &still);
+            app.fly_to(go, &still);
+            for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
+            for frame in 1..240 { app.advance(f64::from(frame) / 60.0, &still); }
+            if app.page() != Page::Flying { continue; }
+            let o = app.overlay(shape);
+            let Some((_, at)) = o.labels().iter().find(|(words, _)| words.eq_ignore_ascii_case("menu")) else { continue };
+            tried += 1;
+            let touch = [(at[0] + at[2]) / o.width - 1.0, 1.0 - (at[1] + at[3]) / 1080.0];
+            app.advance(4.0, &DeviceInput { pressed: button::A, buttons: button::A, touch, ..still });
+            app.advance(4.1, &still);
+            if app.page() == Page::Flying { dead.push(format!("{} {shape:?} {edges:?}", go.word().unwrap_or("?"))); }
+        }
+    }
+    assert!(tried > 20, "only {tried} pages have the word");
+    assert!(dead.is_empty(), "{} of {tried} do nothing:\n{}", dead.len(), dead.join("\n"));
 }
 
 /// Words stand in the middle of their row, everywhere: on every page that is paused, on a television, in a small window and on a

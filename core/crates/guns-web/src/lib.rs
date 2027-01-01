@@ -307,7 +307,7 @@ impl Game {
         pads: u32,
         more: &[f32],
     ) -> Result<u32, JsError> {
-        self.bring_in_land()?;
+        self.bring_in_land(false)?;
         let axis = |i: usize| axes.get(i).copied().unwrap_or(0.0);
         let input = DeviceInput {
             device,
@@ -570,16 +570,24 @@ impl Game {
         self.coming.is_some() || self.ready.is_some()
     }
 
-    fn bring_in_land(&mut self) -> Result<(), JsError> {
+    /// Before the first picture there is no previous view to hold or flight to wait for.
+    /// Use the same upload and planting steps without advancing the simulation.
+    #[wasm_bindgen(js_name = prepareDraft)]
+    pub fn prepare_draft(&mut self) -> Result<(), JsError> {
+        self.bring_in_land(true)
+    }
+
+    fn bring_in_land(&mut self, opening: bool) -> Result<(), JsError> {
         if std::mem::take(&mut self.empty) {
             self.app.bring_to_life(&self.screen.renderer().land);
         }
         if let Some((draft, grown)) = self.ready {
-            return self.show_land(draft, grown);
+            return self.show_land(draft, grown, opening);
         }
         let Some(c) = &mut self.coming else { return Ok(()) };
         let gpu = &self.screen.renderer().gpu;
-        let mut room = BITE;
+        // Nothing moves yet before the first picture, and all of it may come at once.
+        let mut room = if opening { usize::MAX } else { BITE };
         while let Some((which, part)) = c.parts.front() {
             let row_bytes = c.arrival.row_bytes(*which).ok_or_else(|| failed("the land has a part too many"))?;
             let rows = part.length() as usize / row_bytes;
@@ -616,12 +624,12 @@ impl Game {
 
     /// Grow its trees where nobody sees it, a few with each picture, and then change over at a quiet moment: the last
     /// picture of what was there gives way to it.
-    fn show_land(&mut self, draft: bool, grown: Option<Instant>) -> Result<(), JsError> {
+    fn show_land(&mut self, draft: bool, grown: Option<Instant>, opening: bool) -> Result<(), JsError> {
         let (start, scene) = (Instant::now(), self.app.scene());
         let (eye, sun) = (scene.camera.eye, scene.light.sun);
         let renderer = self.screen.renderer();
         while renderer.land.grow(&renderer.gpu, eye, sun) {
-            if start.elapsed().as_secs_f64() > GROWING {
+            if !opening && start.elapsed().as_secs_f64() > GROWING {
                 return Ok(());
             }
         }
@@ -630,11 +638,13 @@ impl Game {
             log::info!("the land has its trees");
         }
         self.ready = Some((draft, Some(grown)));
-        if !self.app.calm(grown.elapsed().as_secs_f64()) {
+        if !opening && !self.app.calm(grown.elapsed().as_secs_f64()) {
             return Ok(());
         }
         self.ready = None;
-        self.screen.hold(&mut self.app);
+        if !opening {
+            self.screen.hold(&mut self.app);
+        }
         let renderer = self.screen.renderer();
         renderer.land.change(&renderer.gpu);
         renderer.land.season.lamps = RUNWAY_LAMPS;

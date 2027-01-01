@@ -248,11 +248,18 @@ impl Terrain {
         Terrain { ground, towns, built: None, tall: Vec::new() }
     }
     pub fn with_roads(self, roads: Option<Arc<Roads>>) -> Terrain {
-        let built = roads.zip(self.towns.clone()).map(|(roads, towns)| Built { roads, towns, curbside: Arc::default() });
+        let built = roads.zip(self.towns.clone()).map(|(roads, towns)| Built { roads, towns, curbside: Arc::default(), kerb: Arc::default() });
         let mut terrain = Terrain { built, ..self };
         if *terrain.map() == guns_render::guns_world::maps::PACIFIC {
             let cars = crate::wheels::coast::curbside(&terrain);
             if let Some(built) = &mut terrain.built { built.curbside = cars.into(); }
+        }
+        if *terrain.map() == maps::ALASKA && let Some(built) = &mut terrain.built {
+            let mut cars = Vec::new();
+            guns_render::guns_life::streets::kerb_cars(&built.roads,&built.towns,|_,_,_,at,heading| {
+                cars.push(Solid::parked(at,heading,terrain.ground.height(at[0],at[1])));
+            });
+            built.kerb = cars.into();
         }
         terrain
     }

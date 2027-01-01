@@ -181,6 +181,12 @@ impl Parked {
     }
 }
 
+/// Whether a thumb came down on the word MENU, or in the corner round it.
+pub(crate) fn menu_tapped(d: &DeviceInput, wide: f32, glass: Option<Glass>) -> bool {
+    Device::from_u32(d.device) == Device::Touch && d.pressed & button::A != 0
+        && glass.map_or(d.touch[0] < -0.72 && d.touch[1] > 0.70, |g| crate::glass::under(&page::menu_box(wide, &g), wide, d))
+}
+
 /// Keep what was done this picture, for the lessons: a view or a car asked for, the horn, and whether anything at all was pressed.
 fn note(doing: &mut [bool; 7], pressed: &mut bool, input: &DeviceInput, view: bool, car: bool, map: bool, horn: bool) {
     doing[Lesson::View as usize] |= view;
@@ -435,6 +441,7 @@ impl Companion {
         let (snow,wet) = road_weather(sky, self.car.pos, country);
         if let Some(mut person) = self.walk.person {
             self.near.look(person.pos, land);
+            self.near.remove_taken(taken);
             let mut obstacles = solids.to_vec();
             obstacles.push(car_solid(&self.car));
             self.walk.step(&mut person, false, &self.near, &obstacles, land, country);
@@ -2018,6 +2025,10 @@ impl Wheels {
         out
     }
 
+    pub(crate) fn taken(&self) -> &[[f64;2]] {
+        self.world.as_ref().map_or(&[],|w| &w.taken)
+    }
+
     pub fn is_walking(&self) -> bool {
         self.world.as_ref().is_some_and(|w| w.walk.person.is_some())
     }
@@ -2137,6 +2148,10 @@ impl Wheels {
                 Parked { which: Which::Tourer, car: Car::new(Which::Tourer.make(),at,heading,y) }
             }
         };
+        if matches!(target,Target::Lot(..)) {
+            self.near.remove_taken(&w.taken);
+            if let Some(c) = &mut w.companion { c.near.remove_taken(&w.taken); }
+        }
         // Only a successful boarding can arm the pedal guard. A partner
         // already driving keeps their throttle even if both pads are held.
         if split && input.device == Device::Pad as u32 {
@@ -2209,8 +2224,7 @@ impl Wheels {
         // The full map owns the entire input frame, including the press that closes it.
         let planning = self.explore.map_view == explore::MapView::Full && !self.is_walking();
         if planning && self.explore.places.is_some() && party[0].is_some() {
-            if party[0].is_some_and(|d| Device::from_u32(d.device) == Device::Touch && d.pressed & button::A != 0
-                && d.touch[0] < -0.72 && d.touch[1] > 0.70) {
+            if party[0].is_some_and(|d| menu_tapped(&d, wide, glass)) {
                 self.cancel_planner(explore::MapView::Mini);
                 return vec![Order::Pause];
             }
@@ -2277,7 +2291,7 @@ impl Wheels {
             self.place_input([Some(*input),None],wide,land);
             return Vec::new();
         }
-        let corner = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0 && input.touch[0] < -0.72 && input.touch[1] > 0.70;
+        let corner = menu_tapped(input, wide, glass);
         if input.device != 0 { self.device = Device::from_u32(input.device) }
         let view_btn = if self.device == Device::Remote && !self.is_walking() { 0 } else { button::PLAY_PAUSE };
         let tap = self.device == Device::Touch && input.pressed & button::A != 0;
@@ -2568,6 +2582,7 @@ impl Wheels {
             let Some(w) = &mut self.world else { return };
             let Some(mut person) = w.walk.person else { return };
             self.near.look(person.pos, land);
+            self.near.remove_taken(&w.taken);
             let mut solids: Vec<Solid> = self.parked.iter().chain(others).copied().collect();
             solids.push(car_solid(&self.car));
             solids.extend(w.fleet.iter().map(Parked::solid));

@@ -296,6 +296,17 @@ pub fn marks(g: Option<&Glass>) -> f32 {
     g.map_or(1.0, |g| (0.7 * g.unit()).max(1.0))
 }
 
+/// A single flight instruction. In landscape it fits above the radio, in portrait below it.
+pub(crate) fn flight_cue(o: &mut Overlay, g: &Glass, words: &str, danger: bool) {
+    let k = marks(Some(g));
+    if o.width < HEIGHT {
+        sheet::cue(o, words, danger, k);
+    } else {
+        let [left, top, right, _] = g.clear(o.width);
+        sheet::reading(o, [(left+right)*0.5, top+28.*k], k, words, danger);
+    }
+}
+
 /// How to steer, asked once.
 pub fn steer(o: &mut Overlay, g: &Glass) {
     let u = g.unit();

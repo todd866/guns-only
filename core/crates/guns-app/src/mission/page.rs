@@ -184,6 +184,10 @@ pub fn flying(o: &mut Overlay, v: &View) {
         return trail_page::flying(o, v, t);
     }
     if let Some(r) = v.run.ride() {
+        if v.glass.is_some() {
+            speech(o, v);
+            return ride_page::flying(o, v, r);
+        }
         ride_page::flying(o, v, r);
         return speech(o, v);
     }

@@ -17,6 +17,11 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
     let y = if v.glass.is_none() && !o.is_clear([x-470.,y-32.,x+470.,y+110.]) { 220. } else { y };
     let aside = if v.glass.is_some() { 130.0 * u } else { 340.0 };
     let pair = |o: &mut Overlay, what: &str, now: String, rule: String, close: bool| {
+        if let Some(g) = &v.glass {
+            let words = format!("{what}  {now}   RULE  {rule}");
+            crate::glass::flight_cue(o, g, &words, !close);
+            return;
+        }
         for x in [x - aside, x + aside] {
             o.panel([x - 126.0 * u, y - 32.0 * u], [252.0 * u, 94.0 * u], 10.0 * u, BACKING);
         }
@@ -27,6 +32,15 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
     };
     let (knots, bank) = (v.jet.cas / KT, to_deg(v.jet.att.heading_pitch_bank().2));
     if !t.has_rolled() {
+        if let Some(g) = &v.glass {
+            let since = t.since_lead_rolled();
+            let wait = r.interval - since.unwrap_or(0.);
+            let words = if since.is_none() { format!("GO {:.0} SECONDS AFTER HIM", r.interval) }
+                else if wait > 0.5 { format!("WAIT {:.0} SECONDS", wait.ceil()) }
+                else { "HOLD + FOR POWER".into() };
+            crate::glass::flight_cue(o, g, &words, false);
+            return;
+        }
         rules(o, v, t, u);
         let since = t.since_lead_rolled();
         pair(o, "SINCE HE WENT", since.map_or("-".into(), |s| format!("{s:.0}")), format!("{:.0}", r.interval), since.is_some_and(|s| s > r.interval - 1.0));
@@ -84,7 +98,13 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
             Device::Touch => "TAP HERE",
             _ => "SPACE",
         };
-        let at = if v.glass.is_some() { HEIGHT * 0.74 } else { HEIGHT * 0.79 };
+        if v.glass.is_some() {
+            // The whole lower part of the screen answers the tower. Stay between the cockpit tapes.
+            let words = format!("TAP: {}", call.name());
+            crate::sheet::reading(o, [x, HEIGHT*0.66], u, &words, true);
+            return;
+        }
+        let at = HEIGHT * 0.79;
         let words = format!("{how}  TO SAY  {}", call.name());
         let half = Overlay::text_width(&words, 24.0 * u) * 0.5 + 22.0 * u;
         o.panel([x - half, at - 38.0 * u], [2.0 * half, 54.0 * u], 10.0 * u, BACKING);

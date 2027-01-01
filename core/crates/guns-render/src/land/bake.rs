@@ -314,36 +314,75 @@ fn kind_shares(classes: &[u8], side: usize) -> Vec<[u8; 4]> {
     })
 }
 
-/// How much sky a place sees, from twelve bearings, and how low the land near it goes.
+/// How much sky a place sees, from twelve bearings, and how low the land near it goes. A million places with 120 looks
+/// each: it goes row by row, one look for the whole row at a time, which is many times quicker than place by place.
 pub fn outlook(h: &[u16], map: &Map) -> Vec<[f32; 2]> {
+    const REACH: usize = 10;
     let step = map.height_step as f32;
     let n = OUTLOOK;
-    let at = |i: usize, j: usize| h[j * n + i] as f32 * step;
     let near = |v: usize, d: isize| v.saturating_add_signed(d).min(n - 1);
-    let lowest_across = grid(n, |i, j| (-8..=8).map(|d| at(near(i, d), j)).fold(f32::MAX, f32::min));
-    let lowest = grid(n, |i, j| (-8..=8).map(|d| lowest_across[near(j, d) * n + i]).fold(f32::MAX, f32::min));
-    let bell: Vec<(isize, f32)> = (-10..=10).map(|d| (d, (-(d * d) as f32 / 40.0).exp())).collect();
-    let whole: f32 = bell.iter().map(|b| b.1).sum();
-    let soft_across = grid(n, |i, j| bell.iter().map(|(d, w)| lowest[j * n + near(i, *d)] * w).sum::<f32>() / whole);
-    let floor = grid(n, |i, j| bell.iter().map(|(d, w)| soft_across[near(j, *d) * n + i] * w).sum::<f32>() / whole);
-    let ways: Vec<(f32, f32)> = (0..12).map(|a| (a as f32 * core::f32::consts::TAU / 12.0 + 0.13).sin_cos()).collect();
-    grid(n, |i, j| {
-        let here = at(i, j) + 2.0;
-        let mut seen = 0.0;
-        for (north, east) in &ways {
-            let (mut steepest, mut d) = (0f32, 1.0f32);
-            for _ in 0..10 {
-                let (x, y) = (i as f32 + east * d, j as f32 + north * d);
-                if x < 0.0 || y < 0.0 || x > (n - 1) as f32 || y > (n - 1) as f32 {
-                    break;
-                }
-                steepest = steepest.max((at(x as usize, y as usize) - here) / (d * 120.0));
-                d *= 1.55;
-            }
-            seen += 1.0 - steepest / (1.0 + steepest * steepest).sqrt();
+    let lowest_across = grid(n, |i, j| h[j * n + i.saturating_sub(8)..j * n + (i + 9).min(n)].iter().fold(u16::MAX, |a, b| a.min(*b)));
+    let mut lowest = vec![u16::MAX; n * n];
+    work::rows(&mut lowest, n, |j, row| {
+        for d in -8..=8 {
+            let other = &lowest_across[near(j, d) * n..][..n];
+            row.iter_mut().zip(other).for_each(|(a, b)| *a = (*a).min(*b));
         }
-        [(seen / 12.0).powf(1.25), floor[j * n + i]]
-    })
+    });
+    let bell: Vec<f32> = (0..=2 * REACH).map(|k| k as f32 - REACH as f32).map(|d| (-(d * d) / 40.0).exp()).collect();
+    let whole: f32 = bell.iter().sum();
+    let mut soft_across = vec![0f32; n * n];
+    work::rows(&mut soft_across, n, |j, row| {
+        // The row with its ends drawn out, so that every place has all its neighbours.
+        let wide: Vec<f32> = (0..n + 2 * REACH).map(|k| lowest[j * n + near(k, -(REACH as isize))] as f32 * step).collect();
+        for (k, w) in bell.iter().enumerate() {
+            row.iter_mut().zip(&wide[k..]).for_each(|(a, b)| *a += b * w);
+        }
+        row.iter_mut().for_each(|a| *a /= whole);
+    });
+    /// One look: how many columns and rows away, how far that is, and the last place there is to look at.
+    struct Look { east: isize, north: isize, run: f32, last: [usize; 2] }
+    let ways: Vec<Vec<Look>> = (0..12).map(|a| {
+        let (north, east) = (a as f32 * core::f32::consts::TAU / 12.0 + 0.13).sin_cos();
+        let mut d = 1.0f32;
+        (0..10).map(|_| {
+            let off = [east * d, north * d];
+            // Between the last two places the look is already over the edge.
+            let last = off.map(|o| if o.fract() == 0.0 { n } else { n - 1 });
+            let look = Look { east: off[0].floor() as isize, north: off[1].floor() as isize, run: d * 120.0, last };
+            d *= 1.55;
+            look
+        }).collect()
+    }).collect();
+    let mut out = vec![[0f32; 2]; n * n];
+    work::rows(&mut out, n, |j, row| {
+        let here: Vec<f32> = h[j * n..][..n].iter().map(|v| *v as f32 * step + 2.0).collect();
+        let (mut seen, mut steepest, mut floor) = (vec![0f32; n], vec![0f32; n], vec![0f32; n]);
+        for looks in &ways {
+            steepest.fill(0.0);
+            for look in looks {
+                let Some(y) = j.checked_add_signed(look.north).filter(|y| *y < look.last[1]) else { break };
+                let from = look.east.min(0).unsigned_abs();
+                let to = look.last[0].saturating_add_signed(-look.east).min(n);
+                if from >= to { break; }
+                let there = &h[y * n + from.saturating_add_signed(look.east)..][..to - from];
+                for ((s, v), here) in steepest[from..to].iter_mut().zip(there).zip(&here[from..to]) {
+                    let climb = (*v as f32 * step - here) / look.run;
+                    // `max` would ask about numbers that are none, and in a browser that is a call.
+                    *s = if climb > *s { climb } else { *s };
+                }
+            }
+            seen.iter_mut().zip(&steepest).for_each(|(a, s)| *a += 1.0 - s / (1.0 + s * s).sqrt());
+        }
+        for (k, w) in bell.iter().enumerate() {
+            let other = &soft_across[near(j, k as isize - REACH as isize) * n..][..n];
+            floor.iter_mut().zip(other).for_each(|(a, b)| *a += b * w);
+        }
+        for ((o, seen), floor) in row.iter_mut().zip(&seen).zip(&floor) {
+            *o = [(seen / 12.0).powf(1.25), floor / whole];
+        }
+    });
+    out
 }
 
 pub const PATTERN: usize = 512;
@@ -441,4 +480,55 @@ fn top(u: f32, v: f32) -> [f32; 2] {
 fn the_coast_has_the_northern_ground_grid() {
     let sizes = Sizes::of(&guns_world::maps::PACIFIC, false);
     assert_eq!(sizes.kinds, sizes.land / 2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guns_world::maps::ALASKA;
+
+    /// The outlook place by place, as it reads.
+    fn slowly(h: &[u16], map: &Map) -> Vec<[f32; 2]> {
+        let step = map.height_step as f32;
+        let n = OUTLOOK;
+        let at = |i: usize, j: usize| h[j * n + i] as f32 * step;
+        let near = |v: usize, d: isize| v.saturating_add_signed(d).min(n - 1);
+        let lowest_across = grid(n, |i, j| (-8..=8).map(|d| at(near(i, d), j)).fold(f32::MAX, f32::min));
+        let lowest = grid(n, |i, j| (-8..=8).map(|d| lowest_across[near(j, d) * n + i]).fold(f32::MAX, f32::min));
+        let bell: Vec<(isize, f32)> = (-10..=10).map(|d| (d, (-(d * d) as f32 / 40.0).exp())).collect();
+        let whole: f32 = bell.iter().map(|b| b.1).sum();
+        let soft_across = grid(n, |i, j| bell.iter().map(|(d, w)| lowest[j * n + near(i, *d)] * w).sum::<f32>() / whole);
+        let floor = grid(n, |i, j| bell.iter().map(|(d, w)| soft_across[near(j, *d) * n + i] * w).sum::<f32>() / whole);
+        let ways: Vec<(f32, f32)> = (0..12).map(|a| (a as f32 * core::f32::consts::TAU / 12.0 + 0.13).sin_cos()).collect();
+        grid(n, |i, j| {
+            let here = at(i, j) + 2.0;
+            let mut seen = 0.0;
+            for (north, east) in &ways {
+                let (mut steepest, mut d) = (0f32, 1.0f32);
+                for _ in 0..10 {
+                    let (x, y) = (i as f32 + east * d, j as f32 + north * d);
+                    if x < 0.0 || y < 0.0 || x > (n - 1) as f32 || y > (n - 1) as f32 {
+                        break;
+                    }
+                    steepest = steepest.max((at(x as usize, y as usize) - here) / (d * 120.0));
+                    d *= 1.55;
+                }
+                seen += 1.0 - steepest / (1.0 + steepest * steepest).sqrt();
+            }
+            [(seen / 12.0).powf(1.25), floor[j * n + i]]
+        })
+    }
+
+    #[test]
+    fn the_outlook_row_by_row_is_the_outlook_place_by_place() {
+        // Hills of every size, a plain, a cliff along one edge and a peak in a corner.
+        let h: Vec<u16> = (0..OUTLOOK * OUTLOOK).map(|k| {
+            let (i, j) = (k % OUTLOOK, k / OUTLOOK);
+            let rough = (hash(i as i32, j as i32, 5) % 90) as f32 + 9_000.0 * cloudy(i as f32 / 90.0, j as f32 / 90.0, 900, 3, 4);
+            if i + j < 9 { 40_000 } else if i > 1_000 { 15_000 } else if j > 900 { 700 } else { rough as u16 }
+        }).collect();
+        let (quick, slow) = (outlook(&h, &ALASKA), slowly(&h, &ALASKA));
+        let different = quick.iter().zip(&slow).filter(|(a, b)| a != b).count();
+        assert_eq!(different, 0);
+    }
 }

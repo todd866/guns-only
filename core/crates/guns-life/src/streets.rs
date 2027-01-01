@@ -121,33 +121,56 @@ pub fn shelter(roads: &Roads, towns: &Towns, w: usize) -> Option<([f64; 2], f64)
     clear.then_some((pos, hdg))
 }
 
-/// Kerb parking, in way order. Keep the original spacing within each furniture chunk.
-/// Report way, distance along it, signed offset, centre and heading.
+/// Kerb parking in way order. Report way, distance along it, signed offset, centre and heading.
 pub fn kerb_cars(roads: &Roads, towns: &Towns, mut car: impl FnMut(usize,f64,f64,[f64;2],f64)) {
-    let mut placed = std::collections::BTreeMap::<[i32;2],Vec<[f64;2]>>::new();
+    const MIDTOWN: Zone = Zone::new(-39_400.,-38_400.,-13_200.,-12_600.);
+    let mut placed = Vec::<[f64;2]>::new();
     for (w,way) in roads.ways.iter().enumerate() {
-        if way.kind != Kind::Street || way.bridge || way.tunnel || way.width < 8.5 || way.length <= 42.
-            || DOWNTOWN_CORE.holds(roads.along(w,way.length*0.5).0) { continue; }
-        let pad = |node| if roads.at(node).len()>2 { 11.5 } else { 4. };
-        let start = pad(way.from);
+        if way.kind != Kind::Street || way.bridge || way.tunnel || way.width < 9. || way.length <= 42. { continue; }
+        let middle = roads.along(w,way.length*0.5).0;
+        // Keep both directions of the scripted home-to-gate drive clear on Government Hill.
+        if GOVERNMENT_HILL.holds(middle) && matches!(w,30402..=30413 | 30418 | 30745 | 30850..=30851 | 36235..=36238) {
+            continue;
+        }
+        let dense = DOWNTOWN_CORE.holds(middle) || MIDTOWN.holds(middle);
+        if !dense && !in_neighbourhood(middle) { continue; }
+        // Hydrants stand 6.5 m past the widest cross street's edge. Leave another car length clear.
+        let pad = |node| roads.at(node).iter().map(|&id| roads.ways[id as usize].width*0.5)
+            .fold(0.,f64::max)+11.;
+        // On short downtown blocks off an avenue, use the approach kerb. Hydrants at the
+        // junction are always on the departing side. Keep the opposite end clear as usual.
+        let approach = dense && !way.one_way && way.length<65. && roads.at(way.from).iter()
+            .any(|&id| matches!(roads.ways[id as usize].kind,Kind::Primary | Kind::Secondary));
+        let start = pad(way.from)-if approach { 6.9 } else { 0. };
         let stop = way.length-pad(way.to);
-        let side = if w.is_multiple_of(2) { 1. } else { -1. };
-        let offset = (way.width*0.5-2.30).max(1.8)*side;
-        for i in 0..((stop-start)/26.).floor() as i32 {
-            let d = start+8.+f64::from(i)*26.;
-            if chance(hash(w as i32,i,813)) >= 0.36 { continue; }
-            let (pt,heading) = roads.along(w,d);
-            if !in_neighbourhood(pt) { continue; }
-            let (s,c) = guns_core::math::sin_cos(heading);
-            let at = [pt[0]+c*offset,pt[1]-s*offset];
-            let chunk = placed.entry(at.map(|x| (x/240.).floor() as i32)).or_default();
-            if chunk.iter().any(|q| guns_core::v3(q[0]-pt[0],0.,q[1]-pt[1]).length_sq()<256.)
-                || towns.over(at,1.4).next().is_some()
-                || roads.near(at,10.).into_iter().any(|o| o!=w && roads.away(o,at)<=roads.ways[o].width*0.5+3.5) {
-                continue;
+        let side = if !approach && (way.one_way || w.is_multiple_of(2)) { 1. } else { -1. };
+        let offset = (way.width*0.5-2.30)*side;
+        let stride = if dense { 31. } else { 26. };
+        for i in 0..=((stop-start)/stride).floor() as i32 {
+            let roll = chance(hash(w as i32,i,813));
+            if roll >= if dense { 0.65 } else { 0.36 } { continue; }
+            let count = if !dense { 1 } else if roll<0.35 && way.length>65. { 2 } else { 3 };
+            for slot in 0..count {
+                let mut d = start+f64::from(i)*stride+f64::from(slot)*if approach { 5.35 } else { 6.5 };
+                // A long vehicle turning between side streets needs extra room at the corner.
+                if !dense && d<18. && roads.at(way.from).len()>=3 { d = 24.; }
+                if d>stop { break; }
+                let (pt,heading) = roads.along(w,d);
+                if !in_neighbourhood(pt) && !MIDTOWN.holds(pt) { continue; }
+                let (s,c) = guns_core::math::sin_cos(heading);
+                let at = [pt[0]+c*offset,pt[1]-s*offset];
+                // Keep bends, doors and access roads clear, including across chunk boundaries.
+                if [-20.,20.].iter().any(|a| {
+                    let (p,_) = roads.along(w,d+a);
+                    ((p[0]-pt[0])*c-(p[1]-pt[1])*s).abs()>0.22
+                }) || placed.iter().any(|q| guns_core::v3(q[0]-at[0],0.,q[1]-at[1]).length_sq()<27.)
+                    || towns.over(at,3.5).next().is_some()
+                    || roads.near(at,20.).into_iter().any(|o| o!=w && roads.away(o,at)<=roads.ways[o].width*0.5+4.) {
+                    continue;
+                }
+                placed.push(at);
+                car(w,d,offset,at,heading+if side<0. { core::f64::consts::PI } else { 0. });
             }
-            chunk.push(at);
-            car(w,d,offset,at,heading+if side<0. { core::f64::consts::PI } else { 0. });
         }
     }
 }

@@ -29,6 +29,10 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Ride) {
         }
         Part::Hers | Part::After => ("", String::new(), String::new(), false),
     };
+    if v.glass.is_some() && !what.is_empty() && !o.is_clear([x-260.*u,y-22.*u,x+260.*u,y+60.*u]) {
+        crate::sheet::reading(o, [x, y+92.*u], u, &format!("{what}  {now}   ASKED FOR  {asked}"), false);
+        return;
+    }
     if !what.is_empty() {
         o.text(what, [x - aside, y], Align::Middle, 17.0 * u, QUIET);
         o.text(&now, [x - aside, y + 52.0 * u], Align::Middle, 44.0 * u, if close { GREEN } else { WHITE });

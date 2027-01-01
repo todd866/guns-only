@@ -357,7 +357,7 @@ impl Trip {
         });
     }
 
-    pub(crate) fn overlay(&self,display:(u32,u32))->Overlay {
+    pub(crate) fn overlay(&self,display:(u32,u32),glass:Option<&crate::glass::Glass>)->Overlay {
         use crate::sheet;
         let mut o=Overlay::new(display);
         let white=[0.97,0.98,1.,1.];
@@ -367,8 +367,10 @@ impl Trip {
             let max=w*0.9;
             let ink=crate::crew::page::COLOURS[i];
             let k=(h/800.).clamp(0.74,1.);
-            let top=y+70.*k;
-            let bottom=y+h-72.*k;
+            let phone=glass.filter(|_|self.players==1);
+            let k=phone.map_or(k,|g|crate::glass::marks(Some(g)));
+            let top=phone.map_or(y+70.*k,|g|g.clear(w)[1]+34.*k);
+            let bottom=phone.map_or(y+h-72.*k,|g|g.clear(w)[3]-60.*k);
             // Where it is for a car.
             let dial_at=[x+w*0.97-32.-98.*k,y+h-63.-93.*k];
             // Words keep clear of it: beside it where there is room, over it in a narrow picture.
@@ -381,6 +383,11 @@ impl Trip {
                 } else {
                     let place=match self.world {Go::Mars=>"MARS",Go::Venus=>"VENUS",Go::Astronaut=>"ALASKA",_=>"MOON"};
                     line(&mut o,mid,top,max,&format!("{place}    {:.2} G",gravity(self.world)/9.80665),30.,white);
+                    if phone.is_some() {
+                        sheet::cue(&mut o,"SLIDE UP TO SLOW DESCENT",false,k);
+                        sheet::reading(&mut o,[mid,bottom],k,&format!("{:.0} M   {:.1} M/S",self.ship.y,-self.velocity.y),false);
+                        continue;
+                    }
                     let (number,above)=(format!("{:.1}",-self.velocity.y),format!("{:.0} M",self.ship.y));
                     sheet::dial(&mut o,dial_at,k,&sheet::Dial{number:&number,unit:"M/S",small:17.*k,above:Some(&above),share:-self.velocity.y/7.});
                     let drift=match self.devices[0] {Device::Keyboard=>"ARROWS",Device::Remote=>"RING",_=>"LEFT STICK"};
@@ -399,6 +406,7 @@ impl Trip {
             let samples=[0,1,2].map(|k| if self.bank&(1<<k)!=0 {2} else {u8::from(!self.available(k))});
             way(&mut o,mid,top,k,ink,&Way{turn:bearing(r.heading+r.look,delta),place:name,metres:d,samples});
             let (work,guide,drive)=match self.devices[i] {
+                Device::Touch=>("","",&[] as &[(&str,&str)]),
                 Device::Keyboard=>("ENTER","G",&[("W A S D","DRIVE"),("SPACE","BRAKE"),("J","HOP")] as &[_]),
                 Device::Remote=>("CLICK","PLAY",&[("RING","DRIVE")] as &[_]),
                 _=>("A","X",&[("RT","GO"),("LT","BACK"),("Y","HOP")] as &[_]),
@@ -412,7 +420,15 @@ impl Trip {
                 else if d<9. && target==HOME && r.sample.is_none() && self.bank<7 {("","WAITING FOR SAMPLE".into())}
                 else if d<9. {
                     (work,holding(if target!=HOME {if matches!(self.world,Go::Venus|Go::Astronaut) {"COLLECT"}else{"DRILL"}}else if r.sample.is_some() {"UNLOAD"}else {"BOARD"}))
-                } else {(guide,holding("FOLLOW ARROW"))};
+                } else if phone.is_some() {("","SLIDE TO DRIVE TOWARD THE ARROW".into())}
+                else {(guide,holding("FOLLOW ARROW"))};
+            if phone.is_some() {
+                sheet::cue(&mut o,&action.1,false,k);
+                if r.message>0. && let Some(id)=r.sample {
+                    sheet::reading(&mut o,[mid,bottom],k,sample(self.world,id).0,false);
+                }
+                continue;
+            }
             if r.drilling>0. {
                 o.panel([mid-max*0.3,bottom-99.*k],[max*0.6*(r.drilling/1.2) as f32,7.],3.,ink);
             }

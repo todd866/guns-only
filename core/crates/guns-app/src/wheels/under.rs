@@ -18,6 +18,7 @@ use std::sync::Arc;
 pub struct Built {
     pub roads: Arc<Roads>,
     pub towns: Arc<Towns>,
+    pub(crate) kerb: Arc<[Solid]>,
     pub(crate) curbside: Arc<[(guns_render::guns_life::Body, Solid)]>,
 }
 
@@ -86,6 +87,10 @@ pub struct Solid {
 }
 
 impl Solid {
+    pub(crate) fn parked(at: [f64;2], heading: f64, height: f64) -> Solid {
+        Solid { at, heading, half: [0.5*PARKED_CAR[0],0.5*PARKED_CAR[1]], top: height+1.5, vel: V3::ZERO, who: 2 }
+    }
+
     pub fn post(at: [f64; 2], round: f64) -> Solid {
         Solid { at, heading: 0.0, half: [round; 2], top: f64::MAX, vel: V3::ZERO, who: 0 }
     }
@@ -271,6 +276,12 @@ impl Near {
         self.rails.iter().filter(move |r| (r.top - 3.5..r.top + 0.5).contains(&high))
     }
 
+    pub(super) fn remove_taken(&mut self, taken: &[[f64;2]]) {
+        if !taken.is_empty() {
+            self.solids.retain(|s| s.who != 2 || !taken.contains(&s.at));
+        }
+    }
+
     /// Look round, if it has gone far enough for that.
     pub fn look(&mut self, at: V3, land: &dyn Land) {
         let here = [at.x, at.z];
@@ -288,6 +299,7 @@ impl Near {
             guns_render::guns_world::access::FUEL_STOPS.into_iter().find(|f| apart(here,f.island())<ROUND)
         }).flatten();
         let Some(built) = land.built() else { return };
+        self.solids.extend(built.kerb.iter().filter(|car| apart(car.at,here)<ROUND).copied());
         self.solids.extend(built.curbside.iter().filter_map(|(_,car)|
             (apart(car.at,here) < ROUND).then_some(*car)));
         let (net, towns) = (&built.roads, &built.towns);
@@ -346,9 +358,9 @@ impl Near {
                 if near {
                     self.lots.push(*t);
                     if has_cars(lot) {
-                        parked_cars(t, net, |at, _| {
+                        parked_cars(t, net, |at, heading| {
                             if apart(at, here) < ROUND {
-                                self.solids.push(Solid { at, heading: PARKED_CAR[2], half: [0.5 * PARKED_CAR[0], 0.5 * PARKED_CAR[1]], top: land.height(at[0], at[1]) + 1.5, vel: V3::ZERO, who: 2 });
+                                self.solids.push(Solid::parked(at,heading,land.height(at[0],at[1])));
                             }
                         });
                     }

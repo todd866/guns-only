@@ -131,13 +131,35 @@ const PATIENCE: f64 = 2.2;
 const AGAIN: f64 = 5.0;
 const HOOT: f64 = 0.45;
 
+pub(crate) struct Approach {
+    section: (usize,usize),
+    distance: f64,
+    passing: bool,
+}
+
 impl Road {
+    pub(crate) fn approaches(&self, time: f64, out: &mut Vec<Approach>) {
+        if self.route.narrow.is_empty() { return; }
+        for v in &self.vehicles {
+            let at = self.route.at_time(time+v.ahead).along;
+            for p in &self.route.narrow {
+                if at>p.start-75. && at<p.end+size(v.shape).1 {
+                    out.push(Approach { section: p.section, distance: p.start-at, passing: p.passing });
+                }
+            }
+        }
+    }
+
     /// Whoever comes up behind somebody who drives about brakes, waits, and hoots. The one behind him waits too. Returns the
     /// nearest that is hooting now, metres. `held` are those who stand or go slowly already, on any road.
     pub fn give_way(&mut self, to: &[V3], held: &[Held], time: f64, dt: f64) -> Option<f64> {
+        self.yield_to(to,held,&[],time,dt)
+    }
+
+    pub(crate) fn yield_to(&mut self, to: &[V3], held: &[Held], traffic: &[Approach], time: f64, dt: f64) -> Option<f64> {
         const SEES: f64 = 90.0;
         let mut loudest: Option<f64> = None;
-        if self.train.is_some() || to.iter().all(|to| (self.route.centre - *to).length() > self.route.reach + SEES) && self.vehicles.iter().all(|v| v.pace == 1.0) {
+        if self.train.is_some() || self.route.narrow.is_empty() && to.iter().all(|to| (self.route.centre - *to).length() > self.route.reach + SEES) && self.vehicles.iter().all(|v| v.pace == 1.0) {
             return None;
         }
         let spots: Vec<Spot> = self.vehicles.iter().map(|v| self.route.at_time(time + v.ahead)).collect();
@@ -148,6 +170,16 @@ impl Road {
             // Metres of free road, from bumper to bumper.
             let mut free = f64::MAX;
             let front = size(self.vehicles[k].shape).0;
+            // Once inside, finish passing. Before entry the nearer approach has priority.
+            // At equal distances the driver already on the unobstructed side goes first.
+            for p in &self.route.narrow {
+                let d = p.start-here.along;
+                if (0.0..75.).contains(&d) && traffic.iter().any(|other|
+                    other.section==p.section && other.passing!=p.passing &&
+                    (other.distance<d || other.distance==d && p.passing)) {
+                    free = free.min(d-front);
+                }
+            }
             let mut near = f64::MAX;
             for to in to {
                 let d = *to - here.at;

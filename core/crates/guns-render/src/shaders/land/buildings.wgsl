@@ -149,7 +149,7 @@ fn front_of(in: V) -> Front {
   let s = sin(turn); let c = cos(turn);
   let place = at.xyz * 32767.0 / 16.0 + squares[square & 1023u].xyz;
   // Close by a parked car is a model: see parked.rs.
-  if (!FAR && (build == CAR || build == CABIN) && dot(place.xz, place.xz) < land.paint.w) {
+  if ((build == CAR || build == CABIN) && (kind.x == 0u || (!FAR && dot(place.xz, place.xz) < land.paint.w))) {
     var none: V;
     none.clip = vec4f(2.0, 2.0, 2.0, 1.0);
     return none;

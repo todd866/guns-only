@@ -963,7 +963,14 @@ fn marks(o: &mut Overlay, s: &Shown) {
                 for side in [-10.0, 10.0] {
                     o.line([x, y - 40.0], [x + side, y - 52.0], 2.5, WHITE);
                 }
-                o.figures("HALO", [x, y - 62.0], Align::Middle, 20.0, WHITE);
+                if let Some(g) = &s.glass {
+                    let k = glass::marks(Some(g));
+                    if y-62.-24.*k > g.clear(wide)[1]+70.*g.unit() {
+                        sheet::reading(o, [x, y-62.-20.*k], k, "HALO", false);
+                    }
+                } else {
+                    o.figures("HALO", [x, y - 62.0], Align::Middle, 20.0, WHITE);
+                }
             }
             None => aside(o, s, friend.pos, "HALO"),
         }

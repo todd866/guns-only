@@ -77,6 +77,7 @@ pub struct Route {
     pub through: bool,
     /// The first again at the end, one period later.
     marks: Vec<Mark>,
+    pub(crate) narrow: Vec<crate::trips::Passage>,
     /// A ball that holds all of it.
     pub centre: V3,
     pub reach: f64,
@@ -179,7 +180,12 @@ impl Route {
     }
 
     /// From one end to the other. The points are to be a few metres apart.
-    pub fn through(mut lay: Vec<Lay>, surface: Surface, manner: &Manner, land: &dyn Country) -> Route {
+    pub fn through(lay: Vec<Lay>, surface: Surface, manner: &Manner, land: &dyn Country) -> Route {
+        Self::passing(lay,surface,manner,land,&[],0.)
+    }
+
+    pub(crate) fn passing(mut lay: Vec<Lay>, surface: Surface, manner: &Manner, land: &dyn Country,
+                          bays: &[crate::trips::Bay], half: f64) -> Route {
         let n = lay.len();
         for _ in 0..6 {
             let mut before = lay[0];
@@ -195,7 +201,10 @@ impl Route {
             let [x, y] = heading(&middle, k);
             l.at = [l.at[0] + y * l.side, l.at[1] - x * l.side];
         }
-        Route::laid(&lay, surface, manner, land, false)
+        let narrow = crate::trips::make_room(&mut lay,bays,half);
+        let mut route = Route::laid(&lay, surface, manner, land, false);
+        route.narrow = narrow;
+        route
     }
 
     fn timed(line: Line, manner: &Manner, land: &dyn Country) -> Route {
@@ -241,7 +250,7 @@ impl Route {
             along += step;
             time += step / (0.5 * (speed[k % n] + speed[(k + 1) % n]));
         }
-        Route { surface, through: !ring, marks, centre: (low + high) * 0.5, reach: (high - low).length() * 0.5 }
+        Route { surface, through: !ring, marks, narrow: Vec::new(), centre: (low + high) * 0.5, reach: (high - low).length() * 0.5 }
     }
 
     /// How much of something is there, 0..1: on a way that is left at the end, things come and go over its

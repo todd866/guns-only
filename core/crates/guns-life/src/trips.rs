@@ -6,6 +6,7 @@ use crate::country::Country;
 use crate::picture::Shape;
 use crate::route::{Lay, Manner, Route, Surface};
 use crate::traffic::{Road, Vehicle};
+use guns_core::{V3,v3};
 use guns_world::roads::{Kind, Roads, Surface as Top, Way};
 
 /// Vehicles to a kilometre. Dirt roads have more than a survey would count, because their dust is worth seeing.
@@ -78,6 +79,91 @@ fn follow(roads: &Roads, first: Leg, long: f64, seed: u32) -> Vec<Leg> {
     trip
 }
 
+pub(crate) type Parking = std::collections::BTreeMap<usize,Vec<(f64,f64)>>;
+
+pub(crate) struct Bay {
+    section: (usize,usize),
+    index: usize,
+    at: V3,
+    forward: V3,
+    passing: bool,
+}
+
+#[derive(Clone,Debug)]
+pub(crate) struct Passage {
+    pub section: (usize,usize),
+    pub start: f64,
+    pub end: f64,
+    pub passing: bool,
+}
+
+// Work on the smoothed route. Each bay imposes a maximum sideways position, so successive
+// cars cannot add their displacements. Keep the rear axle clear before easing back.
+pub(crate) fn make_room(line: &mut [Lay], bays: &[Bay], half: f64) -> Vec<Passage> {
+    if bays.is_empty() { return Vec::new(); }
+    let flat = |p: &Lay| v3(p.at[0],0.,p.at[1]);
+    let mut along = vec![0.;line.len()];
+    for (i,pair) in line.windows(2).enumerate() {
+        along[i+1] = along[i]+(flat(&pair[1])-flat(&pair[0])).length();
+    }
+    let mut narrow = Vec::<Passage>::new();
+    let mut shift = vec![(0_f64,V3::ZERO);line.len()];
+    for bay in bays {
+        let dir = bay.forward;
+        let right = V3::UP.cross(dir);
+        let d = along[bay.index]+(bay.at-flat(&line[bay.index])).dot(dir);
+        if let Some(last) = narrow.last_mut().filter(|p| p.section==bay.section) {
+            last.end = d+25.;
+        } else {
+            narrow.push(Passage { section: bay.section, start: (d-25.).max(8.), end: d+25., passing: bay.passing });
+        }
+        if !bay.passing { continue; }
+        let first = along.partition_point(|a| *a<d-36.);
+        for k in first..line.len() {
+            let delta = along[k]-d;
+            if delta>36. { break; }
+            let ease = guns_core::math::smoothstep(delta.abs(),16.,36.);
+            let clear = (bay.at-flat(&line[k])).dot(right)-0.5*crate::streets::PARKED_CAR[0]-half-0.4;
+            let need = (-clear).clamp(0.,line[k].side+1.25)*(1.-ease);
+            if need>shift[k].0 { shift[k] = (need,right); }
+        }
+    }
+    // A trip may start at the junction itself. Enter slowly enough to yield before the first bay.
+    if narrow[0].start<28. {
+        for p in line.iter_mut().take(3) { p.top = p.top.min(4.); }
+    }
+    for (p,(s,r)) in line.iter_mut().zip(shift) {
+        p.at = [p.at[0]-s*r.x,p.at[1]-s*r.z];
+    }
+    narrow
+}
+
+fn bays(roads: &Roads, trip: &[Leg], parking: &Parking) -> Vec<Bay> {
+    let mut out = Vec::new();
+    let mut first = 0;
+    for leg in trip {
+        let way = &roads.ways[leg.way];
+        let steps = (way.length/STEP).ceil().max(1.) as usize;
+        if let Some(row) = parking.get(&leg.way) {
+            // Number the rows in survey order, so drivers approaching from either end
+            // agree where there is room to pass between them.
+            let mut section = 0;
+            for (i,&(d,offset)) in row.iter().enumerate() {
+                if i>0 && d-row[i-1].0>=90. { section+=1; }
+                let (p,h) = roads.along(leg.way,d);
+                let forward = V3::from_heading(h,0.);
+                let at = v3(p[0],0.,p[1])+V3::UP.cross(forward)*offset;
+                let k = (d/way.length*steps as f64).round() as usize;
+                out.push(Bay { section: (leg.way,section), index: first+if leg.forward {k} else {steps-k}, at,
+                    forward: if leg.forward {forward} else {-forward}, passing: leg.forward==(offset>0.) });
+            }
+        }
+        first+=steps;
+    }
+    out.sort_by_key(|b| b.index);
+    out
+}
+
 /// Lay a trip out, a point every few metres.
 fn lay(roads: &Roads, trip: &[Leg], top: f64, land: &dyn Country) -> Vec<Lay> {
     let mut out: Vec<Lay> = Vec::new();
@@ -116,7 +202,7 @@ fn who(way: &Way, seed: u32, k: i32) -> Shape {
 }
 
 /// Trips that begin in the square with this south-west corner.
-pub fn trips_from(roads: &Roads, corner: [f64; 2], side: f64, seed: u32, land: &dyn Country, out: &mut Vec<Road>) {
+pub(crate) fn trips_from(roads: &Roads, parking: &Parking, corner: [f64; 2], side: f64, seed: u32, land: &dyn Country, out: &mut Vec<Road>) {
     let middle = corner.map(|v| v + side * 0.5);
     let mut mine: Vec<(usize, f64)> = Vec::new();
     let mut rails: Vec<usize> = Vec::new();
@@ -159,8 +245,13 @@ pub fn trips_from(roads: &Roads, corner: [f64; 2], side: f64, seed: u32, land: &
             if long < 260.0 {
                 continue;
             }
-            let route = Route::through(line, if dusty { Surface::Gravel } else { Surface::Paved }, &Manner { corner: 2.6, push: 1.6, ..Manner::road(Surface::Paved, 30.0) }, land);
             let several = ((each * long / 4_500.0 + pick(own, 0, 7)) as i32).max(1);
+            let half = (0..several).map(|i| match who(way,own,i) {
+                Shape::Car => 0.94_f64, Shape::Pickup => 1.05, _ => 1.3,
+            }).fold(if slow {1.3} else {0.},f64::max);
+            let route = Route::passing(line, if dusty { Surface::Gravel } else { Surface::Paved },
+                &Manner { corner: 2.6, push: 1.6, ..Manner::road(Surface::Paved, 30.0) }, land,
+                &bays(roads,&trip,parking),half);
             let gap = route.period() / several as f64;
             let vehicles = (0..several).map(|i| Vehicle::new(if slow { Shape::Tractor } else { who(way, own, i) }, gap * (i as f64 + 0.7 * pick(own, i, 14)), hash(i, own as i32, 77))).collect();
             out.push(Road { route: route.into(), vehicles, train: None });
@@ -190,5 +281,68 @@ pub struct Train {
 impl Train {
     fn new(route: &Route, seed: u32) -> Train {
         Train { ahead: pick(seed, 0, 8) * route.period(), wagons: between(seed, 0, 9, 26.0, 60.0) as i32, seed }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{country::Prairie,traffic::size};
+    use guns_world::towns::Towns;
+
+    #[test]
+    fn an_hour_of_opposing_traffic_on_ten_parked_streets() {
+        let read = |file| std::fs::read(format!("{}/../../assets/world/{file}",env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let roads = Roads::read(&read("alaska.gwr")).unwrap();
+        let towns = Towns::read(&read("alaska.gwt")).unwrap();
+        let mut parking = Parking::new();
+        crate::streets::kerb_cars(&roads,&towns,|w,d,offset,_,_| parking.entry(w).or_default().push((d,offset)));
+        let mut streets = 0;
+        let mut waits = 0;
+        for (&way,row) in &parking {
+            let street = &roads.ways[way];
+            if street.one_way || street.length<120. || street.length>230. || row.len()<2 { continue; }
+            let mut cars = [true,false].map(|forward| {
+                let trip = [Leg { way,forward }];
+                let line = lay(&roads,&trip,12.,&Prairie);
+                let path = Route::passing(line,Surface::Paved,&Manner::road(Surface::Paved,12.),&Prairie,
+                    &bays(&roads,&trip,&parking),1.3);
+                let v = Vehicle::new(Shape::Bus,0.,u32::from(forward));
+                Road { route: path.into(), vehicles: vec![v], train: None }
+            });
+            let parked = bays(&roads,&[Leg { way,forward: true }],&parking);
+            let mut approaches = Vec::new();
+            for step in 0..3600*120 {
+                let time = f64::from(step)*guns_core::DT;
+                approaches.clear();
+                for car in &cars { car.approaches(time,&mut approaches); }
+                for car in &mut cars {
+                    car.yield_to(&[],&[],&approaches,time,guns_core::DT);
+                    let v = &car.vehicles[0];
+                    assert!(v.stood<30.,"way {way}, {time}");
+                    waits+=usize::from(v.stood>0.);
+                    let front = car.route.at_time(time+v.ahead);
+                    let back = car.route.at_distance(front.along-6.);
+                    let axis = (front.at-back.at).unit_or(front.vel.unit());
+                    let (nose,length) = size(v.shape);
+                    let middle = front.at+axis*(nose-length*0.5);
+                    for bay in &parked {
+                        let delta = bay.at-middle;
+                        if delta.length_sq()>100. { continue; }
+                        // Project both footprints onto all four separating axes.
+                        let right = V3::UP.cross(axis);
+                        let side = V3::UP.cross(bay.forward);
+                        let gap = [axis,right,bay.forward,side].into_iter().map(|n|
+                            delta.dot(n).abs()-axis.dot(n).abs()*length*0.5-right.dot(n).abs()*1.3
+                            -bay.forward.dot(n).abs()*2.35-side.dot(n).abs()*0.925).fold(f64::MIN,f64::max);
+                        assert!(gap>=0.3,"way {way}, {time}, clearance {gap}");
+                    }
+                }
+            }
+            streets+=1;
+            if streets==10 { break; }
+        }
+        assert_eq!(streets,10);
+        assert!(waits>0);
     }
 }

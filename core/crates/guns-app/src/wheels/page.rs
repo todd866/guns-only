@@ -44,6 +44,17 @@ pub fn action_box(wide: f32, glass: Option<Glass>) -> [f32; 4] {
     [0.5 * wide - half, foot - 62.0 * k, 0.5 * wide + half, foot]
 }
 
+/// The word in the corner that opens the menu, and the corner round it that a thumb has.
+fn menu_word(g: &Glass) -> ([f32; 2], f32) {
+    let u = g.unit();
+    ([(g.edges[0] + 20.0) * u, (g.edges[1] + 34.0) * u], 14.0 * u)
+}
+
+pub fn menu_box(wide: f32, g: &Glass) -> [f32; 4] {
+    let ([x, y], size) = menu_word(g);
+    [0.0, 0.0, (x + Overlay::text_width("MENU", size) + size).max(0.14 * wide), (y + size).max(0.15 * HEIGHT)]
+}
+
 fn prompt_strip(o: &mut Overlay, words: &str, [mid, baseline]: [f32; 2], width: f32, h: f32, ink: [f32; 4]) {
     let size = h * ((width * 0.87 - 36.0) / Overlay::text_width(words, h)).min(1.0);
     let span = Overlay::text_width(words, size) + 36.0;
@@ -156,30 +167,50 @@ fn band(o: &Overlay, panes: usize, seat: usize) -> [f32; 4] {
 /// One line with the cap: BACK ON THE ROAD, for whoever has been stuck off the road for three seconds. It stands at the
 /// foot of the picture, where the strip of cars stands, and never over the car or the road ahead: while the strip or a
 /// strip of cars is there, it waits. Gives where it was drawn, if it was.
-fn back_on_the_road(o: &mut Overlay, w: &Wheels, seat: usize, [left, _, right, bottom]: [f32; 4], device: Device, glass: bool) -> Option<[f32; 4]> {
-    let k = if bottom < HEIGHT - 1.0 { 0.74 } else { 1.0 };
+fn back_on_the_road(o: &mut Overlay, w: &Wheels, seat: usize, [left, _, right, bottom]: [f32; 4], device: Device, glass: Option<&Glass>) -> Option<[f32; 4]> {
+    // On glass it has the row of the button to get out, which stands to its left then.
+    let row = glass.filter(|_| seat == 0 && w.panes() == 1).map(|g| road_row(o.width, *g, way_out_beside(w)));
+    let k = row.map_or(if bottom < HEIGHT - 1.0 { 0.74 } else { 1.0 }, |(_, _, k)| k);
     let (on, cross) = Stuck::cap(device);
     let (word, size) = ("BACK ON THE ROAD", 26.0 * k);
     let key = if on.is_empty() { 0.0 } else { crate::sheet::cap_width(on, k) + 12.0 * k };
     let wide = key + Overlay::text_width(word, size) + 36.0 * k;
-    let at = [left + ((right - left) - wide).max(0.0) * 0.5, bottom - 8.0 * k - 48.0 * k];
-    if !o.is_clear([at[0], at[1], at[0] + wide, at[1] + 48.0 * k]) {
-        if glass && seat == 0 {
+    let box_ = row.map_or_else(|| {
+        let at = [left + ((right - left) - wide).max(0.0) * 0.5, bottom - 56.0 * k];
+        [at[0], at[1], at[0] + wide, at[1] + 48.0 * k]
+    }, |(_, line, _)| line);
+    if !o.is_clear(box_) {
+        if glass.is_some() && seat == 0 {
             w.road_cap.set([0.0; 4]);
         }
         return None;
     }
-    sheet::card(o, [at[0], at[1]], [wide, 48.0 * k]);
+    let (at, tall) = ([box_[0], box_[1]], box_[3] - box_[1]);
+    sheet::card(o, at, [box_[2] - box_[0], tall]);
     if !on.is_empty() {
         crate::sheet::cap(o, [at[0] + 12.0 * k, at[1] + 4.0 * k], k, on, cross);
     }
-    o.text(word, [at[0] + key + 18.0 * k, at[1] + 34.0 * k], Align::Left, size, WHITE);
+    o.text(word, [at[0] + key + 18.0 * k, at[1] + 0.5 * tall + 10.0 * k], Align::Left, size, WHITE);
     // A thumb has the line itself.
-    let drawn = [at[0], at[1], at[0] + wide, at[1] + 48.0 * k];
-    if glass && seat == 0 {
-        w.road_cap.set(drawn);
+    if glass.is_some() && seat == 0 {
+        w.road_cap.set(box_);
     }
-    Some(drawn)
+    Some(box_)
+}
+
+/// On glass: where the button to get out is, if it stands there too, where BACK ON THE ROAD is, and how large both are.
+fn road_row(wide: f32, glass: Glass, door: bool) -> ([f32; 4], [f32; 4], f32) {
+    let [_, top, _, foot] = action_box(wide, Some(glass));
+    let line = |k: f32| Overlay::text_width("BACK ON THE ROAD", 26.0 * k) + 36.0 * k;
+    let (side, gap) = if door { (foot - top, 10.0) } else { (0.0, 0.0) };
+    let k = scale(Some(glass)).min((wide - 40.0 - side - gap) / line(1.0));
+    let left = 0.5 * (wide - side - gap - line(k));
+    ([left, top, left + side, foot], [left + side + gap, top, left + side + gap + line(k), foot], k)
+}
+
+/// On glass the button to get out is as wide as a thumb likes, unless the way back to the road needs the same row.
+fn way_out_beside(w: &Wheels) -> bool {
+    w.device == Device::Touch && w.stuck.line() && !w.cars.shown() && w.prompt().is_some() && w.car.vel.length() < 0.6 && driver(w, 0).is_some()
 }
 
 /// What each driver is told while driving: the two caps in the corner, always; the strip of cars while it shows; else what is
@@ -199,7 +230,7 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
             }
         } else if stuck.line() {
             // The way back to the road comes before a lesson.
-            back_on_the_road(o, w, seat, band, device, glass.is_some());
+            back_on_the_road(o, w, seat, band, device, glass.as_ref());
         } else if learned.showing(device) {
             lessons::draw(o, band, dials, glass.is_some(), learned, device, part);
         }
@@ -265,9 +296,9 @@ fn mixed_seat(o: &mut Overlay, [left,top,width]: [f32;3], seat: usize, flying: b
     }
 }
 
-fn exit_prompt(o: &mut Overlay, device: Device, glass: Option<Glass>, right: f32, place: Option<&str>) {
+fn exit_prompt(o: &mut Overlay, device: Device, glass: Option<Glass>, right: f32, place: Option<&str>, beside: bool) {
     let (at,k) = if glass.is_some() || device == Device::Touch {
-        let [x,y,r,b] = action_box(o.width,glass);
+        let [x,y,r,b] = glass.filter(|_| beside).map_or_else(|| action_box(o.width,glass), |g| road_row(o.width,g,true).0);
         sheet::card(o, [x,y], [r-x,b-y]);
         ([(x+r)*0.5,(y+b)*0.5],scale(glass))
     } else {
@@ -402,14 +433,16 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
     }
     if w.is_open_world() && (!w.is_walking() || w.panes() == 2) {
         for pane in 0..w.panes() { instruments(o, w, pane, v.glass); }
-        if v.glass.is_some() {
-            o.text("MENU",[160.0,80.0],Align::Left,28.0,WHITE);
+        if let Some(g) = &v.glass {
+            let (at, size) = if w.panes() == 1 { menu_word(g) } else { ([160.0, 80.0], 28.0) };
+            o.text("MENU", at, Align::Left, size, WHITE);
         }
         if let Some(n) = &w.explore.notice && (!w.inside || !n.detail.is_empty() && w.car.speed().abs()<1.) && w.explore.sprint.is_none() && w.panes() == 1 && chase_notice(n) {
             let m = o.mark();
             // On glass the strips lie along the top, and the name of the place goes under them.
             let strips = v.glass.is_some() && driver(w, 0).is_some_and(|(device, _, strip, learned, _, _)| strip.shown() || learned.showing(device));
-            o.text(&n.title,[o.width*0.5,if strips { 236.0 } else { 76.0 }],Align::Middle,20.0,WHITE);
+            let y = if !strips { 76. } else if o.width < HEIGHT { 342. } else { 236. };
+            o.text(&n.title,[o.width*0.5,y],Align::Middle,20.0,WHITE);
             o.shade_since(m,EDGE);
         }
         // Only the reconnect prompt is actionable while the driver's pad is missing.
@@ -434,7 +467,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
                 (x+width) as f32-SAFE
             } else { o.width-SAFE };
             let place = w.door(0).filter(|(_,open)|*open).map(|(door,_)|door.name);
-            exit_prompt(o,w.device,v.glass,parked_edge(w,right),place);
+            exit_prompt(o,w.device,v.glass,parked_edge(w,right),place,w.panes()==1 && way_out_beside(w));
         }
         // Last, so that a strip lies over the button to get out while it shows: a thumb on it asks for a car, not the door.
         if w.explore.sprint.is_none() { drivers(o, w, v.glass); }
@@ -459,9 +492,9 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
         [(g.edges[2] + 20.0) * p, (g.edges[3] + 24.0) * p]
     });
     let from = o.mark();
-    if let Some(g) = v.glass {
-        let p = HEIGHT / g.tall.max(1.0);
-        o.text("MENU", [(g.edges[0] + 20.0) * p, (g.edges[1] + 34.0) * p], Align::Left, 14.0 * p, WHITE);
+    if let Some(g) = &v.glass {
+        let (at, size) = menu_word(g);
+        o.text("MENU", at, Align::Left, size, WHITE);
     }
 
     // Speedometer and fuel gauge.
@@ -961,10 +994,11 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
     let (k,margin) = if stacked {
         stacked_dials(width,glass)
     } else {
-        let scale = if split { 0.74 } else if glass.is_some() { 1.18 } else { 1.0 };
+        // On glass held upright the two dials stand in the corners, below the car and not over it.
+        let scale = if split { 0.74 } else if glass.is_some() { if width < HEIGHT { 0.66 } else { 1.18 } } else { 1.0 };
         (scale,glass.map_or(SAFE, |g| (g.edges[0].max(g.edges[2]) + 12.0) * HEIGHT / g.tall.max(1.0)))
     };
-    let text_scale = if stacked { 0.74 } else { k };
+    let text_scale = if stacked { 0.74 } else if glass.is_some() && !split { 1.18 } else { k };
     let foot = bottom - if stacked && pane == 1 {
         glass.map_or(26., |g| ((g.edges[3]+6.)*g.unit()).max(26.))
     } else if split { 26.0 } else if glass.is_some() { 152.0 } else { 62.0 };
@@ -981,6 +1015,10 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
         w.companion().is_some_and(|c|c.inside && c.person().is_none())
     };
     let r = if cockpit {92.0} else {112.0} * k;
+    // Leave the pedal column and the entire speedometer clear, even in portrait.
+    let r = if let Some(g) = glass.filter(|_| !split && !cockpit) {
+        r.min(((width - 2.*margin - 61.*g.unit() - 208.*k)*0.5).max(1.))
+    } else { r };
     let (cx, cy) = (left + margin + r, foot - r);
     let vessel = w.world.as_ref().and_then(|w| w.vessel.as_ref()).filter(|_| pane == 0);
     let radius = if flying { 5200.0 } else if vessel.is_some_and(|v|v.kind.sub()) { 395.0 } else if vessel.is_some() { 3900.0 } else { 450.0 + frame.vel.length() * 12.0 };
@@ -1194,7 +1232,7 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
     } else { None };
     let unit = if flying || craft.is_some() { "KT" } else if car.speed() < -0.4 { "R   MPH" } else { "MPH" };
     let number = format!("{speed:.0}");
-    crate::sheet::dial(o,[mid,y],k,&crate::sheet::Dial { number: &number, unit, small: 17.0*text_scale, above: above.as_deref(), share });
+    crate::sheet::dial(o,[mid,y],k,&crate::sheet::Dial { number: &number, unit, small: 17.0*text_scale.min(k*1.3), above: above.as_deref(), share });
     if above.is_none() && (pane == 0 || car.electrified()) {
         let fuel = energy as f32;
         o.line([mid-45.0*k,y+77.0*k],[mid+45.0*k,y+77.0*k],5.0*k,QUIET);
@@ -1800,7 +1838,7 @@ fn parked_rally_shortcuts_clear_the_centre_mirror() {
         let edge = parked_edge(&w,o.width-SAFE);
         invite_driver(&mut o,edge);
         cars::corner(&mut o,[edge,22.],1.,Device::Pad,true);
-        exit_prompt(&mut o,Device::Pad,None,edge,None);
+        exit_prompt(&mut o,Device::Pad,None,edge,None,false);
         let [x,_,r,_] = o.bounds();
         assert!(x>0. && r < 0.25*size.0 as f32);
     }
@@ -1828,7 +1866,7 @@ fn the_name_of_a_place_stays_clear_of_the_buttons_above_and_below() {
         for door in &super::doors::DOORS {
             for device in [Device::Pad,Device::Remote,Device::Keyboard] {
                 let part = |draw: &dyn Fn(&mut Overlay,f32)| { let mut o = Overlay::new(size); let edge = o.width-SAFE; draw(&mut o,edge); o.bounds() };
-                let [x,y,r,_] = part(&|o,edge| exit_prompt(o,device,None,edge,Some(door.name)));
+                let [x,y,r,_] = part(&|o,edge| exit_prompt(o,device,None,edge,Some(door.name),false));
                 // Above it are the two caps in the corner, and nothing is drawn below it.
                 let above = part(&|o,edge| { cars::corner(o,[edge,22.],1.,device,true); });
                 assert!(above[3] <= y,"{size:?} {}: {y} under {}",door.name,above[3]);
@@ -1851,7 +1889,7 @@ fn guest_invitation_fits_below_the_location_and_above_the_road() {
         for device in [Device::Pad, Device::Remote, Device::Keyboard] {
             let mut exit = Overlay::new(size);
             let edge = exit.width-SAFE;
-            exit_prompt(&mut exit, device, None,edge,None);
+            exit_prompt(&mut exit, device, None,edge,None,false);
             let [x, y, r, b] = exit.bounds();
             assert!(x > size.0 as f32 * 0.70 && r < size.0 as f32 && y > bottom && b < 225.*k, "{size:?} {:?}", exit.bounds());
         }

@@ -170,9 +170,10 @@ fn scores(o: &mut Overlay, c: &Corner, game: &Shootout) {
 }
 
 fn clock(o: &mut Overlay, c: &Corner, game: &Shootout) {
+    let top = c.top + SIDE + if c.wide < 760. { 58. } else { 0. };
     let left = (Rule::Minutes.value() * 60.0 - game.time).max(0.0);
-    o.text(&format!("{}:{:02}", (left / 60.0).floor() as u32, (left % 60.0).floor() as u32), [c.middle(), c.top + SIDE + 26.0], Align::Middle, 36.0, if left < 30.0 { AMBER } else { WHITE });
-    o.text(&format!("FIRST TO {}", Rule::FirstTo.value() as u32), [c.middle(), c.top + SIDE + 50.0], Align::Middle, 17.0, QUIET);
+    o.text(&format!("{}:{:02}", (left / 60.0).floor() as u32, (left % 60.0).floor() as u32), [c.middle(), top + 26.0], Align::Middle, 36.0, if left < 30.0 { AMBER } else { WHITE });
+    o.text(&format!("FIRST TO {}", Rule::FirstTo.value() as u32), [c.middle(), top + 50.0], Align::Middle, 17.0, QUIET);
 }
 
 /// The count-in, a fall and coming back, and what the hands do until everybody has moved.
@@ -184,6 +185,7 @@ fn states(o: &mut Overlay, c: &Corner, game: &Shootout) {
         let (a, b): (&str, &str) = match c.f.device {
             guns_core::Device::Remote => ("RING: WALK AHEAD AND BACK, TURN", "MIDDLE: FIRE"),
             guns_core::Device::Keyboard => ("W A S D: WALK. I J K L: LOOK", "SPACE: FIRE"),
+            guns_core::Device::Touch => return,
             _ => ("LEFT STICK: WALK. RIGHT STICK: LOOK", "EITHER TRIGGER: FIRE"),
         };
         o.text(a, [m, up + 124.0], Align::Middle, 24.0, WHITE);

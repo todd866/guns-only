@@ -53,6 +53,7 @@ pub struct Laying {
     pub(super) points: Option<wgpu::Buffer>,
     pub(super) indices: Option<wgpu::Buffer>,
     pub(super) rows: Option<wgpu::Buffer>,
+    pub(super) car_rows: Vec<(usize,Block)>,
     pub(super) sheets: Vec<made::Square>,
     pub(super) sizes: Vec<f32>,
     pub(super) groups: Vec<towns::Square>,
@@ -84,6 +85,14 @@ impl Laying {
     pub fn give(&mut self, gpu: &Gpu, column: usize, at: usize, rows: &[u8]) {
         let kept: &mut [u8] = match column {
             0..3 => {
+                if column == 2 {
+                    // Retain only the two instances per car, so a vacated bay can be restored on a new trip.
+                    let stride = COLUMNS[column];
+                    for (i,bytes) in rows.chunks_exact(stride).enumerate() {
+                        let block: Block = bytemuck::pod_read_unaligned(bytes);
+                        if block.car() { self.car_rows.push((at/stride+i,block)); }
+                    }
+                }
                 if let Some(buffer) = [&self.points, &self.indices, &self.rows][column] {
                     gpu.queue.write_buffer(buffer, at as u64, rows);
                 }
