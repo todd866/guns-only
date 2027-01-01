@@ -31,6 +31,7 @@ pub mod save;
 mod stamps;
 pub mod stages;
 pub mod strip;
+pub mod rough;
 pub mod supplies;
 #[allow(clippy::disallowed_methods)]
 pub mod trail;
@@ -342,7 +343,8 @@ impl Companion {
     pub fn recover_to_road(&mut self, land: &dyn Land) {
         self.stuck.clear();
         let heading = self.car.att.forward().heading();
-        let (at, new_heading, y) = highway::snap_to_road([self.car.pos.x, self.car.pos.z], heading, land)
+        let (at, new_heading, y) = rough::reset(&self.car,land)
+            .or_else(|| highway::snap_to_road([self.car.pos.x, self.car.pos.z], heading, land))
             .unwrap_or(([self.car.pos.x, self.car.pos.z], heading, land.height(self.car.pos.x, self.car.pos.z) + 0.12));
         let charge = self.car.charge;
         self.car = Car::new(self.which.make(), at, new_heading, y);
@@ -456,7 +458,8 @@ impl Companion {
         if let Some(to) = self.wanted.take() {
             self.pick(to, land, &stands, taken);
         }
-        let pedals = self.hands.driving(&self.car,self.device,self.which);
+        let mut pedals = self.hands.driving(&self.car,self.device,self.which);
+        if *land.map() == maps::ALASKA { rough::assist(&self.car,&mut pedals,self.hands.gentle); }
         self.learn(&pedals, country, self.near.paved_here([self.car.pos.x, self.car.pos.z], land), DT);
         self.near.look(self.car.pos, land);
         let (near, high) = (&self.near, self.car.floor().y);
@@ -483,7 +486,7 @@ impl Companion {
         let wash = self.wear > 0. && explore::FUEL_STOPS.iter().any(|s| s.in_bay(at) && self.car.speed().abs() < 4.5);
         road_film(&self.car, &mut self.wear, snow, wash);
         self.before = std::mem::replace(&mut self.now, Pose::of(&self.car));
-        if self.stuck.by_itself() {
+        if rough::stalled(&self.car,&self.stuck,land) || self.stuck.by_itself() {
             // On its roof or in water for eight seconds: back on the road by itself, at a stop.
             self.recover_to_road(land);
         }
@@ -1625,7 +1628,8 @@ impl Wheels {
     /// One press back onto the right-hand lane of the nearest drivable road, upright and facing the right way.
     pub fn recover_to_road(&mut self, land: &dyn Land) {
         let heading = self.car.att.forward().heading();
-        let (at, new_heading, y) = highway::snap_to_road([self.car.pos.x, self.car.pos.z], heading, land)
+        let (at, new_heading, y) = rough::reset(&self.car,land)
+            .or_else(|| highway::snap_to_road([self.car.pos.x, self.car.pos.z], heading, land))
             .unwrap_or(([self.car.pos.x, self.car.pos.z], heading, land.height(self.car.pos.x, self.car.pos.z) + 0.12));
         let charge = self.car.charge;
         self.car = Car::new(self.which.make(), at, new_heading, y);
@@ -2017,6 +2021,7 @@ impl Wheels {
         if *land.map() == maps::ALASKA {
             out.extend(stages::scene(self, eye));
             self.strip.draw(self,eye,&mut out);
+            rough::draw(eye,land,self.sky.road_weather(eye).0 as f32,&mut out);
             out.extend(stages::confetti(self, eye));
         }
         let races = [&self.explore.sprint, &self.explore.rival];
@@ -2622,6 +2627,7 @@ impl Wheels {
             self.near.remove_taken(&w.taken);
             let mut solids: Vec<Solid> = self.parked.iter().chain(others).copied().collect();
             solids.extend(self.strip.nearby(person.pos));
+            if self.strip.present() { solids.extend(rough::furniture(person.pos)); }
             solids.push(car_solid(&self.car));
             solids.extend(w.fleet.iter().map(Parked::solid));
             if let Some(c) = w.companion.as_deref().or_else(|| w.parked_pilot()) {
@@ -2634,7 +2640,8 @@ impl Wheels {
             w.walk.person = Some(person);
             let p2_at = if let Some(c) = &mut w.companion {
                 let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).chain([car_solid(&self.car)])
-                    .chain(self.strip.nearby(c.position())).collect();
+                    .chain(self.strip.nearby(c.position()))
+                    .chain(rough::furniture(c.position()).filter(|_| self.strip.present())).collect();
                 c.tick(land, country, &p2_solids, &w.taken, (time,&self.trail), self.sky);
                 Some([c.position().x, c.position().z])
             } else {
@@ -2651,7 +2658,8 @@ impl Wheels {
             return;
         }
         self.hands.cruise = self.is_open_world();
-        let pedals = self.hands.driving(&self.car,self.device,self.which);
+        let mut pedals = self.hands.driving(&self.car,self.device,self.which);
+        if *land.map() == maps::ALASKA { rough::assist(&self.car,&mut pedals,self.hands.gentle); }
         self.learn(&pedals, country, self.near.paved_here([self.car.pos.x, self.car.pos.z], land), DT);
         self.go(&pedals, land, country, others);
     }
@@ -2691,6 +2699,7 @@ impl Wheels {
         // What stands at the stages near the car: the feet of their arches, the cars and people at their starts.
         let mut standing = if self.world.is_some() { self.stage_solids(was) } else { Vec::new() };
         standing.extend(self.strip.nearby(was));
+        if self.strip.present() { standing.extend(rough::furniture(was)); }
         let joined: Vec<Solid> = if standing.is_empty() { Vec::new() } else { others.iter().copied().chain(standing).collect() };
         let others = if joined.is_empty() { others } else { &joined[..] };
         self.near.look(self.car.pos, land);
@@ -2726,7 +2735,8 @@ impl Wheels {
         }
         let p2_at = if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
             let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid))
-                .chain(self.strip.nearby(c.position()).filter(|s| sq(s.at[0]-was.x)+sq(s.at[1]-was.z) >= sq(30.))).collect();
+                .chain(self.strip.nearby(c.position()).chain(rough::furniture(c.position()).filter(|_| self.strip.present()))
+                    .filter(|s| sq(s.at[0]-was.x)+sq(s.at[1]-was.z) >= sq(30.))).collect();
             c.tick(land, country, &p2_solids, &w.taken, (self.time,&self.trail), self.sky);
             if c.person().is_some() {
                 run_into(&mut self.car, &car_solid(&c.car));
@@ -2784,7 +2794,7 @@ impl Wheels {
         self.break_fences();
         road_film(&self.car, &mut self.wear, snow, washed);
         self.before = std::mem::replace(&mut self.now, Pose::of(&self.car));
-        if self.stuck.by_itself() && self.panes() == 1 {
+        if rough::stalled(&self.car,&self.stuck,land) || self.stuck.by_itself() && self.panes() == 1 {
             // On its roof or in water for eight seconds: back on the nearest road by itself, at a stop.
             self.recover_to_road(land);
         }
@@ -2946,6 +2956,10 @@ impl Wheels {
     /// Smoke and dust, for an eye that is here.
     pub fn puffs(&self, eye: V3, land: &dyn Land) -> Vec<Puff> {
         let mut puffs = self.trail.together(self.companion().map(|c| &c.trail), eye, self.time, &|x, z| land.height(x, z));
+        if *land.map()==maps::ALASKA {
+            rough::splash(&self.car,self.time,land,&mut puffs);
+            if let Some(c)=self.companion() { rough::splash(&c.car,self.time,land,&mut puffs); }
+        }
         if let Some(m) = &self.marines { m.smoke(&mut puffs); }
         puffs
     }

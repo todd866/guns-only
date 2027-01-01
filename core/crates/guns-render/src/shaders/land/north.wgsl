@@ -666,3 +666,42 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   return Surface(albedo, m.climb + vec2f(bump), leafy * (1.0 - runout),
     max(water, sheen * (1.0 - water) * 0.55), forest * (1.0 - runout), depths, slick, scum);
 }
+
+// Offset from the nearest tyre centreline pair, in metres. Clamp at each bend so the outside rut rounds it.
+fn closer_leg(p: vec2f, axis: vec2f, old: vec2f) -> vec2f {
+  let q = p-axis*clamp(dot(p,axis)/dot(axis,axis),0.,1.);
+  return select(old,q,dot(q,q)<dot(old,old));
+}
+
+fn bluff_track(place: vec2f, wide: f32, ground: vec3f, q: vec2f) -> vec4f {
+  let bay = (place+vec2f(43994.,19381.))/vec2f(18.,9.);
+  let seat = (place+vec2f(44149.,19376.))/vec2f(3.2,2.4);
+  let ford = place+vec2f(44185.,19645.);
+  let approach = vec2f(ford.x,abs(ford.y));
+  let branch = closer_leg(approach-vec2f(5.,8.),vec2f(-5.,11.),vec2f(6.));
+  let yard = min((length(bay)-1.)*9.,(length(seat)-1.)*2.4);
+  let spur = min(length(branch),length(vec2f(approach.x-5.,max(approach.y-8.,0.))))-1.48;
+  let d = length(q);
+  if (min(yard,spur)>1.5 && d>2.6) { return vec4f(ground,0.); }
+  let fine = textureSampleLevel(strokes,repeats,place/2.4,log2(max(wide*210.,1.))).rg-0.5;
+  let coarse = textureSampleLevel(strokes,repeats,place.yx/13.,log2(max(wide*39.,1.))).rg-0.5;
+  let scuff = coarse.x*0.52+fine.y*0.26;
+  let px = min(wide,0.6);
+  let wheel = min(d,spur+1.48)-0.84+0.22*coarse.y+0.09*fine.x;
+  let track = 1.-smoothstep(0.13,0.39+px,abs(wheel));
+  let edge = min(min(yard+scuff*3.,spur+scuff),d-1.43+scuff);
+  let cover = 1.-smoothstep(-0.25,0.39+px,edge);
+  let bank = 1.-smoothstep(0.,0.42+px,abs(edge-0.07));
+  let snow = winter_at(place);
+  let trampled = 1.-smoothstep(-0.6,0.3,min(yard,spur)+scuff);
+  let mud = smoothstep(9.,12.,ford.y)*(1.-smoothstep(27.,30.,ford.y))*(1.-smoothstep(1.3,1.9,d));
+  let chips = smoothstep(0.24,0.42,fine.x);
+  let gravel = vec3f(0.133,0.107,0.079)*(1.+0.7*coarse.y+0.49*fine.y)+chips*0.051;
+  let grass = (1.-smoothstep(0.08,0.59,d+scuff))*(1.-trampled)*(1.-mud);
+  let soil = mix(gravel,ground*0.82,grass)*(1.-0.45*track)*(1.-0.61*mud);
+  let powder = mix(vec3f(0.69,0.73,0.77),vec3f(0.265,0.29,0.33),max(track,0.56*trampled));
+  let packed = powder*(1.+0.31*fine.y+0.21*coarse.x-0.24*mud)+bank*0.08;
+  let worn = mix(soil,packed,snow);
+  let slope = wheel*track*(1.-trampled)-0.29*bank*sign(edge-0.07);
+  return vec4f(mix(ground,worn,cover),slope);
+}

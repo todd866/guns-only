@@ -182,7 +182,7 @@ impl DriveSave {
                 let encoded = words.next().unwrap_or("");
                 self.map = DiscoveryMap::decode(encoded);
             }
-            "drive-stage" | "drive-ghost" => { self.stages.read_line(line); }
+            "drive-stage" | "drive-ghost" | "drive-lookout" => { self.stages.read_line(line); }
             _ => {}
         }
         Some(())

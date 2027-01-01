@@ -26,7 +26,7 @@ fn body_materials_match_the_vertex_bytes() {
     for material in [
         Paint, Dull, Glass, Lamp, TailLamp, Feather, Inside, Tube, Shell, Enamel, Clearcoat,
         Brushed, StopLens, ReverseLens, AmberLens, Tread, BackupLamp, StopStrip, RunningStrip, HeadLens, SpotLens, StagePanel,
-        Silvered, Suede, Fascia, Dial, RotorFace, Forging, StoneGuard, Spoke,
+        Silvered, Suede, Fascia, Dial, RotorFace, Forging, StoneGuard, Spoke, Creek, Shingle, Mud, Puddle, Driftwood,
     ] {
         let mut name = String::new();
         for ch in format!("{material:?}").chars() {

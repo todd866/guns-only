@@ -184,6 +184,7 @@ impl Wheels {
                 rally: None, best: self.stages.records.quickest(super::strip::RECORD).map(|t| f64::from(t)*guns_core::DT) });
         }
         let mut add = |name: &str, icon, at| signs.push(Place { name: name.into(), icon, at, rally: None, best: None });
+        if self.strip.present() { add(crate::words::ROUGH,Icon::Rocks,super::rough::LINE[0]); }
         for door in doors::DOORS { add(door.name,Icon::Skis,door.at); }
         add("ANCHORAGE",Icon::City,highway::SPINE[0].0);
         add("PORTAGE LAKE",Icon::Lake,highway::PORTAGE_SPUR[2].0);
@@ -426,13 +427,43 @@ mod tests {
     }
 
     #[test]
+    fn both_drivers_can_find_the_rough_track_and_leave_it_by_map() {
+        let mut w=Wheels::free_drive(&*LAND,None);
+        w.add_second_player(&*LAND);
+        w.open_map(&*LAND);
+        let page=w.explore.places.as_ref().unwrap();
+        let track=page.signs.iter().position(|p| p.name==crate::words::ROUGH).unwrap();
+        for wide in [1440.,1920.,2337.] {
+            for sign in &page.signs {
+                let cars=[w.here(),sign.at].map(|at| page.view.within(wide,at,44.));
+                let points=page.layout(wide,&cars);
+                for (i,&p) in points.iter().enumerate() {
+                    assert!(cars.iter().all(|&q| gap(p,q)>=99.*99.));
+                    assert!(points[..i].iter().all(|&q| gap(p,q)>=110.*110.));
+                    let mut seen=vec![i];
+                    let mut n=0;
+                    while n<seen.len() {
+                        for (axis,d) in [(0,1.),(0,-1.),(1,1.),(1,-1.)] {
+                            let next=step(&points,seen[n],axis,d);
+                            if !seen.contains(&next) { seen.push(next); }
+                        }
+                        n+=1;
+                    }
+                    assert!(seen.contains(&track));
+                    if i==track { assert_eq!(seen.len(),points.len()); }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn ring_reaches_every_sign_from_every_other_without_covering_a_car() {
         let mut w = Wheels::free_drive(&*LAND,None);
         w.add_second_player(&*LAND);
         w.open_map(&*LAND);
         let page = w.explore.places.as_ref().unwrap();
         assert_eq!(page.signs.iter().filter(|p| p.rally.is_some()).count(),6);
-        assert!((11..=14).contains(&page.signs.len()));
+        assert!((11..=16).contains(&page.signs.len()));
         for wide in [1440.,1920.,2337.] {
             for sign in &page.signs {
                 let cars = [w.here(),sign.at].map(|at| page.view.within(wide,at,44.));

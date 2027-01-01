@@ -66,6 +66,11 @@ pub enum Stuff {
     Banner = 35,
     ArchFabric = 36,
     Chequers = 37,
+    Creek = 38,
+    Shingle = 39,
+    Mud = 40,
+    Puddle = 41,
+    Driftwood = 42,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

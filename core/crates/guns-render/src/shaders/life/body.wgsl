@@ -53,6 +53,11 @@ const BEZEL = 34u;
 const BANNER = 35u;
 const ARCH_FABRIC = 36u;
 const CHEQUERS = 37u;
+const CREEK = 38u;
+const SHINGLE = 39u;
+const MUD = 40u;
+const PUDDLE = 41u;
+const DRIFTWOOD = 42u;
 
 @vertex fn vs(@location(0) corner: vec3f, @location(1) normal: vec4f, @location(2) color: vec4f, @location(3) pivot: vec3f, @location(4) joint: vec4u, one: One) -> V {
   let placed = posed(corner, normal.xyz, pivot, joint, one, 0.0);
@@ -856,10 +861,63 @@ fn vent(p: vec3f, footprint: vec3f, view: vec3f) -> vec3f {
   return vec3f(0.82,0.92,1.)*mix(frame_light,0.007+aperture*fins,well);
 }
 
+// The same shallow-water Fresnel and sky as the inlet. Keep the stream bed still while the
+// ripples pass over it. In the wheel hollows only the open sky moves.
+fn crossing(in: V, v: vec3f, n: vec3f, pixel: vec3f) -> vec3f {
+  let p = in.local.xz;
+  let cold = frame.white.z;
+  let px = max(pixel.x,pixel.z);
+  let detail = 1.-smoothstep(0.035,0.22,px);
+  let stone = mix(0.5,grit(p*6.),detail);
+  let sand = mix(0.5,grit(p*32.),1.-smoothstep(0.01,0.06,px));
+  let grain = 0.42+stone*0.66+sand*0.45;
+  let light = in.sun*max(0.,dot(n,frame.sun.xyz))*(1.-street_shade(in.p))+sky_light(n)+headlamps(in.p);
+  if (in.stuff == DRIFTWOOD) {
+    let board = p.y+in.local.y*0.61;
+    let streak = grit(vec2f(p.x*1.6,board*34.));
+    let fibre = mix(0.5,streak,1.-smoothstep(0.015,0.09,px));
+    return in.color.rgb*light*(0.62+0.52*fibre+0.24*sand);
+  }
+  if (in.stuff == SHINGLE || in.stuff == MUD) {
+    let grey = select(vec3f(0.32,0.36,0.39),vec3f(0.74,0.8,0.86),in.stuff == SHINGLE);
+    let powder = smoothstep(0.04,0.21,in.local.y+0.09*(stone-0.5))*cold;
+    let base = mix(in.color.rgb,grey,max(powder,0.33*cold));
+    return base*light*grain;
+  }
+  let creek = in.stuff == CREEK;
+  let z = p.y-0.65*sin(0.52*p.x);
+  let radius = length(vec2f(p.x/12.,z/3.5));
+  let shallow = smoothstep(0.49,0.91,radius);
+  let bank = radius+0.14*(grit(p*1.7)-0.5)+0.06*(stone-0.5);
+  let ice = cold*select(1.,smoothstep(0.69,0.78,bank),creek);
+  let moving = frame.sun.w;
+  let flow = p-vec2f(moving*0.73,0.);
+  let r = vec2f(grit(flow*vec2f(2.4,6.)),grit(flow.yx*vec2f(5.,3.)+0.7))-0.5;
+  let ripple = select(vec2f(0.),r*detail*(1.-ice),creek);
+  let up = normalize(vec3f(0.17*ripple.x,1.,0.24*ripple.y));
+  let ray = reflect(v,up);
+  let sky = sky_mirror(normalize(vec3f(ray.x,max(ray.y,0.02),ray.z)),0.04+ice*0.23);
+  let glancing = 0.02+0.98*pow(1.-saturate(-dot(up,v)),5.);
+  let cobble = smoothstep(0.39,0.62,stone+0.18*ripple.y);
+  let bed = mix(vec3f(0.037,0.041,0.038),vec3f(0.169,0.157,0.134),cobble)*grain;
+  let depths = mix(in.color.rgb,bed,select(0.,shallow,creek));
+  let frost = mix(vec3f(0.21,0.31,0.36),vec3f(0.68,0.75,0.81),smoothstep(0.75,0.91,bank))*grain;
+  // At night the banks still reflect diffuse sky into the troughs outside the headlamp beams.
+  let night = driving_dark();
+  let bounce = sky_light(up)*night*(0.26+0.22*cold)*(1.+1.18*ripple.x);
+  let water = mix(depths*light,sky,glancing*0.85)+bounce;
+  let broken = smoothstep(0.77,0.96,stone+0.28*ripple.x)*shallow*detail;
+  let foam = select(0.,broken*smoothstep(0.52,0.81,bank),creek);
+  return mix(mix(water,light*0.81,foam),frost*light+sky*0.13,ice);
+}
+
 fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
   let v = normalize(in.p);
   var n = normalize(in.n);
   if (dot(n, v) > 0.0 && (in.stuff == FEATHER || in.stuff == BANNER)) { n = -n; }
+  if (in.stuff >= CREEK && in.stuff <= DRIFTWOOD) {
+    return vec4f(through_air(crossing(in,v,n,footprint),in.p),1.);
+  }
   var albedo = in.color.rgb;
   if (in.stuff == STAGE_PANEL && abs(in.local.x)>0.78 && in.local.y>0.33 && in.local.y<0.91 && in.local.z > -1.81 && in.local.z < 1.79) {
     albedo = stage_vinyl(in.local,footprint,albedo);

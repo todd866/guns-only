@@ -21,6 +21,11 @@ pub fn run(args: &[String]) {
         std::fs::create_dir_all(&args[0]).expect("a folder");
         return crate::land::coast(&args[0], crate::size(args.get(1)), &args[3..]);
     }
+    if args.get(2).is_some_and(|w| w == "training") {
+        let mut route = args.to_vec();
+        route.insert(2, "seward".into());
+        return seward(&route);
+    }
     if args.get(2).is_some_and(|w| w == "seward") {
         seward(args);
         return;
@@ -2289,7 +2294,7 @@ fn seward(args: &[String]) {
             assert!(app.moon().unwrap().on_surface());
             snap(&mut stage,&mut app,"rovers");
             step(&mut app,8,[0,button::MENU],[0.;2]);
-            step(&mut app,8,[0,button::DOWN],[0.;2]);
+            step(&mut app,8,[0;2],[0.;2]);
             // The page opens on RESUME; leaving is one line of settings now, with the seats.
             assert_eq!(guns_app::Told::down_to(&app.told(),"resume"),0);
             assert!(app.way("leave").len() > 1, "{:?}", app.menu_kept());

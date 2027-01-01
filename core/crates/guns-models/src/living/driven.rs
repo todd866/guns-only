@@ -1643,3 +1643,210 @@ pub fn strip_sign(left: bool) -> Solid {
     s.face(&[[0.12,2.9,-0.13],[0.87,3.62,-0.13],[1.62,2.9,-0.13]],[0.,0.,1.],&gold);
     s
 }
+
+pub fn rough_sign() -> Solid {
+    let mut s = Solid::default();
+    let lit = ink([0.95,0.96,1.], Stuff::Tube);
+    let gold = ink([1.,0.46,0.015], Stuff::Tube);
+    both(|x| s.limb([x,-0.22,0.],[x,2.,0.],[0.085;2],&STEEL));
+    s.block([-1.9,1.35,-0.09],[1.9,3.55,0.09],&RUBBER);
+    both(|side| {
+        let z = side*0.12;
+        let mut bar = |x,y,w,h,paint| s.block([x,y,z-0.01],[x+w,y+h,z+0.01],paint);
+        bar(-1.78,1.45,3.56,0.055,&gold);
+        bar(-1.78,3.4,3.56,0.055,&gold);
+        bar(-1.42,2.4,2.84,0.33,&lit);
+        bar(-0.41,2.73,1.22,0.52,&lit);
+        bar(-1.42,2.73,0.92,0.13,&lit);
+        for x in [-0.9,0.9] {
+            let ring:Vec<_> = (0..12).map(|k| {
+                let (sn,cs) = guns_core::math::sin_cos(k as f64 * core::f64::consts::TAU/12.);
+                [x+0.27*sn as f32,2.24+0.27*cs as f32,z+side*0.04]
+            }).collect();
+            s.face(&ring,[0.,0.,0.],&gold);
+        }
+        for x in [-1.12,0.,1.12] {
+            s.face(&[[x-0.53,1.59,z],[x,1.96,z],[x+0.53,1.59,z]],[0.,0.,0.],&lit);
+        }
+    });
+    s
+}
+
+pub fn rough(shape:guns_life::Shape) -> Solid {
+    use guns_life::{Shape,rough::{WATER,surface}};
+    let mut s = Solid::default();
+    let below = [0.,-3.,0.];
+    let point = |x,z| [x as f32,surface(shape,x,z).max(-0.2) as f32,z as f32];
+    match shape {
+        Shape::TimberBridge => {
+            let bark = ink([0.081,0.071,0.056],Stuff::Dull);
+            let sill = ink([0.155,0.142,0.119],Stuff::Driftwood);
+            let fill = ink([0.115,0.093,0.069],Stuff::Shingle);
+            both(|side| {
+                let x = 0.96*side;
+                let start = s.corners.len();
+                s.tube(&[[-5.25,0.19,0.18,0.16],[5.25,0.19,0.17,0.16]],9,|_,_| bark);
+                for corner in &mut s.corners[start..] { corner.at[0]+=x; }
+                let x = 1.43*side;
+                s.block([x-0.065,0.425,-4.97],[x+0.065,0.555,4.97],&sill);
+                // Packed abutments follow the existing tyre ramp and taper into the verge.
+                for j in 0..2 {
+                    let end = |k:i32,u:f64| {
+                        let z = (5.+k as f64*1.5)*side as f64;
+                        let mut p = point(u*(1.55+0.36*k as f64),z);
+                        if u.abs()>1. { p[1] = -0.19; }
+                        if k==2 { p[2]+=0.31*guns_core::math::sin(7.*u+z) as f32; }
+                        p
+                    };
+                    for [l,r] in [[-1.42,-1.],[-1.,1.],[1.,1.42]] {
+                        s.face(&[end(j,l),end(j,r),end(j+1,r),end(j+1,l)],below,&fill);
+                    }
+                }
+            });
+            for j in -16..16 {
+                let z = j as f32*0.3125;
+                let grey = 0.20+0.008*((j+20)*7%9) as f32;
+                let wood = ink([grey,grey*0.93,grey*0.81],Stuff::Driftwood);
+                let offset = 0.013*(j%4) as f32;
+                s.block([-1.55+offset,0.35,z],[1.55+offset,0.43,z+0.299],&wood);
+            }
+        }
+        Shape::Ford => {
+            let bank = ink([0.126,0.118,0.103],Stuff::Shingle);
+            let water = ink([0.025,0.053,0.058],Stuff::Creek);
+            let edge = |i:u32,r:f64| {
+                let (sn,cs) = guns_core::math::sin_cos((i%32) as f64*core::f64::consts::TAU/32.);
+                let roughness = 0.045*guns_core::math::sin(7.*sn+19.*cs);
+                let r = r+roughness;
+                let x = 12.*cs*r;
+                point(x,3.5*sn*r+0.65*guns_core::math::sin(x*0.52))
+            };
+            let wet = |k| {
+                let (sn,cs) = guns_core::math::sin_cos(k as f64*core::f64::consts::TAU/32.);
+                let x = 11.6*cs;
+                [x as f32,WATER as f32,(3.4*sn+0.65*guns_core::math::sin(x*0.52)) as f32]
+            };
+            for i in 0..32 {
+                for [r,t] in [[0.73,0.91],[0.91,1.],[1.,1.14],[1.14,1.32]] {
+                    s.face(&[edge(i,r),edge(i+1,r),edge(i+1,t),edge(i,t)],below,&bank);
+                }
+                // Loose gravel and clumps of sedge stand outside the swept approaches.
+                let [x,y,z] = edge(i,1.09);
+                if x.abs()<2.3 || (x-5.).abs()<2.3 { continue }
+                if i%2==0 {
+                    let [a,_,b] = edge(i,0.82);
+                    for k in 0..5 {
+                        let rim = |m| {
+                            let (sn,cs) = guns_core::math::sin_cos(m as f64*core::f64::consts::TAU/5.);
+                            [a+0.29*cs as f32,0.095,b+0.21*sn as f32]
+                        };
+                        s.face(&[rim(k),rim(k+1),[a+0.05,0.31,b]],[a,0.08,b],&bank);
+                    }
+                }
+                for j in -1i32..=1 {
+                    let u = j as f32*0.053;
+                    let h = 0.19+((i*3+j.unsigned_abs())%6) as f32*0.043;
+                    s.face(&[[x+u,y-0.085,z],[x+u+0.034,y-0.085,z],[x+2.1*u,y+h,z+u]],below,
+                        &ink([0.19,0.167,0.062],Stuff::Shingle));
+                }
+            }
+            for i in 0..16 {
+                let (a,b,c,d) = (wet(i),wet(i+1),wet(31-i),wet(32-i));
+                if i<15 { s.face(&[a,b,c],below,&water); }
+                if i>0 { s.face(&[c,d,a],below,&water); }
+            }
+        }
+        Shape::TrailRock | Shape::TalusA | Shape::TalusB | Shape::TalusC | Shape::TalusD => {
+            // Rotate the fracture pattern inside the tyre ellipse. All upper vertices sample the patch.
+            let seed = match shape { Shape::TalusA=>1, Shape::TalusB=>2, Shape::TalusC=>3, Shape::TalusD=>4, _=>0 };
+            let sides = 6+seed%3;
+            let peak = [0.,surface(Shape::TrailRock,0.,0.) as f32,0.];
+            let ring = |i:i32,r:f64| {
+                let (sn,cs) = guns_core::math::sin_cos(i as f64*core::f64::consts::TAU/sides as f64+seed as f64*1.35);
+                let radius = r*(0.89+0.026*((i*7+seed*3)%9) as f64);
+                let (x,z) = (0.61*radius*cs,0.83*radius*sn);
+                [x as f32,surface(Shape::TrailRock,x,z).max(-0.2) as f32,z as f32]
+            };
+            for i in 0..sides {
+                let j = (i+1)%sides;
+                let grey = 0.073+0.022*((i*7+seed)%5) as f32;
+                let stone = ink([grey,grey*1.03,grey*1.09],Stuff::Dull);
+                let (a,b) = (ring(i,0.48),ring(j,0.48));
+                let (c,d) = (ring(i,0.78),ring(j,0.78));
+                s.face(&[peak,a,b],below,&own(0.82+grey,Stuff::Dull));
+                s.face(&[a,b,d],below,&own(0.63+grey,Stuff::Dull));
+                s.face(&[a,c,d],below,&stone);
+                s.face(&[c,d,ring(j,1.22),ring(i,1.22)],[0.,-0.1,0.],&stone);
+            }
+            for i in 0..5 {
+                let (sn,cs) = guns_core::math::sin_cos((i*5+seed) as f64);
+                let (x,z) = (0.83*cs as f32,1.01*sn as f32);
+                let r = 0.054+0.019*((seed+i)%5) as f32;
+                let rim = [[x-r,-0.09,z],[x,-0.09,z+r],[x+r,-0.09,z],[x,-0.09,z-r]];
+                for k in 0..4 {
+                    s.face(&[rim[k],rim[(k+1)%4],[x+0.02,r*0.61,z]],[x,-0.1,z],&IRON);
+                }
+            }
+        }
+        _ => {
+            // Concentrate the mesh where the tyres cut down through the wet ridge.
+            let lane = |z:f64| -0.15*guns_core::math::sin(1.6*z);
+            let across = [-2.,-1.42,-1.13,-0.82,-0.54,0.,0.54,0.82,1.13,1.42,2.];
+            s.skin([10,16],|i,j| {
+                let z = j as f64*0.375-3.;
+                point(across[i as usize]+lane(z),z)
+            },below,&ink([0.062,0.047,0.035],Stuff::Mud));
+            for side in [-0.82,0.82] {
+                let pool = |i:i32,sign:f64| {
+                    let z = i as f64*0.375;
+                    let w = 0.17*(1.-(z/3.)*(z/3.));
+                    [(side+lane(z)+sign*w) as f32,0.044,z as f32]
+                };
+                for i in -8..8 {
+                    let (a,b,c,d) = (pool(i,-1.),pool(i,1.),pool(i+1,1.),pool(i+1,-1.));
+                    let puddle = ink([0.043,0.037,0.03],Stuff::Puddle);
+                    if i > -8 { s.face(&[a,b,c],below,&puddle); }
+                    if i < 7 { s.face(&[c,d,a],below,&puddle); }
+                }
+            }
+        }
+    }
+    s
+}
+
+pub fn bench() -> Solid {
+    let mut s=Solid::default();
+    let timber=ink([0.21,0.192,0.157],Stuff::Driftwood);
+    both(|side| {
+        let x=side*0.88;
+        for z in [-0.22,0.22] {
+            s.limb([x,-0.23,z],[x,0.48,z],[0.064;2],&IRON);
+        }
+        s.limb([x,0.32,-0.22],[x,1.12,-0.36],[0.054;2],&IRON);
+    });
+    for i in 0..3 {
+        let z=i as f32*0.2-0.28;
+        s.block([-1.18,0.45,z],[1.18,0.54,z+0.18],&timber);
+        let y=0.66+i as f32*0.16;
+        s.block([-1.18,y,-0.32],[1.18,y+0.14,-0.24],&timber);
+    }
+    for i in 0..5 {
+        let w = 0.39-0.06*i as f32;
+        let y = 0.14*i as f32;
+        let grey = 0.12+0.05*(i*3%4) as f32;
+        let rock = ink([grey,grey*1.04,grey*1.08],Stuff::Dull);
+        let x = 1.82+0.03*(i%2) as f32;
+        let rim = |k| {
+            let (sn,cs) = guns_core::math::sin_cos(k as f64*1.047+i as f64);
+            [x+w*sn as f32,y,0.8*w*cs as f32]
+        };
+        let crown = [x+0.035,y+0.18,0.01];
+        for k in 0..6 {
+            let (a,b) = (rim(k),rim((k+1)%6));
+            let inside = [x,y,0.];
+            s.face(&[a,b,crown],inside,&rock);
+            s.face(&[a,b,[x,y-0.22,0.]],inside,&rock);
+        }
+    }
+    s
+}

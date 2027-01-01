@@ -406,6 +406,13 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
     if (PACIFIC) { there.r *= 0.70; }
     shade = 1.0 - there.r * inside * (1.0 - canopy_share * 0.6 * smoothstep(120.0, 500.0, away));
   }
+  if (NORTHERN && all(abs(place+vec2f(44120.,19540.))<vec2f(175.,181.)) && wide<3.) {
+    let q = trail_offset(place);
+    let trail = bluff_track(place,wide,albedo,q);
+    let fade = 1.-smoothstep(0.6,3.,wide);
+    albedo = mix(albedo,trail.rgb,fade);
+    dirt_bump += q/max(length(q),0.01)*trail.a*fade;
+  }
   albedo = mix(albedo, paved.rgb, paved.a);
   let smooth_ground = 1.0 - paved.a;
   let n = normalize(vec3f(-(made.climb.x + dirt_bump.x) * smooth_ground, 1.0, -(made.climb.y + dirt_bump.y) * smooth_ground));

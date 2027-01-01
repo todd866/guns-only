@@ -388,6 +388,7 @@ fn junction(road: &Road, land: &dyn Land, near: &mut Near) -> Vec<Body> {
 /// The best times, for each stage and kind of car, and the best run in the rally car that is played beside the next one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Records {
+    pub lookout: Vec<Which>,
     /// Stage, car, and ticks.
     pub times: Vec<(u8, u8, u32)>,
     /// Stage, car, and the tape as one word.
@@ -419,6 +420,13 @@ impl Records {
     /// One line of a record. Says whether it is one of these.
     pub fn read_line(&mut self, line: &str) -> bool {
         let mut words = line.split_ascii_whitespace();
+        if words.clone().next()==Some("drive-lookout") {
+            if let Some(car)=words.nth(1).and_then(Which::from_id)
+                && words.next().is_none() && !self.lookout.contains(&car) {
+                self.lookout.push(car);
+            }
+            return true;
+        }
         let Some(kind @ ("drive-stage" | "drive-ghost")) = words.next() else { return false };
         let (Some(stage), Some(car)) = (words.next().and_then(|w| {
             if w == super::strip::ID && kind == "drive-stage" { Some(super::strip::RECORD) }
@@ -442,6 +450,9 @@ impl Records {
     /// Its lines, for a record that a player keeps.
     pub fn write(&self) -> String {
         let mut out = String::new();
+        for car in &self.lookout {
+            out.push_str(&format!("drive-lookout {}\n",car.id()));
+        }
         for &(stage, car, ticks) in &self.times {
             let name = if usize::from(stage) == super::strip::RECORD { Some(&super::strip::ID) } else { NAMES.get(usize::from(stage)) };
             if let (Some(name), Some(car)) = (name, Which::from_id(which_id(car))) {
@@ -623,6 +634,7 @@ pub struct Stages {
     /// Where each car was on the tick before.
     was: [V3; 2],
     heard: Vec<Heard>,
+    pub(super) star: [u16;2],
     /// A best time on Hatcher Pass in the rally car, for the record the rally kept before stages were places.
     hatcher: Option<(f64, Tape)>,
 }
@@ -784,6 +796,13 @@ impl Wheels {
             }
         };
         let before = std::mem::replace(&mut self.stages.was[seat], pos);
+        self.stages.star[seat]=self.stages.star[seat].saturating_sub(1);
+        if self.strip.present() && super::rough::summit(pos) && !self.stages.records.lookout.contains(&which) {
+            self.stages.records.lookout.push(which);
+            if let Some(world)=&mut self.world { world.save_dirty=true; }
+            self.stages.star[seat]=360;
+            self.stages.heard.push(Heard::Finish { best:true });
+        }
         // Another car is another go: what is kept is kept for the kind of car.
         if self.stages.runs[seat].as_ref().is_some_and(|run| run.car != which) {
             self.drop_stage(seat);
@@ -942,7 +961,7 @@ pub(crate) fn confetti(w: &Wheels, eye: V3) -> Vec<Body> {
 
 /// The stage's plate: the rally's own, at the top of a pane, with the time at the finish and BEST when it is.
 pub(crate) fn plate(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
-    let Some(run) = w.stages.runs[pane].as_ref() else { return };
+    if w.stages.star[pane]==0 && w.stages.runs[pane].is_none() { return }
     let rect = if w.panes() == 2 {
         let [x, y, width, height] = guns_render::panes::cut((o.width as u32, HEIGHT as u32), 2)[pane].map(|n| n as f32);
         let k = (width / 650.).min(height / 720.).min(1.) * 0.85;
@@ -951,6 +970,17 @@ pub(crate) fn plate(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glas
         let room = crate::course::page::Room::new(o.width, glass);
         [room.top, room.k, 0., o.width]
     };
+    if w.stages.star[pane]>0 {
+        let [top,k,left,wide]=rect;
+        let points:[_;10]=std::array::from_fn(|i| {
+            let (s,c)=sin_cos(i as f64*core::f64::consts::TAU/10.);
+            let r=k*if i%2==0 { 41. } else { 19. };
+            [left+wide*0.5+r*s as f32,top+46.*k-r*c as f32]
+        });
+        o.polygon(&points,[1.,0.66,0.015,1.]);
+        for i in 0..10 { o.line(points[i],points[(i+1)%10],2.*k,[0.36,0.13,0.,1.]); }
+    }
+    let Some(run) = w.stages.runs[pane].as_ref() else { return };
     let show = run.show();
     let from = o.mark();
     if let Some((best, _)) = run.result {
@@ -984,11 +1014,12 @@ pub(crate) fn marks(o: &mut Overlay, w: &Wheels, map: &Map) {
     let Map { to_px, range, origin, side, r, full } = *map;
     const FLAG: Ink = [0.78, 0.045, 0.020, 0.95];
     if w.strip.present() {
-        let start = super::strip::lane(0,0.).0;
-        if range(start[1]) {
-            let [x,y] = to_px(start);
-            for (a,b,ink) in [(-1.,-1.,FLAG),(0.,-1.,WHITE),(-1.,0.,WHITE),(0.,0.,FLAG)] {
-                o.panel([x+a*r,y+b*r],[r+0.4,r+0.4],0.,ink);
+        for start in [super::rough::LINE[0], super::strip::lane(0,0.).0] {
+            if range(start[1]) {
+                let [x,y] = to_px(start);
+                for (a,b,ink) in [(-1.,-1.,FLAG),(0.,-1.,WHITE),(-1.,0.,WHITE),(0.,0.,FLAG)] {
+                    o.panel([x+a*r,y+b*r],[r+0.4,r+0.4],0.,ink);
+                }
             }
         }
     }
