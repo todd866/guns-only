@@ -39,7 +39,7 @@ export class Controls {
   #rest = false;
   #blocked = new Set();
   #primary;
-  #next = 0;
+  #used = new Set();
   #lost = new Set();
   #others = new Map();
   #device = 0;
@@ -296,9 +296,14 @@ export class Controls {
     }
     // Keep each guest's identity and press history across gaps in the browser list.
     const more = pads.filter(p => p !== pad).slice(0, 3).flatMap(({ index, model, held, axes }) => {
-      const other = this.#others.get(index) ?? {
-        id: this.#next++, index, model, buttons: 0,
-      };
+      let other = this.#others.get(index);
+      if (!other) {
+        // The browser gives a replacement the old number. The game must see somebody new.
+        let id = index;
+        while (this.#used.has(id)) id += 16;
+        this.#used.add(id);
+        other = { id, index, model, buttons: 0 };
+      }
       const down = held & ~other.buttons;
       other.buttons = held;
       this.#others.set(index, other);
