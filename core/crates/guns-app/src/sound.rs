@@ -265,6 +265,13 @@ impl Sound {
             snow.sound(wheels.panes(), &mut self.heard);
             return
         }
+        let (cut,thanks)=wheels.plough_sound();
+        let loaded=|value:f64| {
+            let base=value as f32;
+            if cut>0. && wheels.which==crate::wheels::Which::Plough {
+                base.max(cut*(wheels.car.speed() as f32/14.).clamp(0.,1.))
+            } else { base }
+        };
         self.heard = Heard {
             clock: (seconds % 4_096.0) as f32,
             playing: if playing { 1.0 } else { 0.0 },
@@ -275,13 +282,13 @@ impl Sound {
             stopped: 1.0,
             snow_crowd: if (0..wheels.panes()).any(|i| wheels.strip_time(i).is_some()) { 0.75 } else { 0. },
             revs: wheels.motor.revs as f32,
-            work: wheels.motor.work as f32,
-            diesel: if wheels.which == crate::wheels::Which::Tug { 1.0 } else { 0.0 },
+            work: loaded(wheels.motor.work),
+            diesel: if matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Plough) { 1.0 } else { 0.0 },
             shut: if wheels.inside && !matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Buggy | crate::wheels::Which::Flux | crate::wheels::Which::Odyssey | crate::wheels::Which::Kart) { 1.0 } else { 0.0 },
             skid: (wheels.car.wheels.iter().map(|w| w.slips).fold(0.0, f64::max) - 1.6).clamp(0.0, 5.0) as f32 / 5.0,
             loose: wheels.loose.iter().sum::<f64>() as f32 * 0.25,
-            horn: if wheels.hoots { 1.0 } else { wheels.hooted.map_or(0.0, |far| (8.0 / far.max(8.0)) as f32 * 0.7) },
-            motor_load: wheels.motor.load as f32,
+            horn: if wheels.hoots { 1.0 } else if thanks { 0.46 } else { wheels.hooted.map_or(0.0, |far| (8.0 / far.max(8.0)) as f32 * 0.7) },
+            motor_load: loaded(wheels.motor.load),
             motor_gear: wheels.motor.gear() as f32,
             motor_kind: match wheels.which {
                 crate::wheels::Which::Truck => 1.,

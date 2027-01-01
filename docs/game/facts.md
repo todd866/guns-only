@@ -501,3 +501,18 @@ Slow wheel placement over rocks, a controlled descent and steady progress throug
 [Four-wheel drive with care](https://parks.qld.gov.au/experiences/safety/four-wheel-drive-with-care).
 The speed limits used by the automatic assistance, tyre grip on the track, water resistance and five-second recovery
 are play judgements. The tyre and suspension model is the one used on the road.
+
+### Snow plough
+
+Invented municipal four-wheel drive. Mass 11 tonnes, power 200 kW, governed speed 80 km/h.
+Dimensions, gearing, suspension and tyre behaviour are judgement.
+
+The winter job is invented. A 12 cm fall covers about 1.46 km of the game's street survey.
+The blade spans 3.3 m. Packed wheel depth, drag and the height of the windrow are judgement.
+
+## Apron karting
+
+The Free Drive circuit and its three-lap race are invented. The centre line measures
+about 553 m in the game from the closed spline in `wheels/karting.rs`. The start
+lights follow the drag strip. The 15-second stop limit and the drivers’ pace are
+judgement. Times are elapsed simulation steps at 120 Hz from green to the finish.

@@ -3,7 +3,7 @@
 use guns_app::{App, Go, Group};
 
 /// The lines of the page of everything there is to fly that have a shorter list behind them.
-const DOORS: [&str; 3] = ["fly about", "helicopter", "ground"];
+const DOORS: [&str; 3] = ["free flight", "helicopter", "ground"];
 
 pub trait Menus {
     fn app(&self) -> &App;
@@ -47,8 +47,8 @@ pub trait Menus {
             break;
         }
         // A way to begin with nothing to do.
-        if self.app().told().iter().any(|t| t.name == "fly about") {
-            self.line("fly about");
+        if self.app().told().iter().any(|t| t.name == "free flight") {
+            self.line("free flight");
             let here = |s: &Self| s.app().told().iter().find(|t| t.name == "here").and_then(|t| Go::read(&t.says)).unwrap();
             for _ in 0..4 {
                 if here(self).craft() == go.craft() {

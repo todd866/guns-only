@@ -378,6 +378,7 @@ pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> O
             if combiner::fight_glass(s) { combiner::mask(&mut o, s, from); }
             project(&mut o, s, from);
         } else if !combat { o.shade_since(from, EDGE); }
+        if !combat { ground_marks::distance(&mut o, s); }
         if combiner::fight_glass(s) && s.card.is_none() {
             crate::dogfight::page::annunciation(&mut o, s, warning_on_glass);
         }

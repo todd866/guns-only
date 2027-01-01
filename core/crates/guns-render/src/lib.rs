@@ -393,17 +393,18 @@ impl Renderer {
             let night = scene.light.sun.y < 0.09;
             // A flyover shares the driver's night sky even when both cars
             // are parked. Only occupied cars supply beams in road_lights.
-            if (night || u.road[0] > 0.001) && let Some(lamps) = self.life.road_lights {
+            if let Some(lamps) = self.life.road_lights
+                && (night || u.road[0] > 0.001 || lamps.iter().flatten().any(|lamp| lamp.3)) {
                 use guns_core::math::smoothstep;
                 u.road[1] = f32::from(night);
                 let running = 0.08*(1.-smoothstep(scene.light.sun.y,-0.025,0.09));
                 for (i, lamp) in lamps.iter().enumerate() {
-                    let Some((origin, turn, stops)) = lamp else { continue };
+                    let Some((origin, turn, stops, plough)) = lamp else { continue };
                     let delta = *origin - scene.camera.eye;
                     // The beams fade out by 104 m. Skip distant companions.
                     if delta.length_sq() > 160. * 160. { continue; }
                     u.headlights[i][..3].copy_from_slice(&delta.to_f32());
-                    u.headlights[i][3] = f32::from(night);
+                    u.headlights[i][3] = if *plough { 2. } else { f32::from(night) };
                     if stops[0] > 0. && u.road[0] > 0.001 {
                         u.stops[i] = *stops;
                         u.stops[i][3] = (smoothstep(f64::from(stops[3]),0.01,0.18)+running) as f32;

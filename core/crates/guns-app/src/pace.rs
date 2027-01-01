@@ -15,6 +15,9 @@ const ENOUGH: f64 = 60.0;
 /// Seconds in a row that have to be bad. Loading and other apps cause single ones, and one bad second can
 /// fall across two that are counted.
 const PATIENCE: u32 = 3;
+/// Pictures in a row that each take longer than a quarter of a second. One is a hidden page or a file being read;
+/// this many are a scene far too large for what draws it.
+const CRAWL: u8 = 8;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pace {
@@ -41,6 +44,7 @@ pub struct Pace {
     seconds: f64,
     pictures: u32,
     bad: u32,
+    crawl: u8,
 }
 
 impl Pace {
@@ -145,6 +149,7 @@ impl Pace {
         self.near = 0;
         (self.seconds, self.pictures, self.bad) = (0.0, 0, 0);
         (self.trial_left, self.trial_slow) = (0, false);
+        self.crawl = 0;
     }
 
     /// Count one picture, `gap` seconds after the last. Returns the share to draw at from now on, when
@@ -154,10 +159,14 @@ impl Pace {
             return None;
         }
         if !gap.is_finite() || gap <= 0.0 || gap > 0.25 {
-            // The page was hidden or the machine was busy with something else.
+            // The page was hidden or the machine was busy with something else, unless it goes on like this.
+            let crawl = if (0.25..5.0).contains(&gap) { self.crawl + 1 } else { 0 };
             self.pause();
+            if crawl == CRAWL { return self.smaller(1.0 / gap); }
+            self.crawl = crawl;
             return None;
         }
+        self.crawl = 0;
         self.seconds += gap;
         self.pictures += 1;
         if self.seconds < 1.0 {
@@ -205,6 +214,11 @@ impl Pace {
         if !failed_trial && self.bad < (if self.tv_shared { 2 } else { PATIENCE }) {
             return None;
         }
+        self.smaller(rate)
+    }
+
+    /// One size down, at `rate` pictures a second.
+    fn smaller(&mut self, rate: f64) -> Option<f32> {
         self.bad = 0;
         if self.step == 0 {
             self.at_first = rate;
@@ -623,6 +637,29 @@ mod tests {
         };
         assert_eq!(changes(&|i| if (200..230).contains(&i) { 0.034 } else { 1.0 / 60.0 }), 0);
         assert_eq!(changes(&|i| if i % 50 == 0 { 3.0 } else { 1.0 / 60.0 }), 0);
+    }
+}
+
+#[test]
+fn what_crawls_gets_less_to_do_and_single_long_gaps_change_nothing() {
+    // Two pictures a second at the full size, and quicker with fewer pixels.
+    let mut pace = Pace::default();
+    let (mut share, mut waited) = (1.0_f32, 0.0);
+    for _ in 0..200 {
+        let gap = 0.5 * f64::from(share * share);
+        waited += gap;
+        if let Some(s) = pace.count(gap) { share = s; }
+        if share == STEPS[4] { break; }
+    }
+    assert_eq!(share, STEPS[4]);
+    assert!(waited < 25.0, "half the size after {waited:.0} s");
+    // Files read now and then, a page that is hidden again and again, a menu between two slow stretches.
+    let mut pace = Pace::default();
+    for n in 0..400 { assert_eq!(pace.count(if n % 8 == 7 { 1.0 / 60.0 } else { 0.4 }), None); }
+    for _ in 0..40 { assert_eq!(pace.count(60.0), None); }
+    for n in 0..100 {
+        if n % 7 == 0 { pace.pause(); }
+        assert_eq!(pace.count(0.4), None);
     }
 }
 

@@ -135,3 +135,4 @@ fn rally_shifts_at_the_tyres_regardless_of_picture_rate() {
     assert!(force[6] < 0.94*force[0] && force[12] > 1.06*force[6]);
     assert!(car.speed().abs() < 0.1);
 }
+pub static PLOUGHS: Box = Box { gears: &[4.,8.,14.,22.3], idle: 10., most: 39. };

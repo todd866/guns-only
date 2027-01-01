@@ -430,6 +430,7 @@ impl Records {
         let Some(kind @ ("drive-stage" | "drive-ghost")) = words.next() else { return false };
         let (Some(stage), Some(car)) = (words.next().and_then(|w| {
             if w == super::strip::ID && kind == "drive-stage" { Some(super::strip::RECORD) }
+            else if w == super::karting::ID && kind == "drive-stage" { Some(super::karting::RECORD) }
             else { NAMES.iter().position(|n| *n == w) }
         }), words.next().and_then(Which::from_id)) else { return true };
         let Some(last) = words.next() else { return true };
@@ -454,7 +455,8 @@ impl Records {
             out.push_str(&format!("drive-lookout {}\n",car.id()));
         }
         for &(stage, car, ticks) in &self.times {
-            let name = if usize::from(stage) == super::strip::RECORD { Some(&super::strip::ID) } else { NAMES.get(usize::from(stage)) };
+            let name = if usize::from(stage) == super::strip::RECORD { Some(&super::strip::ID) }
+                else if usize::from(stage) == super::karting::RECORD { Some(&super::karting::ID) } else { NAMES.get(usize::from(stage)) };
             if let (Some(name), Some(car)) = (name, Which::from_id(which_id(car))) {
                 out.push_str(&format!("drive-stage {name} {} {ticks}\n", car.id()));
             }
@@ -469,7 +471,7 @@ impl Records {
 }
 
 fn which_id(car: u8) -> &'static str {
-    ["tug", "truck", "rally", "tourer", "buggy", "coupe", "kart", "arc", "flux", "jade", "odyssey"][usize::from(car.min(10))]
+    ["tug", "truck", "rally", "tourer", "buggy", "coupe", "kart", "arc", "flux", "jade", "odyssey", "plough"][usize::from(car.min(11))]
 }
 
 /// One driver's go at a stage.
@@ -633,7 +635,7 @@ pub struct Stages {
     recent: Option<Arc<Placed>>,
     /// Where each car was on the tick before.
     was: [V3; 2],
-    heard: Vec<Heard>,
+    pub(super) heard: Vec<Heard>,
     pub(super) star: [u16;2],
     /// A best time on Hatcher Pass in the rally car, for the record the rally kept before stages were places.
     hatcher: Option<(f64, Tape)>,
@@ -1014,6 +1016,10 @@ pub(crate) fn marks(o: &mut Overlay, w: &Wheels, map: &Map) {
     let Map { to_px, range, origin, side, r, full } = *map;
     const FLAG: Ink = [0.78, 0.045, 0.020, 0.95];
     if w.strip.present() {
+        if let Some(at) = w.kart_line().filter(|at| range(at[1])) {
+            let [x,y] = to_px(at);
+            crate::sheet::icon(o,crate::sheet::Icon::Kart,[x-2.*r,y-2.*r],4.*r,WHITE);
+        }
         for start in [super::rough::LINE[0], super::strip::lane(0,0.).0] {
             if range(start[1]) {
                 let [x,y] = to_px(start);

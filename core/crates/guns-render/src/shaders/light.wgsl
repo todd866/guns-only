@@ -273,10 +273,32 @@ fn strip_light(p: vec3f, normal: vec3f) -> vec3f {
   return vec3f(0.94,0.83,0.69)*power*frame.floods[0].w;
 }
 
+fn work_light(p: vec3f, lamp: vec4f, turn: vec4f) -> vec3f {
+  if (lamp.w < 1.5) { return vec3f(0.); }
+  let d = p-lamp.xyz;
+  let r2 = dot(d,d);
+  if (r2 > 900.) { return vec3f(0.); }
+  let q = -turn.xyz;
+  let local = d + 2.*cross(q,cross(q,d)+turn.w*d);
+  let angle = frame.sun.w*7.;
+  let across = dot(local.xz-vec2f(0.,1.22),vec2f(cos(angle),-sin(angle)));
+  let beam = 1.-smoothstep(0.25,1.3+0.009*r2,abs(across));
+  // Only the rotating pool washes out in clear daylight. Leave the
+  // dipped lamps and the reflection under a snow shower alone.
+  let clear_day = select(0.,smoothstep(0.10,0.23,frame.sun.y),frame.snow.w<=0. && frame.white.x<=0.);
+  let tint = mix(vec3f(1.,0.35,0.036),vec3f(0.045,0.027,0.003),clear_day);
+  let amber = tint*beam*(1.-smoothstep(180.,900.,r2))/(1.+0.023*r2);
+  return amber + vec3f(0.45,0.41,0.37)*dipped(p,lamp,turn)*(1.-driving_dark())*(1.-smoothstep(600.,900.,r2));
+}
+
 fn headlamps(p: vec3f) -> vec3f {
   let power = driving_dark();
-  if (power == 0.0) { return vec3f(0.0); }
+  var work = vec3f(0.);
+  if (max(frame.headlights[0].w,frame.headlights[1].w)>1.5) {
+    work = work_light(p,frame.headlights[0],frame.lamp_turns[0])+work_light(p,frame.headlights[1],frame.lamp_turns[1]);
+  }
+  if (power == 0.0) { return work; }
   let light = dipped(p, frame.headlights[0], frame.lamp_turns[0])
             + dipped(p, frame.headlights[1], frame.lamp_turns[1]);
-  return power * (vec3f(0.018,0.032,0.063) + vec3f(0.86,0.76,0.61) * light);
+  return work + power * (vec3f(0.018,0.032,0.063) + vec3f(0.86,0.76,0.61) * light);
 }

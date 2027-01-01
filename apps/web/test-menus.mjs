@@ -20,7 +20,7 @@ async function once(page, what, is) {
 /** What flies it, by its word. */
 const craft = word => ["-heli-", "-school-"].find(part => word.includes(part)) ?? "jet";
 /** The lines of the page of things to fly that have a shorter list behind them. */
-const DOORS = ["fly about", "helicopter", "ground"];
+const DOORS = ["free flight", "helicopter", "ground"];
 
 /** The lines of the pause page. What else stood there is in settings: in its first page, or behind IN THIS GAME. */
 const PAUSED = ["resume", "newfight", "restart", "saveddrive", "car", "map", "end", "comfort"];
@@ -54,7 +54,7 @@ function menus(page, { show, choose, inside, turn }) {
       }
       // Behind a line of the group: one press opens that list, with what is wanted in it.
       // The gravel bar is behind the first of them as well; the ways to begin are found further down.
-      const door = (await lines()).find(l => DOORS.includes(l.name) && (l.name !== "fly about" || word === "alaska-bar") && l.rest.includes(word));
+      const door = (await lines()).find(l => DOORS.includes(l.name) && (l.name !== "free flight" || word === "alaska-bar") && l.rest.includes(word));
       if (door) {
         await inside();
         await choose(door.name);
@@ -73,7 +73,7 @@ function menus(page, { show, choose, inside, turn }) {
     // A way to begin with nothing to do.
     await show("fly");
     await inside();
-    await choose("fly about");
+    await choose("free flight");
     const here = async () => (await once(page, "here", l => l.name === "here")).find(l => l.name === "here").says;
     for (let i = 0; i < 4 && craft(await here()) !== craft(word); i++) await line("in");
     for (let i = 1; i < 25; i++) {

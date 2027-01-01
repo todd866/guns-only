@@ -48,7 +48,7 @@ pub(super) struct Strip {
     solids: Vec<Solid>,
 }
 
-fn body(shape: Shape, at: V3, h: f64, tint: [f32;3]) -> Body {
+pub(super) fn body(shape: Shape, at: V3, h: f64, tint: [f32;3]) -> Body {
     Body { shape, at, turn: Quat::from_heading_pitch_bank(h,0.,0.), scale: 1., tint, pose: [0.;4], vel: V3::ZERO }
 }
 
@@ -142,9 +142,9 @@ pub fn road_sign() -> ([f64;2],f64) {
     ([-34582.,-7711.],core::f64::consts::FRAC_PI_2)
 }
 
-const AMBER: u32 = 66;
-const GREEN: u32 = AMBER+180;
-const SHOWN: u32 = 480;
+pub(super) const AMBER: u32 = 66;
+pub(super) const GREEN: u32 = AMBER+180;
+pub(super) const SHOWN: u32 = 480;
 pub(super) const RECORD: usize = 255;
 pub(super) const ID: &str = "quarter-mile";
 
@@ -159,6 +159,15 @@ struct Run {
     splits: [Option<u32>;4],
 }
 
+pub(super) fn lamp(ticks:u32,row:usize,early:bool,staged:bool) -> bool {
+    match row {
+        0 | 1 => staged,
+        2..=4 => !early && (AMBER..GREEN).contains(&ticks) && (ticks-AMBER)/60 == row as u32-2,
+        5 => !early && ticks >= GREEN,
+        _ => early,
+    }
+}
+
 impl Run {
     fn reaction(&self) -> Option<i64> {
         self.left.map(|tick| i64::from(tick)-i64::from(GREEN))
@@ -166,12 +175,7 @@ impl Run {
 
     fn lamp(&self, row: usize) -> bool {
         let early = self.reaction().is_some_and(|t| t < 0);
-        match row {
-            0 | 1 => self.left.is_none(),
-            2..=4 => !early && (AMBER..GREEN).contains(&self.ticks) && (self.ticks-AMBER)/60 == row as u32-2,
-            5 => !early && self.ticks >= GREEN,
-            _ => early,
-        }
+        lamp(self.ticks,row,early,self.left.is_none())
     }
 
     fn advance(&mut self, along: f64, records: &mut super::stages::Records) -> bool {

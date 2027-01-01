@@ -56,10 +56,25 @@ fn toward(c: f32, g: f32) -> f32 {
   // Dust throws most of the light on, a little to the side, and glows when the sun is behind it.
   let on = 1.05 * toward(dot(d, frame.sun.xyz), 0.60) + 0.10;
   let sun = vec4f(dot(frame.sun.xyz, right), dot(frame.sun.xyz, up), -dot(frame.sun.xyz, d), on);
+  // Powder just outside the dipped beams catches reflected light from
+  // the snow under the high work lamps. Evaluate once at the puff centre.
+  var spill = vec3f(0.);
+  if (driving_dark()>0. && max(frame.headlights[0].w,frame.headlights[1].w)>1.5) {
+    var reach = 0.;
+    for (var k=0u;k<2u;k++) {
+      let lamp = frame.headlights[k];
+      if (lamp.w>1.5) {
+        let v = middle-lamp.xyz;
+        reach = max(reach,1.-smoothstep(20.,110.,dot(v,v)));
+      }
+    }
+    spill = 0.42*headlamps(middle)+driving_dark()*reach*vec3f(0.13,0.135,0.16);
+  }
   let clear = through_air(vec3f(1.0), middle);
   let haze = through_air(vec3f(0.0), middle);
   return V(frame.view_proj * vec4f(p, 1.0), q, (more.x + up.y * q.y * r + right.y * q.x * long * r) / r, uv, color.a * near, sun,
-    color.rgb * light, color.rgb * sky_light(vec3f(0.0, 1.0, 0.0)), color.rgb * sky_light(vec3f(0.0, -0.6, 0.0)), clear - haze, haze);
+    color.rgb * light, color.rgb * (sky_light(vec3f(0.0, 1.0, 0.0))+spill),
+    color.rgb * (sky_light(vec3f(0.0, -0.6, 0.0))+spill), clear - haze, haze);
 }
 
 @fragment fn fs(in: V) -> @location(0) vec4f {

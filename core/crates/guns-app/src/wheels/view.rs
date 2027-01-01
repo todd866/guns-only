@@ -34,6 +34,8 @@ pub struct Ride {
     pub vel: V3,
     /// Middle of the seat behind the wheel.
     pub eye: V3,
+    /// How much further than usual the driver looks down, radians.
+    pub down: f64,
     /// How far behind it stands, and how high.
     pub back: f64,
     pub up: f64,
@@ -211,7 +213,7 @@ impl Follow {
         // follows tyre slip, so changing seats cannot restore stale yaw.
         let track = self.bend.unwrap_or(self.road_slip);
         let look = Quat::from_axis_angle(V3::UP, 2.2 * self.round[0] + track)
-            * Quat::from_axis_angle(V3::RIGHT, deg(5.8) + nod - 0.7 * self.round[1])
+            * Quat::from_axis_angle(V3::RIGHT, deg(5.8) + ride.down + nod - 0.7 * self.round[1])
             * Quat::from_axis_angle(V3::FORWARD, bank);
         let fov = 57. + 4.*smoothstep(ride.vel.flat().length(),12.,48.);
         // The harness takes up the last three centimetres progressively.
@@ -231,7 +233,7 @@ mod tests {
 
     fn rally() -> Ride {
         Ride { floor: V3::ZERO, att: Quat::IDENTITY, vel: V3::FORWARD * 30.,
-            eye: v3(-0.36, 1.10, -0.18), back: 6.6, up: 2.5 }
+            eye: v3(-0.36, 1.10, -0.18), down: 0., back: 6.6, up: 2.5 }
     }
 
     #[test]

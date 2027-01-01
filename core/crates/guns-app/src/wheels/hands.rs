@@ -124,6 +124,8 @@ impl Tap {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hands {
     pub(super) strip_lane: Option<usize>,
+    pub(super) kart_help: f64,
+    pub(super) kart_steady: f64,
     /// Where the wheel is asked to be. Keys are all or nothing, so they take a moment to get there.
     pub(super) cruise: bool,
     steer: f64,
@@ -335,6 +337,8 @@ impl Hands {
 
     pub(super) fn driving(&mut self, car:&Car, device:Device, which:super::Which) -> Pedals {
         let mut p = self.pedals(car.speed());
+        if self.gentle && self.kart_steady!=0. && p.steer.abs()<0.05 { p.steer=self.kart_steady; }
+        if self.kart_help != 0. && p.go>0. && !p.reverse { p.go=(p.go*(1.+0.045*self.kart_help)).min(1.); }
         if self.gentle && let Some(lane) = self.strip_lane && p.steer.abs() < 0.05 {
             p.steer = super::strip::steady(car,lane);
         }

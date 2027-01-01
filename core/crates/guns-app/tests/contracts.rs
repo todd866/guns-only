@@ -92,7 +92,7 @@ fn non_aircraft_look_pushes_up_to_look_up() {
     }
 
     // 3. Driving camera (both interior and chase): positive vertical look tilts camera upward.
-    let ride = Ride { floor: V3::ZERO, att: Quat::IDENTITY, vel: V3::FORWARD * 10.0, eye: v3(-0.4, 1.2, 0.2), back: 5.5, up: 2.0 };
+    let ride = Ride { floor: V3::ZERO, att: Quat::IDENTITY, vel: V3::FORWARD * 10.0, eye: v3(-0.4, 1.2, 0.2), down: 0.0, back: 5.5, up: 2.0 };
     let mut neutral = Follow::default();
     let mut looked_up = Follow::default();
     for _ in 0..30 {

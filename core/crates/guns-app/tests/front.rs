@@ -89,7 +89,7 @@ fn every_verb_on_the_main_menu_launches_in_one_press_on_remote_and_pad() {
         assert_eq!(p.says(), "GUNS ONLY");
         let names = p.names();
         assert!(names.len() <= 6, "{device:?}: too many rows: {names:?}");
-        assert_eq!(names, ["dogfight", "drive", "explore", "rally", "else", "settings"], "{device:?}");
+        assert_eq!(names, ["dogfight", "drive", "free", "explore", "else", "settings"], "{device:?}");
 
         // Dogfight: one press straight into a fight.
         let mut p = Player::with("", device);
@@ -110,9 +110,14 @@ fn every_verb_on_the_main_menu_launches_in_one_press_on_remote_and_pad() {
         p.line("explore");
         assert!(p.app.driving().unwrap().is_walking());
 
-        // Rally: one press straight onto the Hatcher Pass gravel stage.
+        // Free flight: one press, in the jet, and nobody to fight.
         let mut p = Player::with("", device);
-        p.line("rally");
+        p.line("free");
+        assert!(p.app.page() == Page::Flying && p.app.run().is_none() && p.app.driving().is_none() && !p.app.dogfight().phase.is_on(), "{device:?} free flight");
+
+        // Rally: under FLY AND MORE, and the sign by the road in Free Drive.
+        let mut p = Player::with("", device);
+        p.list(&["ground", "alaska-rally"]);
         // Hatcher Pass is a place in Free Drive now: one press is the rally car rolling up to its arch.
         assert!(p.app.page() == Page::Flying && p.app.rally().is_none() && p.app.driving().is_some_and(|w| w.which == guns_app::wheels::Which::Rally), "{device:?} rally");
 
@@ -420,11 +425,11 @@ fn losing_a_controller_releases_its_stick_and_cancels_the_offer() {
 }
 
 #[test]
-fn the_third_line_starts_on_foot_and_solo_flight_returns_to_the_ramp() {
+fn the_fourth_line_starts_on_foot_and_solo_flight_returns_to_the_ramp() {
     for device in [Device::Remote, Device::Pad] {
         let mut p = Player::with("", device);
-        // Under DOGFIGHT and DRIVE, which are one order on every screen.
-        for _ in 0..2 { p.press(button::DOWN); }
+        // Under DOGFIGHT, FREE DRIVE and FREE FLIGHT, which are one order on every screen.
+        for _ in 0..3 { p.press(button::DOWN); }
         p.press(p.choose_button());
         let w = p.app.driving().unwrap();
         assert!(w.is_walking());
@@ -458,7 +463,7 @@ fn fresh_tv_opens_at_the_base_without_a_lesson() {
 fn idle_first_pad_cannot_claim_the_driver_and_swap_keeps_both_cars() {
     let mut t = Team { p: Player::with("", Device::Pad), devices: [Device::Pad; 2], connected: [true; 2], ids: [41, 42] };
     t.wait(20);
-    for _ in 0..2 { t.press(1, button::DOWN); }
+    for _ in 0..3 { t.press(1, button::DOWN); }
     t.press(1, button::A);
     assert!(t.p.app.driving().unwrap().is_walking());
     assert_eq!(t.p.app.panes(), 1);
@@ -4197,7 +4202,7 @@ fn every_verb_on_the_first_screen_launches_in_one_press_on_remote_and_pad() {
         assert_eq!(p.says(), "GUNS ONLY");
         let names = p.names();
         assert!(names.len() <= 6, "{device:?}: too many rows: {names:?}");
-        assert_eq!(names, ["dogfight", "drive", "explore", "rally", "else", "settings"], "{device:?}");
+        assert_eq!(names, ["dogfight", "drive", "free", "explore", "else", "settings"], "{device:?}");
 
         // Dogfight: one press straight into a fight.
         let mut p = Player::with("", device);
@@ -4214,9 +4219,14 @@ fn every_verb_on_the_first_screen_launches_in_one_press_on_remote_and_pad() {
         p.line("drive");
         assert!(p.app.page() == Page::Flying && p.app.driving().is_some(), "{device:?} drive");
 
-        // Rally: one press straight onto the Hatcher Pass gravel stage.
+        // Free flight: one press, in the jet, and nobody to fight.
         let mut p = Player::with("", device);
-        p.line("rally");
+        p.line("free");
+        assert!(p.app.page() == Page::Flying && p.app.run().is_none() && p.app.driving().is_none() && !p.app.dogfight().phase.is_on(), "{device:?} free flight");
+
+        // Rally: under FLY AND MORE, and the sign by the road in Free Drive.
+        let mut p = Player::with("", device);
+        p.list(&["ground", "alaska-rally"]);
         // Hatcher Pass is a place in Free Drive now: one press is the rally car rolling up to its arch.
         assert!(p.app.page() == Page::Flying && p.app.rally().is_none() && p.app.driving().is_some_and(|w| w.which == guns_app::wheels::Which::Rally), "{device:?} rally");
 

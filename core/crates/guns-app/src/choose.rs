@@ -73,7 +73,7 @@ impl Part {
 
     fn name(self) -> &'static str {
         match self {
-            Part::About => "FLY ABOUT",
+            Part::About => "FREE FLIGHT",
             Part::Helicopter => "IN THE HELICOPTER",
             Part::Space => "SPACE FLIGHT",
             Part::Ground => "ON THE GROUND",
@@ -82,7 +82,7 @@ impl Part {
     /// What it is called by whoever tests the game by pressing on it.
     fn word(self) -> &'static str {
         match self {
-            Part::About => "fly about",
+            Part::About => "free flight",
             Part::Helicopter => "helicopter",
             Part::Space => "space flight",
             Part::Ground => "ground",
@@ -90,7 +90,7 @@ impl Part {
     }
     fn does(self) -> &'static str {
         match self {
-            Part::About => "THE AIRCRAFT, WHERE YOU BEGIN, AND A GRAVEL BAR",
+            Part::About => "GO WHERE YOU LIKE. CHOOSE THE AIRCRAFT AND THE PLACE",
             Part::Helicopter => "HOVER, LAND WHERE THERE IS NO RUNWAY, LIFT PEOPLE",
             Part::Space => "TRAIN IN ALASKA OR CHOOSE A WORLD TO VISIT",
             Part::Ground => "ON FOOT AND ON WHEELS, AT ELMENDORF AND BEYOND IT",
@@ -124,7 +124,7 @@ pub enum One {
     Winch,
     /// With other jets: lead somebody, a departure in trail, and the push.
     Formation,
-    /// Low-altitude Alaskan flights: pylon air race, down the river, and the flypast at the fair.
+    /// Low down with a job to do: the pylon race, down the river, the flypast at the fair, and past a photographer.
     Sortie,
     /// Once round the pattern at Elmendorf and down, in the F-15EX or the F-16.
     Circuit,
@@ -140,7 +140,7 @@ impl One {
             One::Join => &[Go::SchoolFollow, Go::Follow, Go::Pair],
             One::Winch => &[Go::Lift, Go::Dusk, Go::Rescue],
             One::Formation => &[Go::Lead, Go::Trail, Go::Push],
-            One::Sortie => &[Go::AirRace, Go::Low, Go::Flypast],
+            One::Sortie => &[Go::AirRace, Go::Low, Go::Flypast, Go::Photographs],
             One::Circuit => &[Go::Eagle, Go::Viper],
         }
     }
@@ -208,7 +208,7 @@ impl Group {
     }
     fn does(self) -> &'static str {
         match self {
-            Group::Fly => "ONE JOB EACH, AND HOW IT WENT AT THE END",
+            Group::Fly => "FIGHT, FLY ABOUT OR TAKE A JOB",
             Group::Learn => "LAND, LOOP AND JOIN UP, A STEP AT A TIME",
             Group::ForTwo => "SHARE A SCREEN OR LINK MAC AND APPLE TV",
         }
@@ -219,9 +219,8 @@ impl Group {
         match self {
             Group::Fly if cfg!(target_arch = "wasm32") => &[
                 Line::Fly(Go::Dogfight),
-                Line::Fly(Go::Photographs),
-                Line::One(One::Sortie),
                 Line::Into(Part::About),
+                Line::One(One::Sortie),
                 Line::Into(Part::Helicopter),
                 Line::Into(Part::Ground),
                 Line::Karts,
@@ -229,10 +228,9 @@ impl Group {
             ],
             Group::Fly => &[
                 Line::Fly(Go::Dogfight),
-                Line::Fly(Go::Space),
-                Line::Fly(Go::Photographs),
-                Line::One(One::Sortie),
                 Line::Into(Part::About),
+                Line::One(One::Sortie),
+                Line::Fly(Go::Space),
                 Line::Into(Part::Helicopter),
                 Line::Into(Part::Ground),
                 Line::Into(Part::Space),

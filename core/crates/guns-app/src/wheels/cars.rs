@@ -61,7 +61,7 @@ pub fn good(which: Which) -> &'static str {
     match which {
         Which::Arc | Which::Jade | Which::Coupe => "FAST",
         Which::Rally | Which::Buggy => "DIRT",
-        Which::Tourer | Which::Truck | Which::Flux => "SNOW",
+        Which::Plough | Which::Tourer | Which::Truck | Which::Flux => "SNOW",
         Which::Kart | Which::Odyssey | Which::Tug => "SMALL",
     }
 }
@@ -69,6 +69,7 @@ pub fn good(which: Which) -> &'static str {
 /// Its name on the strip: one short word a child knows.
 pub fn name(which: Which) -> &'static str {
     match which {
+        Which::Plough => "PLOUGH",
         Which::Truck => "PICKUP",
         Which::Kart => "KART",
         Which::Buggy => "BUGGY",
@@ -112,9 +113,22 @@ pub fn caps(device: Device) -> [(&'static str, bool); 2] {
 pub struct Strip {
     /// Seconds left before it goes away. Nought when it is away.
     pub left: f64,
+    pub plough: bool,
 }
 
 impl Strip {
+    pub fn offset(&self, which: Which, by: isize) -> Which {
+        if !self.plough && which!=Which::Plough { return away(which,by); }
+        let i = ORDER.iter().position(|&w| w==which).unwrap_or(ORDER.len());
+        let index = (i as isize+by).rem_euclid(ORDER.len() as isize+1);
+        ORDER.get(index as usize).copied().unwrap_or(Which::Plough)
+    }
+
+    pub fn next(&self, which: Which, way: Way) -> Which {
+        if !self.plough && which!=Which::Plough { return step(which,way); }
+        self.offset(which,if way==Way::On {1} else {-1})
+    }
+
     pub fn shown(&self) -> bool {
         self.left > 0.0
     }
@@ -452,6 +466,15 @@ fn draw_car(which: Which, large: bool) -> Rc<[Line]> {
     let mut faces = Vec::new();
     let form = |belt, bonnet, roof, screen, roof_front, roof_back, cabin_back| Form { belt, bonnet, roof, screen, roof_front, roof_back, cabin_back };
     match which {
+        Which::Plough => {
+            let yellow=[0.99,0.64,0.03];
+            wheels(&mut faces,[(m.front,m.radius),(-m.back,m.radius)],m.track,px);
+            prism(&mut faces,&[[-3.,0.72],[2.65,0.72],[2.65,1.3],[-3.,1.3]],[-1.,1.],PAINT,px);
+            prism(&mut faces,&[[-2.8,1.2],[0.2,1.2],[0.2,2.4],[-3.,2.4]],[-1.2,1.2],yellow,px);
+            prism(&mut faces,&[[0.4,1.1],[2.54,1.1],[2.3,2.9],[0.4,2.9]],[-1.2,1.2],yellow,px);
+            faces.push(Face::flat(&[[0.7,1.9],[2.26,1.9],[2.1,2.7],[0.7,2.7]],1.21,GLASS,px));
+            prism(&mut faces,&[[3.4,1.4],[3.3,0.48],[3.9,0.27],[3.65,1.4]],[-1.65,1.65],yellow,px);
+        }
         Which::Truck => pickup(&mut faces, which, px),
         Which::Kart => kart(&mut faces, which, px),
         Which::Buggy => cage(&mut faces, which, [0.62, 0.36, 0.015], px, 1.86),
@@ -529,7 +552,7 @@ pub fn picked(strip: &Layout, [x, y]: [f32; 2]) -> Option<isize> {
 
 /// The strip of cars, with the one in hand in the middle and larger, its name and what it is good at. `device` is whose strip
 /// it is, for the caps at its two ends. Gives where everything is, for a thumb on glass.
-pub fn draw_strip(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, device: Device, which: Which) -> Layout {
+pub fn draw_strip(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, device: Device, which: Which, cars: &Strip) -> Layout {
     let strip = layout(band, dials, glass, device);
     let k = strip.k;
     let [x0, y0, x1, y1] = strip.box_;
@@ -538,7 +561,7 @@ pub fn draw_strip(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, devi
     o.panel([strip.mid - 0.5 * strip.cell, y0 + 6.0 * k], [strip.cell, y1 - y0 - 12.0 * k], 10.0 * k, [GOLD[0], GOLD[1], GOLD[2], 0.22]);
     let half = (strip.count / 2) as isize;
     for n in -half..=half {
-        put(o, &picture(away(which, n), n == 0), spot(&strip, n), k);
+        put(o, &picture(cars.offset(which, n), n == 0), spot(&strip, n), k);
     }
     let (size, gap, y) = (26.0 * k, 16.0 * k, y1 - 16.0 * k);
     let (name, good) = (name(which), good(which));

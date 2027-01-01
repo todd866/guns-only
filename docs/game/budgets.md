@@ -31,3 +31,40 @@ Use `guns drive OUT SIZE seward tour STOPS mac against without=DRIFTS,CRUMBS` fo
 The scene may be drawn smaller to keep the rate; the instruments and words never are. Sound is built on short public-domain recordings: about 0.9 MB for flying, fetched after the first picture, 0.7 MB more with the helicopter, 1 MB more only when the story goes on the ground, and a third of one only for the flypast's singer. The sound thread never waits, allocates or logs.
 
 If your job draws or runs something every frame, say on the card what it costs and how you know. "I could not measure it here" is a good answer; a guess given as a measurement is not.
+
+### Free Drive snow plough
+
+Daylight, 1280 × 720, TV detail at full scale. Counts from the land and body passes of
+`guns plough OUT tv day yard,behind`. The comparison build omitted the two parked ploughs,
+loose cones and street snow. Both builds kept the two signposts and the same camera script.
+The road view follows the same driven plough in both builds.
+
+| View | Land triangles / calls before | Bodies before | Land triangles / calls after | Bodies after |
+|---|---:|---:|---:|---:|
+| Yard from the road | 1,781,361 / 124 | 240 / 1 | 1,781,361 / 124 | 15,128 / 9 |
+| Road from behind | 1,338,694 / 103 | 10,220 / 12 | 1,338,862 / 103 | 10,648 / 14 |
+
+Adjacent rows with identical cuts share a snow section. The two qualities use the same cuts and
+wheel contacts. These counts exclude spray particles. Software rendering cannot establish whether
+street snow meets the 0.1 ms target on Apple TV.
+
+For the picture check, run `guns plough OUT` in the quick build. It draws nine views at each
+quality in daylight and at dusk. The yard shows both blades from the road. The seat shows
+the left marker and the gauges. The overhead view shows the cut and the split view puts
+the second driver behind it. These views do not time the renderer or check an entire route.
+
+## Apron karting in Free Drive
+
+`guns karting OUT` draws the approach, grid, first bend, finish and split screen at
+1280 × 720 on TV and Mac in daylight, snow and darkness. The counts below are
+triangles / calls in the last pane at TV quality in daylight. The baseline uses
+the bare apron before adding the circuit. Both grid cameras are three metres
+short of the line. The final solo camera moved from the left lane to the centre.
+
+| View | Land before | Bodies before | Land after | Bodies after |
+|---|---:|---:|---:|---:|
+| Grid from the kart | 974,821 / 103 | 1,780 / 5 | 974,986 / 103 | 53,442 / 28 |
+| Split from the second car | 723,892 / 79 | 14,278 / 21 | 723,892 / 79 | 44,424 / 35 |
+
+The grid includes three guest karts in solo play and one in split screen.
+These software renders measure geometry only. Frame time needs a device.

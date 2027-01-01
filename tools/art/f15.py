@@ -9,10 +9,10 @@ OUT = Path(__file__).resolve().parents[2] / 'core/assets/models'
 MIRROR = np.array([-1,1,1])
 PALETTE = dict(black=(24,29,32), steel=(151,151,145), rubber=(34,33,32), ivory=(207,205,192),
                green=(76,83,59), visor=(23,43,53), strip=(203,213,147), red=(153,38,33),
-               jade=(40,125,94), bronze=(155,137,119), hot=(48,39,35), glass=(116,154,166))
+               jade=(40,125,94), bronze=(121,109,98), hot=(48,39,35), glass=(116,154,166), burnt=(74,72,72))
 # How rough each of them is, and how much of it is bare metal. What is not here is painted.
-ROUGH = dict(black=.6, steel=.36, rubber=.9, ivory=.5, green=.75, visor=.1, strip=.4, red=.2, jade=.2, bronze=.4, hot=.6, glass=.08)
-METAL = dict(steel=.7, bronze=.9, hot=.8)
+ROUGH = dict(black=.6, steel=.36, rubber=.9, ivory=.5, green=.75, visor=.1, strip=.4, red=.2, jade=.2, bronze=.4, hot=.6, glass=.08, burnt=.45)
+METAL = dict(steel=.7, bronze=.9, hot=.8, burnt=.8)
 MATERIAL = dict(glass='canopy_glass', visor='visor', hot='nozzle_hot', bronze='nozzle_metal',
                 rubber='tyre', strip='light_white', red='light_red', jade='light_green')
 
@@ -57,6 +57,83 @@ CANOPY = [(7.24,.74,.74,.01),(6.95,.68,.96,.32),(6.5,.63,1.2,.48),
 LIP = [(4.74,.59),(4.18,-.47),(3.69,-.62),(2.53,-.92)]
 MOUTH = [(.75,.59),(1.48,.59),(1.48,-.78),(.75,-.78)]
 
+def plates(x,z):
+    """How much of a joint between two plates lies on each point, and how much lighter or darker its own plate is.
+    The left half of the picture is seen from above, in metres from the middle; the right half from the side, in metres of height."""
+    rng = np.random.default_rng(15)
+    above = x<1024
+    span,high = abs(x-512)/73,(x-1536)/73
+    joint,shade = np.zeros_like(z),np.zeros_like(z)
+    def line(where,away,much):
+        # `away` in metres. A joint is one point wide, and never harder than the picture can hold.
+        joint[:] = np.maximum(joint,where*much*np.clip(1.5-abs(away)*90,0,1))
+    def plate(where):
+        shade[where] = rng.uniform(-1,1)
+    def deck(where,across,frames,rows,much=.5):
+        """Bays between `frames`, each with a few of the `rows` of its own, so that no joint runs on for ever."""
+        for a,b in zip(frames,frames[1:]):
+            bay = where&(z<a)&(z>=b)
+            cuts = [-9,*sorted(rng.choice(rows,rng.integers(1,len(rows)),replace=False)),9]
+            for low,top in zip(cuts,cuts[1:]):
+                plate(bay&(across>=low)&(across<top))
+                line(bay,across-top,much*.8)
+            line(where,z-a,much)
+    # The back and the belly, between the wings.
+    middle = above&(span<1.86)
+    deck(middle,span,[2.55,2.02,1.22,.31,-.62,-1.48,-2.44,-3.1,-4.02,-5.05,-6.2,-7.02,-9],[.33,.64,1.02,1.31,1.63])
+    line(middle,z+3.1,.9)
+    line(middle,z+7.02,1)
+    # A wing: spars along its sweep, ribs that stop at them, and the hinges of what moves.
+    lead,trail = 2.96-span,-4.75-.28*np.maximum(0,span-4.1)
+    chord = (z-trail)/np.maximum(.1,lead-trail)
+    wing = above&(span>2.0)&(span<6.65)&(z<lead)&(z>trail)
+    hinge = z-trail-.55
+    spars = [0,.31,.49,.68,.87,1.01]
+    for low,top in zip(spars,spars[1:]):
+        strip = wing&(chord>=low)&(chord<top)&(hinge>0)
+        ribs = [2,*np.sort(rng.uniform(2.3,5.9,rng.integers(2,5))),7]
+        for a,b in zip(ribs,ribs[1:]):
+            plate(strip&(span>=a)&(span<b))
+            line(strip,span-b,.4)
+        line(wing&(hinge>0)&(span<6),(chord-top)*(lead-trail),.5)
+    line(wing&(span<5.9),hinge,1)
+    line(wing&(hinge<0),span-4.1,1)
+    line(wing&(hinge<0),span-5.9,1)
+    line(wing,span-6.02,.7)
+    # The tailplanes turn in one piece.
+    s,front,rear = np.array(STAB).T
+    tail = above&(span>2.0)&(span<4.42)&(z<-5.65)&(z>-9.1)
+    fore = np.interp(span,s,front)-z
+    plate(tail)
+    line(tail,fore-.2,.6)
+    line(tail&(fore>.2),span-3.05,.45)
+    line(tail&(fore>.2),fore-1.15,.4)
+    # The nose: one smooth radome, then the bays of the instruments and the crew.
+    nose = ~above&(z>2.4)&(z<7.75)
+    deck(nose,high,[7.75,7.12,6.28,5.46,4.74,3.86,3.1,2.4],[-.42,-.12,.18,.4])
+    line(~above,z-7.75,1)
+    deck(~above&(z<=2.4)&(z>-5.3),high,[2.4,1.3,.2,-1.2,-2.6,-4.1,-5.3],[-.5,-.1,.3])
+    # The fins, with their rudders.
+    s,front,rear = np.array(FIN).T
+    fin = ~above&(high>.5)&(z<-5.3)
+    fore,aft = np.interp(high,s,front)-z,z-np.interp(high,s,rear)
+    for a,b in zip([.5,1.34,2.2,2.95],[1.34,2.2,2.95,4]):
+        plate(fin&(high>=a)&(high<b))
+        line(fin&(aft>.62),high-b,.5)
+    line(fin,fore-.2,.6)
+    line(fin&(high<3.1),aft-.62,1)
+    line(fin&(aft<.62),high-3.1,1)
+    # Doors with round corners: middle and half size in metres.
+    for side,across,ahead,wide,long in [(1,.0,1.72,.21,.17),(1,1.17,-.12,.13,.26),(1,1.47,-2.02,.1,.2),(1,.8,-3.62,.15,.27),(1,.17,-4.6,.1,.16),
+            (1,2.65,-1.23,.2,.31),(1,3.52,-2.4,.13,.19),(1,1.1,-5.7,.2,.24),(0,.02,6.68,.17,.3),(0,-.3,5.86,.1,.16),(0,.14,4.2,.12,.19),(0,-.28,3.45,.14,.12)]:
+        half = above==bool(side)
+        u,v = abs((span if side else high)-across)-wide+.045,abs(z-ahead)-long+.045
+        edge = np.hypot(np.maximum(u,0),np.maximum(v,0))+np.minimum(np.maximum(u,v),0)-.045
+        plate(half&(edge<0))
+        joint[half&(edge<-.015)] = 0
+        line(half,edge,.75)
+    return joint,shade
+
 def paint():
     from PIL import Image
     size = 2048
@@ -85,26 +162,21 @@ def paint():
     wear -= 20*np.clip((-z-5)/2,0,1)
     wear -= 11*np.exp(-((span-1.6)/.13)**2)*np.clip(1-abs(z+1.3)/1.4,0,1)
     wear += 4*np.sin(z*1.35+span*.85)
-    seam = np.minimum(abs(z-np.round(z*1.25)/1.25),abs(span-np.round(span*1.7)/1.7))
-    seam = np.minimum(seam,abs(z-7.75))
-    seam = np.minimum(seam,abs(lead-z-.15))
-    seam = np.minimum(seam,abs(z-trail-.55))
-    fastener = (seam<.016)&(abs((z+span+.03)%.13-.065)<.012)
-    wear -= 5*(seam<.009)+6*fastener
-    access = np.maximum(abs(span-2.65)-.24,abs(z+1.23)-.35)
-    wear -= 10*(abs(access)<.013)
+    joint,shade = plates(x,z)
+    wear += 1.7*shade-8*joint
+    # Rain and hands draw the dirt out of the joints, straight back.
+    streak = Image.fromarray(rng.normal(0,1,(30,420)).astype(np.float32)).resize((size,size),Image.Resampling.BICUBIC)
+    wear += 2.1*np.asarray(streak)*(z<7.7)
     # The two slopes of a bump, how open to the sky it lies, and the share of metal.
     detail = np.full((size,size,4),128,np.uint8)
-    detail[:,:,0] = 128+np.clip(np.sign(np.sin(z*7.85))*6*(seam<.012),-20,20)
-    detail[:,:,1] = 128+np.sign(np.sin(span*10.68))*5*(seam<.012)
-    detail[:,:,2] = np.where(seam<.012,150,np.where(fastener,205,240))
+    detail[:,:,0] = np.round(128+5*np.gradient(joint,axis=1))
+    detail[:,:,1] = np.round(128+5*np.gradient(joint,axis=0))
+    detail[:,:,2] = np.round(240-46*joint)
     detail[:,:,3] = 0
-    detail[:,:,0] += (abs(access)<.013).astype(np.uint8)*12
-    detail[:,:,1] += (fastener.astype(np.uint8)*18)
     # Flat paint, a little smoother where air and hands polish it, and duller where it is walked on and where the engines blow.
     rough = .58+.05*np.sin(3.1*z+2.3*span)*np.sin(1.7*z-2.9*span)
     rough += .14*((span>1.3)&(span<2.1)&(z<2.6)&(z>-4.7)&(x<1024))
-    rough += .16*np.clip((-z-5)/2,0,1)-.08*(z>7.75)+.14*(seam<.012)
+    rough += .16*np.clip((-z-5)/2,0,1)-.08*(z>7.75)+.1*joint+.02*shade
     glare = (x>=1024)&(y<340)&(z>7.15)&(z<8.15)&((x-1536)/73>.37+.19*(z-7.15))
     rough[glare] = .82
     for i,name in enumerate(PALETTE):
@@ -547,14 +619,14 @@ def side(s):
                   [(-7.4,.65,1),(-7.55,.65,1),(-7.62,.64,.95),(-8.22,.57,.65),
                    (-8.48,.54,.34),(-8.53,.54,.25),(-8.53,.49,.25)]][::-1],'bronze',False)
             grid([[radial(r,z,u*t) for u in (-.38,0,.38)] for z,r in
-                  [(-7.41,.67),(-7.59,.69),(-8.46,.562)]][::-1],'steel',False)
+                  [(-7.41,.67),(-7.59,.69),(-8.46,.562)]][::-1],'burnt',False)
         else:
             grid([[radial(r,z,-1.25*t),radial(r,z,1.25*t)] for z,r in
                   [(-8.53,.54),(-7.42,.65)]],'bronze',False)
         if level<2:
             # The second row spans the joints of the outer leaves.
             grid([[radial(r,z,u*t) for u in (.15,1,1.85)] for z,r in
-                  [(-8.53,.529),(-8.22,.56),(-7.62,.625),(-7.42,.64)]],'steel',False)
+                  [(-8.53,.529),(-8.22,.56),(-7.62,.625),(-7.42,.64)]],'burnt',False)
             grid([[radial(r,z,u*t) for u in (-1.65,0,1.65)] for z,r in
                   [(-7.12,.46),(-7.54,.48),(-8.53,.51)]],'hot',False)
     if level<2:

@@ -350,3 +350,11 @@ pub static MORAINE: Make = Make {
     most_turn: 0.88, turns: 1.7, calm: 11., crabs: 0., catches: 0., held: 0.,
     slides_to: 1., blunt: 5.2,
 };
+
+/// Four driven wheels, low gearing and room for the mouldboard ahead of the cab.
+pub static PLOUGH: Make = Make {
+    name: "SNOW PLOUGH", weight: 11_000., power: 200_000., pull: 46_000., top_speed: 80./3.6,
+    front: 1.65, back: 1.95, high: 1.16, track: 1.96, radius: 0.53, wide: 2.5, nose: 4.18, tail: 3.2,
+    lazy: [3.2,3.8,1.12], spring: 185_000., damper: 21_000., turns: 1.24, drives_front: 0.5,
+    ..CAIRN
+};

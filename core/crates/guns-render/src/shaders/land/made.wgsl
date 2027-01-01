@@ -66,7 +66,9 @@ override DETAILED_GRAVEL: bool = false;
   // Both rails of a snowbank already face away from the road.
   let windrow = (kept.y & 127u) == WINDROW || (kept.y & 127u) == WINDROW_BACK;
   let across_dir = select(vec2f(1.0, 0.0), (side / side_len) * select(hand, 1., windrow), side_len > 1e-4);
-  return V(clip, p, vec2f(hand * drawn, f32(at.w) * 0.25), kept.y, half_width, select(half_width / max(drawn, 1e-3), 1.0, half_width == 0.0), climb, across_dir,
+  let job = at.w < -8000;
+  let along = at.w + select(0,16000,job);
+  return V(clip, p, vec2f(hand * drawn, f32(along) * 0.25), kept.y | select(0u,256u,job), half_width, select(half_width / max(drawn, 1e-3), 1.0, half_width == 0.0), climb, across_dir,
     select(1.0, f32((kept.y >> 4u) & 1u), (kept.y & 128u) != 0u),
     select(0.0, f32((kept.y >> 5u) & 3u) / 3.0, (kept.y & 128u) != 0u));
 }
@@ -780,6 +782,21 @@ fn driveway(p: vec2f) -> bool {
       // On the side of the yards the snow stands against it.
       kept = mix(0.40, 0.97, in.end);
       a *= mix(1.0, smoothstep(0.0, 0.6, in.hem), winter_at(place));
+    }
+    // On the yard routes the removable surface carries all the fresh snow.
+    // The steel leaves long wet streaks with grit and a few packed feathers.
+    if ((in.look & 256u) != 0u) {
+      let line = select(0.,stripe(ax,0.10,0.048,sx),painted && (look == STREET || look == GRAVEL));
+      let wet = vec3f(0.026,0.035,0.046)*(0.55+0.65*grain.r+0.38*drag.g);
+      let specks = textureSampleLevel(strokes,repeats,place/0.61,log2(max(wide*830.,1.))).r;
+      let grit = vec3f(0.13,0.09,0.06)*smoothstep(0.72,0.94,specks)*close;
+      a = max(a,1.-smoothstep(w-0.42,w,ax));
+      let asphalt = mix(wet+grit, c, paint_mask);
+      c = mix(c,mix(asphalt,vec3f(0.72,0.46,0.08),line),winter_at(place));
+      kept = max(smoothstep(w-0.58,w-0.12,ax+0.23*(grain.r-0.5)),
+                 0.19*smoothstep(0.61,0.86,drag.r)*(1.-smoothstep(0.04,0.22,sx)));
+      trodden = 0.;
+      ice_track = 0.85;
     }
     bared = 1.0 - kept * winter_at(place);
     // Packed under tyres it goes grey, and the grit in it shows.

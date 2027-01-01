@@ -3325,7 +3325,7 @@ impl App {
                 self.school.teacher.known.pilot = true;
                 self.unsaved = true;
                 self.gate.close(raw);
-                self.begin_mission(self.first_here());
+                self.fly_free();
                 self.note = Some(("ALL YOURS. COACHING IS OFF: IT IS IN THE MENU, UNDER SETTINGS", 6.0));
                 rest
             }
@@ -4366,7 +4366,7 @@ impl App {
                 self.school.skip();
                 self.unsaved = true;
                 self.go(Page::Flying, raw);
-                self.begin_mission(self.first_here());
+                self.fly_free();
             }
             Choice::Classic => self.leaving = true,
             Choice::End if self.return_world().is_some() => self.return_to_world(raw),
@@ -4537,11 +4537,11 @@ impl App {
         self.menu.return_to = None;
         (self.daily, self.first_day, self.unsaved) = (false, false, true);
         self.inbox.turn_back();
-        let mut all = vec![Next::Dogfight, Next::Drive];
+        let mut all = vec![Next::Dogfight, Next::Drive, Next::Free];
         // On foot at the base, for two on one couch.
         #[cfg(not(target_arch = "wasm32"))]
         if self.far && self.glass.is_none() { all.push(Next::Explore); }
-        all.extend([Next::Rally, Next::Else, Next::Settings]);
+        all.extend([Next::Else, Next::Settings]);
         self.go(Page::Front, raw);
         self.front = Some(Front { line: "GUNS ONLY".into(), all, lit: 0, over: false });
         self.stand_by();
@@ -4697,7 +4697,8 @@ impl App {
                 self.fly_to(Go::Drive, raw);
             }
             Next::Return => self.return_to_world(raw),
-            Next::Rally => self.fly_to(Go::Rally, raw),
+            // Over the country that is here, so nothing is fetched for it.
+            Next::Free => self.fly_to(if self.land.map().northern { Go::KnikArm } else { Go::About }, raw),
             Next::On | Next::Home => self.begin_at(self.step_to_come().unwrap_or(0), raw),
             Next::NextDay => self.end_the_day(raw),
             Next::Again => {

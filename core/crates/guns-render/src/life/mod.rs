@@ -45,7 +45,7 @@ struct Rival {
 }
 
 fn glazing(shape: Shape) -> bool {
-    matches!(shape, Shape::TruckGlass | Shape::RallyGlass | Shape::NorthGlass | Shape::SaloonGlass | Shape::TourGlass)
+    matches!(shape, Shape::PloughGlass | Shape::TruckGlass | Shape::RallyGlass | Shape::NorthGlass | Shape::SaloonGlass | Shape::TourGlass)
 }
 
 impl Rival {
@@ -152,7 +152,8 @@ const KINDS: usize = Shape::ALL.len();
 
 /// Headlamp reference, chassis orientation and the local rear lamp pair
 /// (half separation, vertical offset, longitudinal offset, pressure).
-pub type RoadLight = (V3, guns_core::Quat, [f32;4]);
+// The last field selects the high work lights and rotating amber beam.
+pub type RoadLight = (V3, guns_core::Quat, [f32;4], bool);
 
 pub struct Life {
     rich: bool,
@@ -703,7 +704,7 @@ impl Life {
                 self.draw_rival(pass);
             }
         }
-        if !self.ghost_draws.is_empty() || [Shape::TruckGlass,Shape::RallyGlass,Shape::NorthGlass,Shape::SaloonGlass,Shape::TourGlass].iter().any(|shape| {
+        if !self.ghost_draws.is_empty() || [Shape::PloughGlass,Shape::TruckGlass,Shape::RallyGlass,Shape::NorthGlass,Shape::SaloonGlass,Shape::TourGlass].iter().any(|shape| {
             let start = *shape as usize * 2;
             self.batches[start..start+2].iter().any(|(first,end)| end > first)
         }) {

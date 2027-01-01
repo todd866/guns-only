@@ -56,6 +56,7 @@ mod mission;
 mod drive;
 mod stages;
 mod strip;
+mod karting;
 mod f16;
 mod foot;
 mod props;
@@ -108,8 +109,10 @@ fn main() {
         Some("drive") => drive::run(&args[1..]),
         Some("cars") => cars::run(&args[1..]),
         Some("stages") => stages::run(&args[1..]),
+        Some("plough") => stages::plough(&args[1..]),
         Some("rough") => stages::rough(&args[1..]),
         Some("strip") => strip::run(&args[1..]),
+        Some("karting") => karting::run(&args[1..]),
         Some("rally") => drive::rally(&args[1..]),
         Some("foot") => foot::run(&args[1..]),
         Some("props") => props::run(&args[1..]),

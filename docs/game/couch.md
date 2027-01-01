@@ -90,8 +90,8 @@ can finish the climb.
 
 ## Hatcher Pass
 
-Hatcher Pass is a rally stage on the pass road, not a game of its own. RALLY on the main menu, or
-HATCHER PASS in Games, begins Free Drive in the rally car a hundred and fifty metres before the arch.
+Hatcher Pass is a rally stage on the pass road, not a game of its own. The sign by the road, RALLY
+under FLY AND MORE, or HATCHER PASS in Games, begins Free Drive in the rally car a hundred and fifty metres before the arch.
 Press A to invite the other player and A on their pad to accept. Both cars roll up to the arch. Each
 clock starts as that car goes through, so each driver can set off when they like. Click the right
 stick to switch between the cockpit and chase camera. The best run in the rally car drives along as
