@@ -1165,7 +1165,18 @@ fn rc_pavement_wgsl(map: &Map) -> String {
 }
 
 fn north_wgsl() -> String {
-    [ski::wgsl().as_str(), include_str!("../shaders/land/north.wgsl")].concat()
+    use std::fmt::Write;
+    let mut source = ski::wgsl();
+    // Use the very same bends as steering and recovery. No separate ribbon to intersect the terrain.
+    source.push_str("fn trail_offset(place: vec2f) -> vec2f { var nearest = vec2f(6.);\n");
+    for pair in guns_life::rough::LINE.windows(2) {
+        let [x,z] = pair[0];
+        let (u,v) = (pair[1][0]-x,pair[1][1]-z);
+        writeln!(source, "  nearest = closer_leg(place-vec2f({x:.1},{z:.1}),vec2f({u:.1},{v:.1}),nearest);").unwrap();
+    }
+    source.push_str("  return nearest; }\n");
+    source.push_str(include_str!("../shaders/land/north.wgsl"));
+    source
 }
 
 fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: bool) -> Pipelines {

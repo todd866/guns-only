@@ -87,21 +87,38 @@ fn skyline(world:Go,x:f64,z:f64)->f64 {
     let ridge=relief(a/67.,b/67.)+0.43*relief(x/31.,z/31.);
     let detail=7.*relief(a/16.,b/16.)+3.6*relief(x/8.,z/8.)+1.3*relief(a/4.,b/4.);
     let rise=((x*x+z*z).sqrt()-246.)*(0.33+0.41*ridge);
-    let peak=if world==Go::Astronaut {rise*1.65+detail*2.2+12.}else{rise+detail+5.};
+    let peak=if world==Go::Astronaut {
+        // A low broken foothill, then two separate ranges beyond the tree line.
+        let r=(x*x+z*z).sqrt();
+        let fold=relief(a/170.,b/170.);
+        let near=(1.-((r-358.+42.*fold)/112.).abs()).max(0.);
+        let far=(1.-((r-740.+165.*fold)/300.).abs()).max(0.);
+        let back=(1.-((r-1290.+230.*fold)/410.).abs()).max(0.);
+        let crest=near*(42.+30.*ridge)+far*(134.+108.*fold+48.*ridge)+back*(285.+198.*fold+62.*ridge);
+        10.+crest+detail*1.5
+    }else{rise+detail+5.};
     guns_core::math::lerp(h,peak,t*t*(3.-2.*t))
 }
 
 pub(super) fn landscape(world:Go)->Mesh {
     let mut m=Mesh::default();
     // Ground samples and wheels use the same continuous crater profile.
-    for tx in -8..8 {for tz in -8..8 {
+    // Keep the original two-metre grid. Widen only the added outer tiles.
+    let extent=if world==Go::Astronaut {12}else{8};
+    let axis=|i:i32| {
+        let v=f64::from(i)*2.;
+        v+v.signum()*0.05*sq((v.abs()-320.).max(0.))
+    };
+    for tx in -extent..extent {for tz in -extent..extent {
         if world==Go::Venus && !(-6..6).contains(&tx) {continue}
         if world==Go::Venus && !(-6..6).contains(&tz) {continue}
         let point=|i:i32,j:i32| {
-            let x=f64::from(tx*20+i)*2.;
-            let z=f64::from(tz*20+j)*2.;
+            let x=axis(tx*20+i);
+            let z=axis(tz*20+j);
             let p=v3(x,skyline(world,x,z),z);
-            let n=v3(skyline(world,x-0.6,z)-skyline(world,x+0.6,z),1.2,skyline(world,x,z-0.6)-skyline(world,x,z+0.6)).unit();
+            let step=0.6+0.03*(x.abs().max(z.abs())-320.).clamp(0.,220.);
+            let n=v3(skyline(world,x-step,z)-skyline(world,x+step,z),2.*step,
+                skyline(world,x,z-step)-skyline(world,x,z+step)).unit();
             (p,n)
         };
         m.slope_tile(20,20,|i,j| {
@@ -326,7 +343,12 @@ impl Trip {
             let distance=if self.landed {86.}else{72.};
             let angle=0.46+0.016*self.time.min(25.);
             let eye=focus+v3(sin(angle)*distance,12.-self.ship.y*0.42,-cos(angle)*distance);
-            (eye,focus,0.99)
+            if self.world==Go::Astronaut {
+                // Keep the landing circle below the feet through the approach.
+                let extra=9.+self.ship.y*0.79;
+                let back=v3(sin(angle),0.,-cos(angle));
+                (eye+back*extra,focus-UP*(2.+self.ship.y*0.37),1.065)
+            }else{(eye,focus,0.99)}
         };
         Camera{eye,att:Quat::look((aim-eye).unit(),UP),fov_y:fov+(0.78-aspect).max(0.)*0.35,near:0.08}
     }

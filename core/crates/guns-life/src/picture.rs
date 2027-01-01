@@ -145,12 +145,14 @@ pub enum Shape {
     Chevron,
     Moraine, Turret, Barrel, ScoutDrone, Marine, Lander, Bogies, TrackLinks, StageFlag, ArcTrim, JadeNose, JadeTail, JadeTrim, Odyssey, OdysseyWheel, OdysseySkywheel, OdysseyStrip, OdysseyPyramid, TruckFittings, OdysseyPit, RescueChute, RescueSeat, Drake,
     DragTree, TreeBulb, StripWall, StripLine, StripSign, StripTurn,
+    TalusA, TalusB, TalusC, TalusD,
+    RoughSign, TrailRock, Ruts, Ford, TimberBridge, LookoutBench,
     /// Only in car parks: see guns-models/src/living/parked.rs.
     Wagon, WagonSnow, CarSnow, PickupSnow,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 193] = [
+    pub const ALL: [Shape; 203] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
@@ -175,6 +177,8 @@ impl Shape {
         Shape::Fish, Shape::WaterJet, Shape::Chevron,
         Shape::Moraine, Shape::Turret, Shape::Barrel, Shape::ScoutDrone, Shape::Marine, Shape::Lander, Shape::Bogies, Shape::TrackLinks, Shape::StageFlag, Shape::ArcTrim, Shape::JadeNose, Shape::JadeTail, Shape::JadeTrim, Shape::Odyssey, Shape::OdysseyWheel, Shape::OdysseySkywheel, Shape::OdysseyStrip, Shape::OdysseyPyramid, Shape::TruckFittings, Shape::OdysseyPit, Shape::RescueChute, Shape::RescueSeat, Shape::Drake,
         Shape::DragTree, Shape::TreeBulb, Shape::StripWall, Shape::StripLine, Shape::StripSign, Shape::StripTurn,
+        Shape::TalusA, Shape::TalusB, Shape::TalusC, Shape::TalusD,
+        Shape::RoughSign, Shape::TrailRock, Shape::Ruts, Shape::Ford, Shape::TimberBridge, Shape::LookoutBench,
         Shape::Wagon, Shape::WagonSnow, Shape::CarSnow, Shape::PickupSnow,
     ];
 
@@ -218,6 +222,7 @@ impl Shape {
     /// Metres from its middle to its farthest part, near enough to tell whether it can be seen.
     pub fn reach(self) -> f64 {
         match self {
+            Shape::Ford => 16., Shape::TimberBridge => 10.,
             Shape::DeepSub => 52.0, Shape::Reef => 148.0,
             Shape::Freighter => 42.0,
             Shape::Barge => 24.0,

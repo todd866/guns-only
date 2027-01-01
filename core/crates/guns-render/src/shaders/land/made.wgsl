@@ -786,6 +786,11 @@ fn driveway(p: vec2f) -> bool {
     let packed = mix(SNOW * (0.84 + 0.12 * grain.g), vec3f(0.44, 0.455, 0.475) * (0.86 + 0.28 * ragged), trodden * 0.62);
     c = mix(c, packed, winter_at(place) * kept);
   }
+  // Gravel spills across the end of the paved access at the bluff.
+  if (!PACIFIC && HAS_STATIONS && all(abs(place+vec2f(43978.,19378.25))<vec2f(6.,6.))) {
+    let edge = place.x+43977.75+1.3*(grain.r-0.5)+0.4*(fine.g-0.5);
+    a *= smoothstep(0.,2.8,edge);
+  }
   if (PACIFIC && HAS_RC) {
     let footprint = max(abs(dx) + abs(dy), vec2f(0.03));
     // Subtract the field origin before adding the eye-relative point.

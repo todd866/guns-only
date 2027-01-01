@@ -225,6 +225,11 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::StripWall => (driven::strip_wall(), driven::strip_wall(), [NOTHING; 2]),
         Shape::StripLine => (driven::strip_line(), driven::strip_line(), [NOTHING; 2]),
         Shape::StripTurn => (driven::strip_sign(true), driven::strip_sign(true), [NOTHING; 2]),
+        Shape::RoughSign => (driven::rough_sign(), driven::rough_sign(), [NOTHING; 2]),
+        Shape::LookoutBench => (driven::bench(),driven::bench(),[NOTHING;2]),
+        Shape::TalusA | Shape::TalusB | Shape::TalusC | Shape::TalusD |
+        Shape::TrailRock | Shape::Ruts | Shape::Ford | Shape::TimberBridge =>
+            (driven::rough(shape), driven::rough(shape), [NOTHING; 2]),
         Shape::StripSign => (driven::strip_sign(false), driven::strip_sign(false), [NOTHING; 2]),
         Shape::StageArch => (driven::stage_arch(), driven::stage_arch(), [[5.6, 2.4, 0.45, 2.4, 0.0, 0.6], NOTHING]),
         Shape::RaceSleeve => (driven::gloves::sleeve(false), driven::gloves::sleeve(false), [NOTHING; 2]),

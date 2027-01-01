@@ -7,13 +7,22 @@ struct View { vp:mat4x4<f32>, eye:vec4<f32>, finish:vec4<f32>, palms:array<vec4f
 @group(0) @binding(5) var canopy_map:texture_2d<f32>;
 const powder_shadow=vec3(.296,.478,.756);
 const sun=vec3(-0.844,0.435,0.314);
+// A lower winter sun only on the training range. Build each basis from
+// constants so rounding of the other worlds' shadow texels stays unchanged.
+const winter_sun=vec3(-.93159,.26044,.29049);
 fn light_space(p:vec3<f32>)->vec3<f32> {
+    let winter=view.eye.w== -4.;
     let right=normalize(cross(vec3(0.,1.,0.),sun));
     let up=cross(sun,right);
+    let side=normalize(cross(vec3(0.,1.,0.),winter_sun));
+    let high=cross(winter_sun,side);
+    let x=select(right,side,winter);
+    let y=select(up,high,winter);
+    let light=select(sun,winter_sun,winter);
     let eye=view.eye.xyz;
-    let xy=vec2(dot(p,right),dot(p,up));
-    let centre=round(vec2(dot(eye,right),dot(eye,up))*32.)/32.;
-    return vec3((xy-centre)/16.,.5-dot(p-eye,sun)/128.);
+    let xy=vec2(dot(p,x),dot(p,y));
+    let centre=round(vec2(dot(eye,x),dot(eye,y))*32.)/32.;
+    return vec3((xy-centre)/16.,.5-dot(p-eye,light)/128.);
 }
 @vertex fn shadow_vs(@location(0) p:vec3<f32>)->@builtin(position) vec4<f32>{
     return vec4(light_space(p),1.);

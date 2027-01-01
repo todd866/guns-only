@@ -17,6 +17,7 @@ fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
     let mars=view.eye.w== -2.;
     let venus=view.eye.w== -3.;
     let alaska=view.eye.w== -4.;
+    let light=select(sun,winter_sun,alaska);
     let haze=select(vec3(.95,.54,.32),select(vec3(.98,.81,.51),vec3(.76,.88,1.),alaska),venus || alaska);
     if f.material!=0u {
         if mars || venus || alaska {
@@ -29,7 +30,13 @@ fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
                 sky=mix(sky,vec3(1.,.96,.86),smoothstep(.29,.73,clouds)*amount);
                 if venus && dir.y<0. {sky=mix(sky,vec3(.66,.41,.15)+.56*clouds,smoothstep(0.,.17,-dir.y));}
             }
-            return vec4(sky+vec3(1.,.87,.63)*pow(max(dot(dir,sun),0.),160.),1.);
+            if alaska {
+                let angle=length(dir-light);
+                let halo=.24*exp(-angle*14.);
+                let disc=1.-smoothstep(.011,.015,angle);
+                return vec4(mix(sky,vec3(1.,.79,.48),halo)+vec3(1.,.75,.39)*disc,1.);
+            }
+            return vec4(sky+vec3(1.,.87,.63)*pow(max(dot(dir,light),0.),160.),1.);
         }
         let axis=normalize(vec3(-.28,.22,1.));
         let u=normalize(cross(vec3(0.,1.,0.),axis));
@@ -63,7 +70,8 @@ fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
     if f.rgb.r>1. {return vec4(f.rgb,1.);}
     let p=f.p;
     var base=f.rgb;
-    let ground=abs(base.r-.43)<.001;
+    let road=alaska && abs(base.r-.44)<.001;
+    let ground=abs(base.r-.43)<.001 || road;
     let steel=abs(base.r-.64)<.001;
     if ground && !venus && !alaska {
         // Rotate each scale independently and transform its slopes back into
@@ -120,41 +128,64 @@ fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
         let r=length(p.xz);
         let marks=crust(p.xz*1.7);
         let grit=crust(p.xz*13.);
-        let wear=marks.x+.46*fine*grit.x;
+        let wear=marks.x*(1.-smoothstep(.15,.55,pixel))+.46*fine*grit.x;
         let width=clamp(pixel*.45,.006,.48);
-        if venus || r<20. {
+        if road {
+            let across=abs(base.b);
+            let tyre=1.-smoothstep(.19,.38+width,abs(across-1.23+.085*marks.x));
+            let sand=.28+.058*wear+.12*fine*grit.x+.12*smoothstep(2.4,4.2,across);
+            base=vec3(1.,.93,.84)*(sand-.074*tyre);
+        } else if venus || r<20. {
             let size=select(vec2(5.),vec2(4.,2.),venus);
             let tile=p.xz/size;
             let edge=abs(fract(tile+.5)-.5)*size;
             let d=min(edge.x,edge.y);
-            let seam=(1.-smoothstep(.012,.012+width,d))*.032/(.032+width);
+            let seam=(1.-smoothstep(.012,.012+width,d))*.032/(.032+width)*(1.-smoothstep(.28,1.,pixel));
             let bevel=(1.-smoothstep(.02,.09+width,abs(d-.07)))*fine;
             let panel=hash(floor(tile));
             if venus {
                 let bolt=1.-smoothstep(.032,.032+width,length(edge-.14));
-                let scuff=noise(p.xz*vec2(1.7,28.));
-                base=mix(vec3(.16,.21,.28),vec3(.36,.41,.45),panel)*(.91+.14*wear+.15*fine*scuff);
+                let scuff=noise(p.xz*vec2(1.7,28.))-.5;
+                let plate=(panel-.5)*(1.-smoothstep(.18,.95,pixel));
+                base=vec3(.26,.31,.365)+vec3(.067,.067,.057)*plate;
+                base*=.98+.14*wear+.15*scuff*(1.-smoothstep(.01,.036,pixel));
                 base+=vec3(.13,.14,.15)*bevel;
                 base*=1.-.91*seam-.75*bolt*fine;
-                let spec=pow(max(0.,dot(reflect(dir,n),sun)),28.);
+                let spec=pow(max(0.,dot(reflect(dir,n),light)),28.);
                 base+=vec3(.44,.33,.23)*spec;
             } else {
-                let soot=1.-smoothstep(2.,9.,r+wear*1.8);
-                base=vec3(.36,.37,.38)*(.94+.17*wear+.08*panel-.6*seam-.72*soot);
+                let soot=1.-smoothstep(2.,10.,r+wear*2.7);
+                base=vec3(.34,.33,.31)*(.94+.17*wear+.08*panel-.8*seam)*(1.-.94*soot);
+                let crossbar=min(abs(p.x),abs(p.z));
+                let paint=(1.-smoothstep(.24,.24+width,crossbar))*(1.-smoothstep(12.,12.5,r));
+                base=mix(base,vec3(.97,.92,.78),paint*(1.-soot*.89));
             }
-            if abs(r-19.)<.28 || abs(r-224.)<.55 {base=vec3(.91,.52,.06)*(.91+.22*wear);}
+            let ring=1.-smoothstep(.28,.28+width,abs(r-19.));
+            let outer=select(0.,1.-smoothstep(.55,.55+width,abs(r-224.)),venus);
+            base=mix(base,vec3(.91,.52,.06)*(.91+.22*wear),max(ring,outer));
             n=normalize(n+vec3(marks.y,0.,marks.z)*.034*fine);
+        } else if r>245. {
+            let fold=crust((p.xz+p.y*vec2(.31,.52))*.083);
+            let snow=smoothstep(.36,.60,n.y+.21*fold.x+.08*wear);
+            base=mix(vec3(.108,.105,.11)*(.96+.48*fold.x),vec3(.93,.956,.99),snow);
+            n=normalize(n+vec3(fold.y,0.,fold.z)*.23);
         } else {
-            let drift=crust(p.xz*vec2(.13,.31));
-            let small=crust(p.xz*vec2(.47,1.3)+drift.x*.85);
-            let shape=drift.yz*.115+small.yz*.062*(1.-smoothstep(.16,1.,pixel));
-            let frost=smoothstep(.57,.84,n.y+.21*drift.x+.16*small.x);
-            n=normalize(n+vec3(shape.x,0.,shape.y));
-            let hollow=.81+.19*drift.x+.11*small.x;
-            let snow=mix(vec3(.36,.52,.73),vec3(.97,.98,1.),smoothstep(.54,.97,hollow));
-            let rockFace=vec3(.16,.18,.21)*(.9+.52*small.x+.38*drift.x);
-            base=mix(rockFace,snow,frost);
-            base+=vec3(.38)*fine*smoothstep(.41,.5,grit.x)*frost;
+            // Rotate the broad drifts off the grid and fade out unresolved grains.
+            let uv=mat2x2f(.8,.6,-.6,.8)*p.xz;
+            let drift=crust(uv*.12);
+            let ripple=crust(uv*.54+drift.x*.42);
+            let slope=drift.yz*.087+ripple.yz*.038*(1.-smoothstep(.12,1.1,pixel));
+            n=normalize(n-vec3(.8*slope.x+.6*slope.y,0.,.8*slope.y-.6*slope.x));
+            base=vec3(.91,.935,.97)*(.99+.085*drift.x+.035*ripple.x);
+            base+=vec3(.17)*fine*smoothstep(.425,.49,grit.x);
+            // Old tracks turning beside the apron, with alternating boot prints.
+            if r<32. {
+                let tread=abs(abs(r-25.)-1.25);
+                let boot=vec2(r-22.9+.105*sign(fract(p.x/.98)-.5),fract(p.x/.49)-.5);
+                let print=1.-smoothstep(.065,.105+width,length(boot*vec2(1.,.27)));
+                let trail=(1.-smoothstep(.115,.19+width,tread))*(.15+.09*grit.x*fine);
+                base*=1.-(trail+.26*print)*(1.-smoothstep(.08,.47,pixel))*smoothstep(9.,17.,-p.z);
+            }
         }
     }
     // Broken faces catch grazing light at several scales.
@@ -169,16 +200,36 @@ fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
     var shadow=occlusion(p,n,false);
     if ground {
         let ship=view.finish.xyz;
-        let h=clamp(dot(p.xz-ship.xz,-sun.xz)*sun.y/dot(sun.xz,sun.xz),ship.y,ship.y+43.);
-        let a=length(p.xz-ship.xz+sun.xz*h/sun.y);
+        let h=clamp(dot(p.xz-ship.xz,-light.xz)*light.y/dot(light.xz,light.xz),ship.y,ship.y+43.);
+        let a=length(p.xz-ship.xz+light.xz*h/light.y);
         shadow=max(shadow,1.-smoothstep(3.7,4.8,a));
+        // Static equipment lies beyond the mobile shadow map. Project the
+        // tower and three tank silhouettes onto the level service apron.
+        if alaska && p.z>154. && p.z<232. {
+            let q=p.xz-vec2(-94.,223.);
+            let tower=q.y-q.x*light.z/light.x;
+            let frame=min(abs(abs(tower)-3.5),abs(fract(q.x*.055)-.5)*18.);
+            let lattice=1.-smoothstep(.32,1.2,frame);
+            if q.x> -5. && q.x<184. && abs(tower)<4.8 {shadow=max(shadow,.22+.65*lattice);}
+            let spacing=light.z/light.x;
+            let index=clamp(round((tower/spacing-13.)/11.),0.,2.);
+            let tank=q+vec2(13.+11.*index,0.);
+            let along=clamp(dot(tank,-light.xz)/dot(light.xz,light.xz),0.,17./light.y);
+            shadow=max(shadow,1.-smoothstep(4.3,5.1,length(tank+light.xz*along)));
+        }
         base+=vec3(.42,.25,.09)*view.finish.w*max(0.,1.-length(p-ship)/12.);
     }
-    let diffuse=max(0.,dot(n,sun))*(1.-shadow);
+    let diffuse=max(0.,dot(n,light))*(1.-shadow);
     var colour=base*(vec3(.115,.135,.17)+vec3(1.37,1.30,1.22)*diffuse);
+    if alaska {
+        let bounce=vec3(.284,.386,.587)*(.78+.22*max(0.,n.y));
+        // Preserve the shape of the sunward banks above the level snow.
+        let direct=diffuse/(1.+1.68*diffuse);
+        colour=base*(bounce+vec3(2.52,2.01,1.34)*direct);
+    }
     let glass=abs(base.b-.18)<.001 && abs(base.r-.042)<.001;
     let enamel=abs(base.r-.89)<.001 || abs(base.r-.04)<.001 || abs(base.r-.97)<.001;
-    if steel || glass || enamel {
+    if (steel || glass || enamel) && !(ground && (alaska || venus)) {
         let reflection=reflect(dir,n);
         let rim=pow(clamp(1.-abs(dot(n,dir)),0.,1.),3.);
         let horizon=1.-smoothstep(-.18,.06,reflection.y);
@@ -192,9 +243,10 @@ fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
         let env=mix(sky,floorTint*(.57+.42*horizon),land);
         let bounce=max(0.,-n.y);
         colour+=base*floorTint*(.035+.22*bounce)*(1.-.55*shadow);
-        let glint=pow(max(0.,dot(reflection,sun)),select(56.,128.,glass))*(1.-shadow);
+        let glint=pow(max(0.,dot(reflection,light)),select(56.,128.,glass))*(1.-shadow);
         if steel {
             colour=colour*.42+env*vec3(.75,.79,.83)+vec3(.16,.19,.22)*rim;
+            if alaska {colour=colour*.79+vec3(.42,.34,.19)*diffuse;}
         } else if glass {
             let tint=vec3(.044,.12,.19)*(1.-smoothstep(.03,.62,reflection.y));
             colour=colour*.26+tint+env*(.3+.54*rim)+vec3(.05,.15,.22)*rim;
@@ -205,7 +257,8 @@ fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
     }
     if mars || venus || alaska {
         let dist=distance(p,view.eye.xyz);
-        colour=mix(colour,haze,1.-exp(-dist*select(.0015,.0016,venus)));
+        let extinction=select(select(.0015,.0016,venus),.00040,alaska);
+        colour=mix(colour,haze,1.-exp(-dist*extinction));
     }
     return vec4(colour,1.);
 }

@@ -193,3 +193,61 @@ fn stand(app: &mut App, stage: &mut crate::offscreen::Stage, land: &dyn Land, si
     let w = app.driving().expect("driving");
     println!("{path}: at {:.0} {:.0}, {:.0} m up", w.car.pos.x, w.car.pos.z, w.car.pos.y);
 }
+
+/// The same drive and camera as the player, including the two independent panes.
+pub fn rough(args:&[String]) {
+    use guns_core::{V3,math::atan2};
+    let dir=args.first().expect("guns rough OUT [tv|mac] [summer|snow|night|flurries|all] [scene]");
+    std::fs::create_dir_all(dir).expect("a folder for the pictures");
+    let size=(1280,720);
+    let assets=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let files= guns_app::Assets::read_for(&assets,b"over alaska-drive").expect("the game's files");
+    for (name,tier) in [("tv",Quality::TV),("mac",Quality::MAC)] {
+        if args.get(1).is_some_and(|s| s!=name) { continue }
+        let mut stage=crate::offscreen::Stage::open(size,Quality { scale:1.,..tier });
+        let land=stage.load_all(&files).expect("the Alaska map");
+        for (season,day,hour,phase) in [
+            ("summer",180.,13.,0.), ("snow",60.,13.,0.), ("night",60.,0.,0.), ("flurries",60.,13.,7.35),
+        ] {
+            if args.get(2).is_none() && matches!(season,"night"|"flurries") { continue }
+            if args.get(2).is_some_and(|s| s!="all" && s!=season) { continue }
+            for (scene,at,heading,speed) in [
+                ("sign",[-43968.,-19368.],core::f64::consts::PI,0.),
+                ("rocks",[-44004.,-19391.],atan2(-48.,-11.),0.),
+                ("ruts",[-44185.,-19636.],0.,0.),
+                ("bridge",[-44180.,-19654.],0.,0.),
+                ("ford",[-44185.,-19650.],0.,6.),
+                ("top",[-44145.,-19369.],-2.85,0.),
+                ("split",[-44185.,-19651.],0.,5.),
+            ] {
+                if args.get(3).is_some_and(|s| s!=scene) { continue }
+                let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nview chase\n",false);
+                app.set_shape(size);
+                let mut w=Wheels::free_drive(&land,None);
+                (w.sky.hour,w.sky.day,w.sky.phase)=(hour,day,phase);
+                w.stand(at,heading,&land);
+                if scene=="split" { w.add_second_player(&land); }
+                w.car.vel=V3::from_heading(heading,0.)*speed;
+                app.drive(w);
+                let input=DeviceInput { device:Device::Pad as u32,pads:if scene=="split" { 2 } else { 1 },
+                    triggers:[0.,if speed>0. { 0.4 } else { 0. }],..Default::default() };
+                let mut pads=[1,2].map(|id| guns_core::Held { id,model:id,input });
+                for i in 0..=36 {
+                    if scene=="split" {
+                        let press=if i==1 { guns_core::button::A } else { 0 };
+                        pads[1].input.pressed=press;
+                        pads[1].input.buttons=press;
+                        app.advance_all(i as f64/60.,&pads);
+                    }
+                    else { app.advance(i as f64/60.,&input); }
+                }
+                let path=format!("{dir}/{name}-{season}-{scene}.png");
+                stage.picture_of(&mut app).save(&path);
+                let (lt,lc) = stage.land().geometry();
+                let (bt,bc) = stage.life().body_geometry();
+                println!("{path} {:?} last pane (triangles, calls) land {lt} {lc} bodies {bt} {bc}",
+                    app.driving().unwrap().car.pos);
+            }
+        }
+    }
+}

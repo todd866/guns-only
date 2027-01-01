@@ -77,6 +77,7 @@ pub(super) fn range(m:&mut Mesh,world:Go) {
             }
         }
         if matches!(world,Go::Venus|Go::Astronaut) {
+            if world==Go::Astronaut {plough(m,p);}
             lane(m,p,accent);
             tube(m,p,p+UP*0.25,4.,4.,32,accent);
             block(m,p+UP,v3(1.7,0.8,1.),WHITE);
@@ -148,6 +149,30 @@ fn lane(m:&mut Mesh,target:V3,paint:Paint) {
     }
 }
 
+// The same axis as the paint. Carry the lateral distance in the last
+// colour channel for the tyre marks, without a second set of waypoints.
+fn plough(m:&mut Mesh,target:V3) {
+    let end=target.flat().length();
+    let u=target.flat().unit();
+    let side=UP.cross(u);
+    let at=|t:f64,x:f64,h:f64|u*t+side*x+UP*h;
+    let edge=|x|[0.44,0.42,x];
+    let [a,b,c,d]=[at(19.5,-4.2,0.008),at(end,-4.2,0.008),at(end,4.2,0.008),at(19.5,4.2,0.008)];
+    m.tinted_tri([a,b,c],[edge(-4.2),edge(-4.2),edge(4.2)]);
+    m.tinted_tri([a,c,d],[edge(-4.2),edge(4.2),edge(4.2)]);
+    for sign in [-1.,1.] {
+        let crest=|t:f64|at(t,sign*(4.8+0.12*sin(t*1.7)),0.43+0.14*sin(t*0.68)+0.06*cos(t*3.1));
+        let mut t=21.;
+        while t<end {
+            let b=(t+0.9).min(end);
+            for x in [4.1,5.8] {
+                quad(m,[at(t,sign*x,0.),crest(t),crest(b),at(b,sign*x,0.)],[0.43,0.425,0.42]);
+            }
+            t=b;
+        }
+    }
+}
+
 // Keep service equipment beyond the driving limit. Leave the approaches
 // between the banks open where the painted lanes run out of the apron.
 fn winter(m:&mut Mesh) {
@@ -194,12 +219,25 @@ fn winter(m:&mut Mesh) {
         let q=forward(a*2.4+0.021*sin(a*7.))*(251.+12.*sin(a*43.));
         let p=q+UP*(skyline(Go::Astronaut,q.x,q.z)-1.);
         let h=5.+9.*sq(sin(a*5.7));
-        for k in 0..3 {
-            let b=p+UP*(k as f64*h*0.23);
-            let r=h*(0.19-0.033*k as f64);
-            tube(m,b,b+UP*h*0.5,r,0.03,5,[0.032,0.091,0.084]);
-            let snow=0.11+0.07*sin(8.*a+k as f64);
-            tube(m,b+UP*h*snow,b+UP*h*0.52+X*0.12,r*(1.04-2.*snow),0.02,5,[0.52,0.63,0.72]);
+        // Stagger the boughs. Each dark skirt carries a smaller, uneven
+        // shelf of snow, leaving the tips and the underside exposed.
+        for k in 0..6 {
+            let t=k as f64;
+            let root=p+UP*h*(0.07+0.144*t);
+            let r=h*(0.188-0.024*t);
+            let tip=root+UP*h*0.26;
+            let branch=|i:f64| {
+                let angle=a+t*2.4+i*TAU/9.;
+                let reach=r*(0.87+0.19*sin(angle*4.+a));
+                root+forward(angle)*reach+UP*r*0.19*cos(angle*3.+t)
+            };
+            for i in 0..9 {
+                let l=branch(i as f64);
+                let b=branch(i as f64+1.);
+                let cap=|q:V3|q+(root-q)*0.12+UP*r*0.31;
+                m.tri(l,b,tip,[0.018,0.069,0.042]);
+                m.tri(cap(l),cap(b),tip+UP*r*0.12,[0.83,0.88,0.94]);
+            }
         }
     }
     m.finish_tile();

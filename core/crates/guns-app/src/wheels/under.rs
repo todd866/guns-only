@@ -551,9 +551,16 @@ impl Near {
         {
             return blend(Footing { grip: ROCK_GRIP, soft: ROCK_DRAG, rough: 0.018, ..bank }, 1.);
         }
+        if *land.map() == maps::ALASKA && super::rough::leg(x,z,4.).is_some() {
+            let mut foot = Footing { height:ground, normal:normal(), grip:0.88-0.09*snow, soft:0.025, rough:0.012 };
+            super::rough::patch(x,z,land,&mut foot);
+            return blend(foot,1.);
+        }
         let cover = country.map(|c| c.cover(x, z)).unwrap_or_default();
         let (grip, soft, rough) = if cover.water > 0.5 { (0.4, 0.55, 0.01) } else if cover.gravel > 0.5 { (0.62, 0.05, 0.02) } else if cover.forest > 0.5 { (0.55, 0.14, 0.045) } else { (0.60, 0.055, 0.022) };
-        blend(Footing { height: ground, normal: normal(), grip, soft, rough }, 1.)
+        let mut foot = Footing { height:ground, normal:normal(), grip, soft, rough };
+        if *land.map()==maps::ALASKA { super::rough::patch(x,z,land,&mut foot); }
+        blend(foot,1.)
     }
 
     /// Runways and the great areas of concrete.

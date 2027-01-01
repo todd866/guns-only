@@ -431,6 +431,11 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             || w.pass_arrivals().is_some()
             || w.explore.sprint.is_some() || w.explore.rival.is_some() || w.explore.finish.iter().any(Option::is_some);
         draw_split(o, w, gauges, v.land);
+        if !gauges {
+            for seat in 0..2 {
+                if w.stages.star[seat]>0 { super::stages::plate(o,w,seat,v.glass); }
+            }
+        }
         if !w.explore.sprint.is_none() { return; }
         drivers(o, w, v.glass);
         if gauges {

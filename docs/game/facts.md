@@ -489,3 +489,15 @@ The strip is invented. It starts 540 m along the closed paved runway in the Alas
 ([runway survey](../../core/crates/guns-world/src/maps.rs)), with lane centres 5.5 m either side. A quarter mile is
 402.336 m by definition (1,320 international feet at [0.3048 m per foot](../../core/crates/guns-core/src/units.rs)).
 The lights, staging tolerance and reaction delay are game choices (judgement).
+
+## Rough track in Free Drive
+
+The bluff and wet meadow are sampled from the Alaska elevation and land cover pack. The loop, rock sizes, wheel ruts,
+shallow ford, timber crossing and lookout are invented. The route and trip length are for play. The game makes no claim
+that this drive exists or that the crossing is safe in a real vehicle.
+
+Slow wheel placement over rocks, a controlled descent and steady progress through a ford follow the principles in
+[Four-wheel driving](https://www.parks.vic.gov.au/things-to-do/four-wheel-driving) and
+[Four-wheel drive with care](https://parks.qld.gov.au/experiences/safety/four-wheel-drive-with-care).
+The speed limits used by the automatic assistance, tyre grip on the track, water resistance and five-second recovery
+are play judgements. The tyre and suspension model is the one used on the road.

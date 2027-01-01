@@ -228,6 +228,10 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
         lay_crosswalks(&mut sheets, ground, roads);
     }
     for lot in &towns.lots {
+        // The rough drive turnout is swept gravel on the terrain, without painted stalls.
+        if *ground.map() == guns_world::maps::ALASKA && !lot.apron && lot.corners.iter().any(|&p| p == [-44009.,-19390.]) {
+            continue;
+        }
         lay_lot(&mut sheets, ground, &lot.corners, if lot.apron { Look::Apron } else { Look::CarPark });
     }
     let (points, indices) = (&mut laid.points, &mut laid.indices);

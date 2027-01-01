@@ -19,6 +19,7 @@ mod herds;
 mod life;
 pub mod picture;
 pub mod route;
+pub mod rough;
 mod sky;
 mod smoke;
 pub mod streets;
