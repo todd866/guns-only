@@ -2,7 +2,7 @@
 
 use crate::hud::{EDGE, QUIET, WHITE};
 use crate::mission::low::Low;
-use crate::mission::page::{DOT, View, bearing, faded};
+use crate::mission::page::{View, bearing};
 use guns_core::V3;
 use guns_core::units::{NM, to_ft};
 use guns_render::overlay::{Align, HEIGHT, Overlay};
@@ -29,9 +29,8 @@ pub(super) fn flying(o: &mut Overlay, v: &View, l: &Low) {
         bearing(o, v, place + V3::UP * 20.0, &format!("{name} {:.0} NM", (away / NM).max(1.0)));
     }
     let from = o.mark();
-    if v.run.age > 3.4 && v.run.age < ASKED && v.run.is_first_go() {
-        let solid = ((v.run.age - 3.4) / 0.3).min((ASKED - v.run.age) / 0.6).clamp(0.0, 1.0) as f32;
-        o.text("DOWN TO 500 FEET. FOLLOW THE RIVER.", [x, 330.0], Align::Middle, 30.0, faded(DOT, solid));
+    if v.run.age > 3.4 && v.run.age < ASKED && v.run.is_first_go() && v.run.speech.showing().is_none() {
+        crate::sheet::cue(o,"DOWN TO 500 FEET. FOLLOW THE RIVER.",false,1.);
     }
     if !v.easy {
         // The ordinary instruments are there, and say it.

@@ -39,9 +39,9 @@ pub(super) fn flying(o: &mut Overlay, v: &View, d: &Duel) {
     let called = matches!(d.round.ended, Some(End::TooClose | End::TooLow(_)));
     if called || d.round.time < BEGINS && d.round.ended.is_none() {
         let (words, ink) = if called { ("KNOCK IT OFF", AMBER) } else { ("FIGHT'S ON", WHITE) };
-        line(o, words, y + 12.0 * k, 40.0 * k, ink);
+        crate::sheet::cue(o,words,ink == AMBER,k);
     } else if let Some((words, ink)) = hint(d, v).filter(|_| v.helped && d.round.ended.is_none()) {
-        line(o, &words, y, 27.0 * k, ink);
+        crate::sheet::cue(o,&words,ink == AMBER,k);
     }
     if d.round.time >= BEGINS {
         totals(o, d, [centre, y + 20.0 * k], k);

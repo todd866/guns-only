@@ -55,19 +55,21 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
     if c.hurried {
         let words = format!("{} TIMES FASTER THAN LIFE  >>", c.hurry());
         line(o, &words, [x, below], 22.0 * u, DOT);
-    } else if let Some((words, urgent)) = c.advice(v.jet, v.device, v.helped) {
-        line(o, &words, [x, below], 24.0 * u, if urgent { AMBER } else { GREEN });
+    } else if !c.is_due() && v.run.speech.showing().is_none()
+        && let Some((words, urgent)) = c.advice(v.jet, v.device, v.helped)
+    {
+        crate::sheet::cue(o, &words, urgent, u.max(1.));
     }
     if c.is_due() {
         let how = match v.device {
             guns_core::Device::Pad => "Ⓐ",
-            guns_core::Device::Remote => "MIDDLE:",
-            guns_core::Device::Touch => "TAP HERE",
+            guns_core::Device::Remote => "MIDDLE",
+            guns_core::Device::Touch => "",
             _ => "SPACE",
         };
         // Keep the call in the lower touch zone and above the padlock strip.
         let at = HEIGHT * 0.64;
-        line(o, &format!("{how}  GEAR DOWN"), [x, at], 24.0 * u, AMBER);
+        crate::sheet::keys(o,x,at,o.width-40.,u.max(1.),&[(how,"GEAR DOWN")]);
     }
     let [left, top, right, bottom] = v.glass.as_ref().map_or([SAFE, 60.0, o.width - SAFE, HEIGHT], |g| g.clear(o.width));
     let size = if v.glass.is_some() { [150.0 * u, 210.0 * u] } else { [230.0, 320.0] };

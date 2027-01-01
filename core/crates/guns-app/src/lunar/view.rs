@@ -263,29 +263,8 @@ fn rover(m:&mut Mesh,r:&Rover,i:usize,world:Go) {
     });
 }
 
-/// What to press, over the picture as everywhere else: white key caps with a word beside each, in a row on one card. `y` is
-/// the middle of the row and `k` how large, or less if it would be wider than `max`; a key that steers or points is drawn,
-/// not set.
-fn instructions(o: &mut Overlay, mid: f32, y: f32, max: f32, k: f32, all: &[(&str, &str)]) {
-    use crate::sheet;
-    let whole: f32 = all.iter().map(|(on, word)| sheet::cap_width(on, k) + Overlay::text_width(word, 24.0 * k) + 40.0 * k).sum();
-    let k = k * (max / whole).min(1.0);
-    let (size, pad, gap, between) = (24.0 * k, 14.0 * k, 12.0 * k, 28.0 * k);
-    let key = |on: &str| match on {"LEFT STICK" | "RIGHT STICK" => "STICK".to_owned(), other => other.to_owned()};
-    let wide = |on: &str, word: &str| sheet::cap_width(&key(on), k) + gap + Overlay::text_width(word, size);
-    let whole = all.iter().map(|(on, word)| wide(on, word)).sum::<f32>() + between * all.len().saturating_sub(1) as f32;
-    let (mut x, top) = (mid - whole * 0.5, y - 27.0 * k);
-    sheet::card(o, [x - pad, top], [whole + 2.0 * pad, 54.0 * k]);
-    for (on, word) in all {
-        sheet::cap(o, [x, top + 7.0 * k], k, &key(on), matches!(*on, "UP" | "DOWN" | "LEFT" | "RIGHT"));
-        let from = x + sheet::cap_width(&key(on), k) + gap;
-        o.text(word, [from, sheet::middle([0.0, top + 7.0 * k, 0.0, top + 47.0 * k], size)], Align::Left, size, sheet::WHITE);
-        x += wide(on, word) + between;
-    }
-}
-
 fn instruction(o: &mut Overlay, mid: f32, y: f32, max: f32, k: f32, on: &str, word: &str) {
-    instructions(o, mid, y, max, k, &[(on, word)]);
+    crate::sheet::keys(o, mid, y, max, k, &[(on, word)]);
 }
 
 /// Where to: an arrow, the place, how far, and the three samples: a ring for one still out there, a ring with a dot for one
@@ -408,7 +387,7 @@ impl Trip {
                     let brake=match self.devices[self.players-1] {Device::Keyboard=>"W",Device::Remote=>"UP",_=>"RT"};
                     let (a,b)=if self.players==2 {("P1  ","P2  ")}else{("","")};
                     // How to come down: a key cap with a word, for each of the two.
-                    instructions(&mut o,mid,low,max,k,&[(drift,&format!("{a}STEER")),(brake,&format!("{b}SLOW DESCENT"))]);
+                    crate::sheet::keys(&mut o,mid,low,max,k,&[(drift,&format!("{a}STEER")),(brake,&format!("{b}SLOW DESCENT"))]);
                 }
                 continue
             }
@@ -464,7 +443,7 @@ impl Trip {
             } else if r.spent==PULSES && !r.airborne && r.service==0 {
                 line(&mut o,mid,over,max,"FOR GAS   STOP AT LANDER",23.*k,white);
             } else if self.bank==0 && r.sample.is_none() && (r.p-self.dock(i)).flat().length()<14. {
-                instructions(&mut o,mid,over,max,k,drive);
+                crate::sheet::keys(&mut o,mid,over,max,k,drive);
             }
             // How fast, and under it the four hops that are left, as the fuel is for a car.
             let (number,above)=(format!("{:.0}",r.speed.abs()*MPH),format!("{:.0} M",r.p.y-height(self.world,r.p.x,r.p.z)));

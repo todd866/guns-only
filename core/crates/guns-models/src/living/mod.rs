@@ -587,6 +587,20 @@ fn beast(b: &Beast, near: bool) -> Solid {
     s
 }
 
+// Circular sections from hem to crown, [height, centre x, centre z, radius].
+// Rotate a smooth tube upright while leaving its joint pivot in body space.
+fn knit(s: &mut Solid, rows: &[[f32;4]], sides: u32, color: Ink) {
+    let first = s.corners.len();
+    let rings: Vec<_> = rows.iter().map(|&[y,_,z,r]| [y,-z,r,r]).collect();
+    s.tube(&rings,sides,|_,_| color);
+    for (i,c) in s.corners[first..].iter_mut().enumerate() {
+        let [x,y,z] = c.at;
+        c.at = [x+rows[i/sides as usize][1],z,-y];
+        let [a,b,d,m] = c.normal;
+        c.normal = [a,d,-b,m];
+    }
+}
+
 fn person(near: bool) -> Solid {
     let mut s = Solid::default();
     let (coat, jeans) = (own(1.0, Stuff::Dull), ink([0.045, 0.060, 0.105], Stuff::Dull));
@@ -602,8 +616,15 @@ fn person(near: bool) -> Solid {
         // Two-segment arm meeting at the elbow (y = 1.16) so running arms bend cleanly.
         let shoulder = [h * 0.21, 1.40, 0.0];
         s.moves(Joint::Arm { from: shoulder, right: h > 0.0 });
-        s.limb([shoulder[0], 1.42, 0.0], [h * 0.24, 1.16, -0.005], [0.056, 0.046], &coat);
-        s.limb([h * 0.24, 1.16, -0.005], [h * 0.25, 0.91, 0.015], [0.045, 0.039], &coat);
+        if near {
+            knit(&mut s,&[
+                [0.91,h*0.25,0.015,0.047], [1.12,h*0.24,0.,0.057], [1.16,h*0.24,-0.005,0.064],
+                [1.37,h*0.21,0.,0.077], [1.42,h*0.21,0.,0.067], [1.46,h*0.21,0.,0.031],
+            ],6,coat);
+        } else {
+            s.limb([shoulder[0], 1.42, 0.0], [h * 0.24, 1.16, -0.005], [0.056, 0.046], &coat);
+            s.limb([h * 0.24, 1.16, -0.005], [h * 0.25, 0.91, 0.015], [0.045, 0.039], &coat);
+        }
         s.limb([h * 0.25, 0.91, 0.015], [h * 0.25, 0.81, 0.02], [0.037, 0.039], &skin);
     }
     s.moves(Joint::Fixed);
@@ -612,6 +633,76 @@ fn person(near: bool) -> Solid {
     s.limb([0.0, 1.49, 0.0], [0.0, 1.58, 0.01], [0.048, 0.045], &skin);
     let hair = ink([0.050, 0.030, 0.016], Stuff::Dull);
     s.tube(&[[-0.115, 1.66, 0.03, 0.05], [-0.06, 1.665, 0.09, 0.115], [0.04, 1.655, 0.09, 0.12], [0.105, 1.64, 0.055, 0.08]], if near { 7 } else { 4 }, |along, up| if up > 0.35 || along < 0.4 { hair } else { skin });
+    // Keep the original people in the same batch. Joint 23 carries the optional clothing
+    // and things in hand, selected by the street pose in pose.wgsl.
+    for c in &mut s.corners {
+        if c.joint[0] == 0 { c.joint[0] = 23; }
+    }
+    let mut extra = |part, draw: &dyn Fn(&mut Solid)| {
+        let start = s.corners.len();
+        draw(&mut s);
+        for c in &mut s.corners[start..] {
+            c.joint[0] = 23;
+            c.joint[2] = part;
+        }
+    };
+    extra(1, &|s| {
+        if near {
+            knit(s,&[[1.68,0.,0.,0.115],[1.75,0.,0.,0.11],[1.79,0.,0.,0.083],[1.812,0.,0.,0.03]],
+                8,own(0.74,Stuff::Dull));
+            knit(s,&[[1.676,0.,0.,0.119],[1.685,0.,0.,0.127],[1.722,0.,0.,0.124]],8,own(0.38,Stuff::Dull));
+            let wool = ink([0.58,0.25,0.06],Stuff::Dull);
+            knit(s,&[[1.46,0.,0.,0.136],[1.51,0.,0.,0.148],[1.555,0.,0.,0.116]],6,wool);
+            s.block([0.032,1.21,0.111],[0.107,1.51,0.135],&wool);
+            // The stitching and facial marks only show their front.
+            let mark = |s: &mut Solid,x:f32,y:f32,z:f32,w:f32,h:f32| {
+                s.face(&[[x-w,y,z],[x+w,y,z],[x+w,y+h,z],[x-w,y+h,z]],[x,y,0.],&BLACK);
+            };
+            for h in [-1.,1.] {
+                mark(s,h*0.034,1.665,0.108,0.017,0.008);
+                mark(s,h*0.034,1.644,0.109,0.011,0.015);
+            }
+            s.block([-0.014,1.607,0.099], [0.014,1.636,0.125], &skin);
+            mark(s,0.,1.589,0.107,0.022,0.007);
+            mark(s,0.,0.86,0.123,0.008,0.59);
+        } else {
+            s.limb([0.,1.68,0.], [0.,1.795,0.], [0.105,0.081], &own(0.58, Stuff::Dull));
+        }
+    });
+    // Keep the bag silhouette when the fine handles are too small to see.
+    extra(4, &|s| {
+        let canvas = ink([0.49,0.31,0.14], Stuff::Dull);
+        s.block([-0.397,0.36,-0.155], [-0.207,0.72,0.185], &canvas);
+        if near {
+            for z in [-0.1,0.13] {
+                s.limb([-0.29,0.718,z], [-0.25,0.85,0.015], [0.012,0.012], &BLACK);
+            }
+        } else {
+            s.limb([-0.29,0.718,0.015], [-0.25,0.85,0.015], [0.025,0.017], &BLACK);
+        }
+    });
+    if near {
+        extra(6, &|s| knit(s,&[[1.796,0.,0.,0.025],[1.837,0.,0.,0.048],[1.877,0.,0.,0.019]],5,BLACK));
+        extra(2, &|s| {
+            s.block([-0.128,1.47,-0.151], [0.128,1.79,-0.06], &coat);
+            for h in [-1.,1.] {
+                s.limb([h*0.114,1.49,0.], [h*0.099,1.8,0.], [0.054,0.038], &coat);
+            }
+            s.block([-0.12,1.75,-0.11], [0.12,1.815,0.118], &coat);
+        });
+        extra(3, &|s| {
+            for h in [-1.,1.] {
+                knit(s,&[[0.776,h*0.25,0.02,0.022],[0.813,h*0.25,0.02,0.059],
+                    [0.88,h*0.25,0.015,0.064],[0.947,h*0.25,0.015,0.055]],5,BLACK);
+                s.limb([h*0.25,0.89,0.05], [h*0.25,0.83,0.088], [0.025,0.021], &BLACK);
+            }
+        });
+        extra(5, &|s| {
+            s.limb([-0.26,1.28,0.46], [0.15,0.108,0.77], [0.021,0.021], &IRON);
+            s.block([-0.10,0.012,0.69], [0.40,0.052,1.07], &IRON);
+            s.block([-0.10,0.034,0.69], [0.40,0.20,0.74], &own(0.68, Stuff::Dull));
+        });
+    }
     s
 }
 
@@ -1002,6 +1093,13 @@ mod tests {
         assert!(cloth[4] >= cloth[2] && cloth[4]+cloth[2] <= 1.05);
         assert!(cloth[3]-cloth[1] >= 0.65 && cloth[3]+cloth[1] <= 4.8);
         assert!(cloth[5] > 0. && cloth[5] < foot[5]);
+    }
+
+    #[test]
+    fn street_clothes_fit_the_person_budget() {
+        let m = model(Shape::Person);
+        println!("Person {} near, {} far",m.near.indices.len()/3,m.far.indices.len()/3);
+        assert!(m.near.indices.len() < 900 * 3 && m.far.indices.len() < 200 * 3);
     }
 
     #[test]

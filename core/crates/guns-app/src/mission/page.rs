@@ -206,23 +206,14 @@ pub fn flying(o: &mut Overlay, v: &View) {
     if v.easy {
         aim(o, v);
     }
-    let from = o.mark();
+    if v.run.speech.showing().is_some() { return; }
     let what = match p.ask() {
         Ask::Top => "THE TOP",
         Ask::Burner => "BURNERS",
         Ask::Look => "A LOOK",
     };
-    let pass = format!("PASS {} OF {}", p.pass + 1, p.passes());
-    if let Some(g) = &v.glass {
-        // Under the heading, where the runway would be on another day.
-        let u = g.unit();
-        let [left, top, right, _] = g.clear(o.width);
-        o.text(&format!("{pass}: {what}"), [(left + right) * 0.5, top + 30.0 * u], Align::Middle, 8.0 * u, DOT);
-    } else {
-        o.text(&pass, [SAFE, 118.0], Align::Left, 16.0, QUIET);
-        o.text(what, [SAFE, 152.0], Align::Left, 24.0, DOT);
-    }
-    o.shade_since(from, EDGE);
+    let words = format!("PASS {} OF {}: {what}", p.pass+1, p.passes());
+    crate::sheet::cue(o, &words, false, 1.);
 }
 
 /// Whoever is speaking, low in the middle where it hides nothing that matters. Written before the marks over places far off,
@@ -317,7 +308,7 @@ pub(super) fn bearing(o: &mut Overlay, v: &View, eye: V3, words: &str) {
     // The words stay on the glass even where the mark is close to its edge.
     let half = Overlay::text_width(words, size) * 0.5;
     let edges = if v.glass.is_some() { [clear[0], clear[2]] } else { [20.0, wide - 20.0] };
-    let kept = |x: f32| x.clamp(edges[0] + half, edges[1] - half);
+    let kept = |x: f32| x.min(edges[1] - half).max(edges[0] + half);
     let from = o.mark();
     let seen = v.camera.project(f64::from(wide / HEIGHT), eye);
     let place = seen.map(|(x, y)| [(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT]);

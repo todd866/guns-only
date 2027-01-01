@@ -89,9 +89,11 @@ fn ribbon(o: &mut Overlay, v: &View, f: &Flypast) {
     // The whole line is set in small letters before it is cut in two, or the second half would begin like a sentence.
     let line = crate::words::shown(words);
     let words: &str = &line;
-    let size = 24.0;
+    // On a phone held upright a line can be longer than the ribbon: it stands in the middle then, as large as the glass allows.
+    let size = 24.0 * ((o.width - 40.0) / Overlay::text_width(words, 24.0)).min(1.0);
     let wide = Overlay::text_width(words, size);
-    let begin = (at(sung) - wide * done as f32).clamp(left, at(1.0) - wide - 50.0);
+    let last = at(1.0) - wide - 50.0;
+    let begin = if last < left { 0.5 * (o.width - wide) } else { (at(sung) - wide * done as f32).clamp(left, last) };
     let cut = (words.len() as f64 * done).round() as usize;
     let cut = (cut..=words.len()).find(|i| words.is_char_boundary(*i)).unwrap_or(words.len());
     o.text(&words[..cut], [begin, y - 24.0 - if f.over.is_none() { 22.0 } else { 0.0 }], Align::Left, size, DOT);

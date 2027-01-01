@@ -421,6 +421,9 @@ impl Life {
             let away = (b.at - eye).length();
             let limit = if b.shape == Shape::TruckBed {
                 if rich { 52.0 } else { 28.0 }
+            } else if b.shape == Shape::Person && b.pose[1]<=-4. && !rich {
+                // At driving height the cuff and face are subpixel by here.
+                22.
             } else if b.shape == Shape::Explorer {
                 explorer_distance(rich)
             } else {
@@ -434,7 +437,7 @@ impl Life {
         let kinds = &self.kinds;
         let parked = self.parked.iter().map(|b| {
             let kind = &kinds[b.shape as usize];
-            let far = (b.at - eye).length() as f32 > if rich { 45.0 } else { 26.0 };
+            let far = (b.at - eye).length() as f32 > if rich { 45.0 } else { 20.0 };
             (*b, if sight.shows(b.at, (kind.reach * b.scale) as f64) { b.shape as u16 * 2 + u16::from(far) } else { u16::MAX })
         });
         self.passing.prepare(&self.bodies, &mut self.chosen, &mut counts, eye, rich, parked);
@@ -513,12 +516,18 @@ impl Life {
             let mast = b.shape == Shape::MastPiece;
             let (shade, reach, on_ground) = if mast { ([[0.42, 0.5 * b.pose[0], 0.42, 0.5 * b.pose[0], 0.0, 0.5], [0.0; 6]], b.pose[0], b.pose[0] > 0.0) } else { (kind.shade, kind.reach, on_ground) };
             let shade_sight = SHADE_SIGHT * f64::from(reach * b.scale / 6.0).max(1.0);
+            let parked = index>=self.bodies.len() && index-self.bodies.len()<self.parked.len();
+            let street = b.shape == Shape::Person && b.pose[1]<=-4.;
+            let shade_sight = if rich { shade_sight } else if street { 38. } else if parked { 34. } else { shade_sight };
             // A shadow can be in view when what throws it is not.
             if on_ground && self.shade_rows.len() < SHADES && from_eye.length_sq() < shade_sight * shade_sight && sight.holds(b.at, 5.0 * (reach * b.scale) as f64) {
                 let car = road::shell(b.shape);
                 // Keep the shell and cab opaque inside the projection. Fade
                 // their combined shadow, including the sky blocked by the floor.
-                let strength = if car { 1. } else { opacity };
+                let mut strength = if car { 1. } else { opacity };
+                if !rich && (street || parked) {
+                    strength *= guns_core::math::smoothstep(shade_sight-from_eye.length(),0.,8.) as f32;
+                }
                 let mut row = Shade { at: [x,y,z,b.scale], turn,
                     blocks: shade.map(|[w,h,l,up,ahead,thick]| [w,h,l,up,ahead,thick*strength,
                         f32::from(u8::from(mast)),f32::from(u8::from(car))]) };

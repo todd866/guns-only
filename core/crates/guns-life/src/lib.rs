@@ -21,7 +21,9 @@ pub mod picture;
 pub mod route;
 mod sky;
 mod smoke;
+pub mod streets;
 pub mod traffic;
+mod townsfolk;
 mod trips;
 mod water;
 

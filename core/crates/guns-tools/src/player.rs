@@ -1,4 +1,4 @@
-//! `guns player FOLDER [WIDTHxHEIGHT] [mac|tv] [N/M|NAME,NAME] [two]`: one sheet of what the player sees. Every activity there is, taken from the game's
+//! `guns player FOLDER [WIDTHxHEIGHT] [mac|tv|touch] [N/M|NAME,NAME] [two]`: one sheet of what the player sees. Every activity there is, taken from the game's
 //! own list, gone to in the way the apps go, with somebody's hands on it: soon after it begins, half a minute in, and paused.
 //! With N/M only every M-th activity, from the N-th, for M of these side by side. To be looked at, all of it, before anything
 //! is installed or put on the website. With names only those activities, and with `two` somebody has the second controller.
@@ -46,6 +46,11 @@ pub fn run(args: &[String]) {
     let land = stage.load_all(&Assets::read_for(&folder, saved).expect("the game's files")).expect("land");
     let mut app = App::new(Box::new(land), saved, false);
     app.set_shape(size);
+    let touch = args.get(2).is_some_and(|s| s == "touch");
+    if touch { app.set_glass(Some(guns_app::Glass { tall: size.1 as f32, edges: [0.0; 4] })); }
+    let hands = |t| if touch {
+        DeviceInput { device: Device::Touch as u32, pads: 0, ..hands(t) }
+    } else { hands(t) };
     app.bring_to_life(stage.land());
     let mut traveller = Traveller::new(&folder);
     let mut time = 0.0;

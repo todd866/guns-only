@@ -28,43 +28,7 @@ pub const MAX_STREET_LAMPS: usize = 512;
 /// Origin index in `places::ORIGINS` (`base::MIDDLE`, within 7.6 km of all of Inner Anchorage, <0.5 mm f32 error).
 const ORIGIN_INDEX: u32 = 4;
 
-/// A named area of Anchorage furnished at street level: `[west, east, south, north]`, metres from map middle.
-#[derive(Clone, Copy, Debug)]
-pub struct Zone {
-    pub west: f64,
-    pub east: f64,
-    pub south: f64,
-    pub north: f64,
-}
-
-impl Zone {
-    pub const fn new(west: f64, east: f64, south: f64, north: f64) -> Zone {
-        Zone { west, east, south, north }
-    }
-
-    pub fn holds(self, p: [f64; 2]) -> bool {
-        p[0] >= self.west && p[0] <= self.east && p[1] >= self.south && p[1] <= self.north
-    }
-}
-
-/// Step 1: Government Hill, the historic Anchorage neighbourhood immediately outside Elmendorf's gate (centred on
-/// E Bluff Drive and the residential grid around `home` at -37888, -8894).
-pub const GOVERNMENT_HILL: Zone = Zone::new(-39_250.0, -37_100.0, -9_450.0, -7_700.0);
-/// Step 2 widening across the contiguous Inner Anchorage Bowl (22 km2, ~9,170 buildings, ~2,690 urban ways),
-/// stopping before Midtown/South Anchorage's big-box strip corridors and the steep Chugach foothill roads.
-pub const MOUNTAIN_VIEW: Zone = Zone::new(-37_100.0, -34_000.0, -10_100.0, -8_100.0);
-pub const DOWNTOWN: Zone = Zone::new(-41_200.0, -38_200.0, -11_500.0, -9_450.0);
-pub const FAIRVIEW: Zone = Zone::new(-38_200.0, -34_800.0, -11_800.0, -10_100.0);
-/// Central downtown business district where utilities run underground (no wooden poles or roadside mailboxes).
-pub(super) const DOWNTOWN_CORE: Zone = Zone::new(-40_400.0, -38_600.0, -10_750.0, -9_600.0);
-
-/// Neighbourhoods furnished at street level. Widened only where driver-height stills hold up.
-pub const ZONES: &[Zone] = &[GOVERNMENT_HILL, MOUNTAIN_VIEW, DOWNTOWN, FAIRVIEW];
-
-/// Whether a place lies in a detailed street-level neighbourhood.
-pub fn in_neighbourhood(p: [f64; 2]) -> bool {
-    ZONES.iter().any(|z| z.holds(p))
-}
+pub use guns_life::streets::{Zone, ZONES, DOWNTOWN_CORE, in_neighbourhood, pole_offset};
 
 fn chunk_of(p: [f64; 2]) -> (i32, i32) {
     ((p[0] / CHUNK).floor() as i32, (p[1] / CHUNK).floor() as i32)
@@ -90,16 +54,13 @@ const CREOSOTE: Color = [0.115, 0.088, 0.062];
 const CEDAR: Color = [0.24, 0.165, 0.100];
 const LAMP_LENS: Color = [0.92, 0.88, 0.76];
 const TINT: Color = [0.024, 0.036, 0.044];
-const TYRE: Color = [0.022, 0.022, 0.024];
 const ALLOY: Color = [0.44, 0.45, 0.46];
-const HEADLIGHT: Color = [0.86, 0.84, 0.74];
-const TAILLIGHT: Color = [0.56, 0.025, 0.018];
 const SIGNAL_GREEN: Color = [0.04, 0.55, 0.22];
 const SIGNAL_AMBER: Color = [0.74, 0.42, 0.02];
 
 type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
 
-pub const MODELS: [Maker<'static>; 16] = [
+pub const MODELS: [Maker<'static>; 12] = [
     ("street_light", &street_light),
     ("stop_sign", &stop_sign),
     ("speed_sign_25", &|m| speed_sign(m, [TWO, FIVE])),
@@ -112,10 +73,6 @@ pub const MODELS: [Maker<'static>; 16] = [
     ("mailbox_post", &mailbox_post),
     ("signal_pole", &signal_pole),
     ("bus_shelter", &bus_shelter),
-    ("parked_sedan_a", &|m| parked_sedan(m, [0.68, 0.68, 0.65])),
-    ("parked_sedan_b", &|m| parked_sedan(m, [0.055, 0.11, 0.22])),
-    ("parked_suv", &|m| parked_suv(m, [0.14, 0.15, 0.16])),
-    ("parked_pickup", &|m| parked_pickup(m, [0.34, 0.055, 0.045])),
 ];
 
 // 3x5 pixel glyphs for crisp sign faces, matching base.rs's runway hold signs.
@@ -291,79 +248,12 @@ fn bus_shelter(m: &mut Making<'_>) {
     m.sheet([[1.93, 2.10, 0.51], [2.17, 2.10, 0.51], [2.17, 2.28, 0.51], [1.93, 2.28, 0.51]], WHITE, WOOL);
 }
 
-fn car_wheels(m: &mut Making<'_>, half_w: f32, axles: [f32; 2], radius: f32) {
-    for z in axles {
-        for side in [-1.0f32, 1.0] {
-            let x0 = side * (half_w - 0.14);
-            let x1 = side * (half_w + 0.04);
-            m.stick([x0, radius, z], [x1, radius, z], [radius, radius], TYRE, WOOL);
-            m.stick([x1, radius, z], [x1 + side * 0.02, radius, z], [radius * 0.55, radius * 0.55], ALLOY, METAL);
-        }
-    }
-}
-
-fn car_lights(m: &mut Making<'_>, half_w: f32, front: f32, back: f32, y: f32) {
-    for side in [-1.0f32, 1.0] {
-        let x0 = side * (half_w - 0.44);
-        let x1 = side * (half_w - 0.10);
-        let (lo, hi) = (x0.min(x1), x0.max(x1));
-        m.slab([lo, y, front - 0.02], [hi, y + 0.16, front + 0.03], HEADLIGHT, GLASS);
-        m.slab([lo, y + 0.04, back - 0.03], [hi, y + 0.20, back + 0.02], TAILLIGHT, GLASS);
-    }
-    m.slab([-0.42, y - 0.04, front - 0.02], [0.42, y + 0.14, front + 0.025], DARK_METAL, METAL);
-    m.slab([-0.18, y - 0.06, back - 0.025], [0.18, y + 0.08, back + 0.02], WHITE, WOOL);
-}
-
-/// Ordinary 4-door saloon, nose along +Z, grounded at y = 0.
-fn parked_sedan(m: &mut Making<'_>, coat: Color) {
-    car_wheels(m, 0.88, [-1.36, 1.38], 0.34);
-    m.slab([-0.90, 0.30, -2.28], [0.90, 0.48, 2.28], DARK_METAL, WOOL);
-    m.frustum([-0.91, -2.25], [0.91, 2.25], 0.44, [-0.88, -2.18], [0.88, 2.15], 0.92, coat, METAL);
-    m.frustum([-0.82, -1.42], [0.82, 0.92], 0.92, [-0.68, -0.96], [0.68, 0.32], 1.44, TINT, GLASS);
-    m.slab([-0.68, 1.42, -0.96], [0.68, 1.48, 0.32], coat, METAL);
-    car_lights(m, 0.88, 2.22, -2.24, 0.64);
-}
-
-/// Alaskan 4WD station wagon / SUV, nose along +Z.
-fn parked_suv(m: &mut Making<'_>, coat: Color) {
-    car_wheels(m, 0.92, [-1.42, 1.42], 0.38);
-    m.slab([-0.94, 0.34, -2.36], [0.94, 0.54, 2.36], DARK_METAL, WOOL);
-    m.frustum([-0.95, -2.32], [0.95, 2.32], 0.50, [-0.91, -2.24], [0.91, 2.20], 1.06, coat, METAL);
-    m.frustum([-0.86, -2.08], [0.86, 0.96], 1.06, [-0.74, -1.86], [0.74, 0.42], 1.68, TINT, GLASS);
-    m.slab([-0.74, 1.66, -1.86], [0.74, 1.73, 0.42], coat, METAL);
-    for side in [-0.62, 0.62f32] {
-        m.stick([side, 1.77, -1.72], [side, 1.77, 0.25], [0.025, 0.025], DARK_METAL, METAL);
-    }
-    car_lights(m, 0.92, 2.28, -2.30, 0.74);
-}
-
-/// Ordinary Alaskan pickup truck, nose along +Z.
-fn parked_pickup(m: &mut Making<'_>, coat: Color) {
-    car_wheels(m, 0.95, [-1.58, 1.56], 0.40);
-    m.slab([-0.96, 0.38, -2.62], [0.96, 0.58, 2.58], DARK_METAL, WOOL);
-    m.frustum([-0.97, -2.58], [0.97, 2.54], 0.54, [-0.94, -2.52], [0.94, 2.44], 1.14, coat, METAL);
-    m.slab([-0.82, 1.06, -2.42], [0.82, 1.16, -0.40], DARK_METAL, WOOL);
-    m.frustum([-0.88, -0.32], [0.88, 1.16], 1.14, [-0.78, -0.22], [0.78, 0.66], 1.82, TINT, GLASS);
-    m.slab([-0.78, 1.80, -0.22], [0.78, 1.88, 0.66], coat, METAL);
-    car_lights(m, 0.95, 2.50, -2.56, 0.80);
-}
-
-const PARKED_MODELS: [&str; 4] = ["parked_sedan_a", "parked_sedan_b", "parked_suv", "parked_pickup"];
-
 fn is_urban_road(kind: Kind) -> bool {
     matches!(kind, Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street)
 }
 
 fn is_arterial(kind: Kind) -> bool {
     matches!(kind, Kind::Trunk | Kind::Primary | Kind::Secondary)
-}
-
-/// Sidewalk + curb offset from road centre to behind the curb, where poles and signs stand.
-pub fn pole_offset(kind: Kind, half_width: f64) -> f64 {
-    match kind {
-        Kind::Street => half_width + 0.25,
-        _ => half_width + 1.55,
-    }
 }
 
 /// Lightweight per-chunk road index built once when Alaska loads (only u32 IDs; ~50 KB for 22 km2).
@@ -624,7 +514,6 @@ impl District {
         let mut placed_lights: Vec<[f64; 2]> = Vec::new();
         let mut placed_hydrants: Vec<[f64; 2]> = Vec::new();
         let mut placed_poles: Vec<[f64; 2]> = Vec::new();
-        let mut placed_cars: Vec<[f64; 2]> = Vec::new();
 
         let origin = self.origin;
         let mut add = |name: &str, at: [f64; 2], heading: f64| {
@@ -825,17 +714,12 @@ impl District {
                 }
             }
 
-            if matches!(way.kind, Kind::Tertiary | Kind::Primary) && way.length > 120.0 && chance(hash(w as i32, 23, 803)) < 0.35 {
-                let (pt, hdg) = roads.along(w, way.length * 0.5);
-                let (s, c) = hdg.sin_cos();
-                let pos = [pt[0] + c * (off + 1.15), pt[1] - s * (off + 1.15)];
-                if chunk_of(pos) == key && clear_of_buildings(pos, 2.2) && clear_of_roads(pos, Some(w), 0.8) {
-                    add("bus_shelter", pos, hdg - FRAC_PI_2);
-                }
+            if let Some((pos, hdg)) = guns_life::streets::shelter(roads, towns, w)
+                && chunk_of(pos) == key {
+                add("bus_shelter", pos, hdg - FRAC_PI_2);
             }
 
             if !in_core && way.kind == Kind::Street && way.length > 42.0 {
-                let park_side = if w.is_multiple_of(2) { 1.0 } else { -1.0 };
                 let slots = ((stop - start) / 26.0).floor() as usize;
                 for i in 0..slots {
                     let along = start + 8.0 + i as f64 * 26.0;
@@ -860,21 +744,6 @@ impl District {
                             if near_house && clear_of_buildings(mpos, 0.5) && clear_of_roads(mpos, Some(w), 0.0) {
                                 add("mailbox_post", mpos, hdg - side * FRAC_PI_2);
                             }
-                        }
-                    }
-
-                    if way.width >= 8.5 && pick(3) < 0.36 && far_from(&placed_cars, pt, 16.0) {
-                        let car_off = (half - 2.30).max(1.8);
-                        let cpos = [pt[0] + c * car_off * park_side, pt[1] - s * car_off * park_side];
-                        if chunk_of(cpos) != key {
-                            continue;
-                        }
-                        let clear_side = roads.near(cpos, 10.0).into_iter().all(|o| o == w || roads.away(o, cpos) > roads.ways[o].width * 0.5 + 3.5);
-                        if clear_side && clear_of_buildings(cpos, 1.4) {
-                            let model = PARKED_MODELS[(pick(4) * 3.999) as usize];
-                            let car_hdg = if park_side > 0.0 { hdg } else { hdg + PI };
-                            add(model, cpos, car_hdg);
-                            placed_cars.push(cpos);
                         }
                     }
                 }

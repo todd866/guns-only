@@ -98,15 +98,20 @@ fn draw_pane(
     // 2. Top bar: clock, penalties, gate counter, best time (or player badge in split-screen).
     let bar_w = (440.0 * k).min(w - 2.0 * safe_x);
     let bar_h = 84.0 * k;
-    let bar_y = top + safe_y;
-    o.panel([mid_x - 0.5 * bar_w, bar_y], [bar_w, bar_h], 10.0 * k, faded(CARD, 0.72));
+    let compact = !split && bar_w+2.*(safe_x+190.*k) > w;
+    let bar_y = top + if compact { 92.*k } else { safe_y };
+    crate::sheet::card(o, [mid_x-0.5*bar_w,bar_y], [bar_w,bar_h]);
 
     let time_text = if racer.state.phase == Phase::LeadIn {
         "READY".to_string()
     } else {
         fmt_time(racer.state.total())
     };
-    o.text(&time_text, [mid_x, bar_y + 42.0 * k], Align::Middle, 38.0 * k, if racer.state.penalty > 0.0 { AMBER } else { WHITE });
+    let time_text = if compact {
+        format!("{time_text}    HITS {} / {MAX_HITS}",racer.state.hits)
+    } else { time_text };
+    let size = crate::back::page::fit(&time_text,38.*k,bar_w-24.);
+    o.text(&time_text,[mid_x,bar_y+42.*k],Align::Middle,size,if racer.state.penalty > 0. { AMBER } else { WHITE });
 
     // Gate counter and next-gate instruction below clock.
     let total_gates = race.course.gates.len();
@@ -138,16 +143,18 @@ fn draw_pane(
     let hits_w = 184.0 * k;
     let hits_h = 66.0 * k;
     let hits_x = right - safe_x - hits_w;
-    o.panel([hits_x, bar_y], [hits_w, hits_h], 10.0 * k, faded(CARD, 0.72));
-    o.text("HITS", [hits_x + 16.0 * k, bar_y + 22.0 * k], Align::Left, 15.0 * k, QUIET);
-    let hit_text = format!("{} / {}", racer.state.hits, MAX_HITS);
-    o.text(&hit_text, [hits_x + 16.0 * k, bar_y + 52.0 * k], Align::Left, 24.0 * k, if racer.state.hits > 0 { AMBER } else { WHITE });
+    if !compact {
+        crate::sheet::card(o,[hits_x,bar_y],[hits_w,hits_h]);
+        o.text("HITS", [hits_x + 16.0 * k, bar_y + 22.0 * k], Align::Left, 15.0 * k, QUIET);
+        let hit_text = format!("{} / {}", racer.state.hits, MAX_HITS);
+        o.text(&hit_text, [hits_x + 16.0 * k, bar_y + 52.0 * k], Align::Left, 24.0 * k, if racer.state.hits > 0 { AMBER } else { WHITE });
 
-    if !split && let Some(best) = race.best {
-        let best_y = bar_y + hits_h + 10.0 * k;
-        o.panel([hits_x, best_y], [hits_w, hits_h], 10.0 * k, faded(CARD, 0.72));
-        o.text("BEST", [hits_x + 16.0 * k, best_y + 22.0 * k], Align::Left, 15.0 * k, QUIET);
-        o.text(&fmt_time(best), [hits_x + 16.0 * k, best_y + 52.0 * k], Align::Left, 23.0 * k, WHITE);
+        if !split && let Some(best) = race.best {
+            let best_y = bar_y + hits_h + 10.0 * k;
+            crate::sheet::card(o,[hits_x,best_y],[hits_w,hits_h]);
+            o.text("BEST", [hits_x + 16.0 * k, best_y + 22.0 * k], Align::Left, 15.0 * k, QUIET);
+            o.text(&fmt_time(best), [hits_x + 16.0 * k, best_y + 52.0 * k], Align::Left, 23.0 * k, WHITE);
+        }
     }
 
     // 3. Center notice flash (clean, penalty, pull-up).

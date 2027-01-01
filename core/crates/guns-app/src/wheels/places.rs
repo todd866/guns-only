@@ -2,7 +2,8 @@
 use super::{Wheels, Craft, atlas, cars, doors, explore::{DiscoveryMap, MapView}, highway, navigation::Navigation};
 use crate::{land::Land, sheet::{self, Icon, DARK, GOLD, WHITE}};
 use guns_core::{Device, DeviceInput, button, key, math::{atan2, sq}};
-use guns_render::overlay::{Align, Overlay};
+use guns_render::overlay::{Align, Overlay, Photo};
+use std::sync::Arc;
 
 type Point = [f64; 2];
 type Pixel = [f32; 2];
@@ -21,9 +22,13 @@ pub(crate) struct Places {
     signs: Vec<Place>,
     lit: usize,
     view: View,
-    relief: Vec<Run>,
+    relief: Arc<Photo>,
     readers: [crate::menu::Reader;2],
 }
+
+/// What the map showed last.
+#[derive(Clone, Debug)]
+pub(crate) struct Country { view: View, snowy: bool, photo: Arc<Photo> }
 
 fn distance(a: Point, b: Point) -> f64 {
     (sq(a[0]-b[0]) + sq(a[1]-b[1])).sqrt()
@@ -34,11 +39,11 @@ const TOP: f32 = 54.;
 const FOOT: f32 = 894.;
 const SIDE: f32 = 0.05;
 /// The corner that is driven about in, from the town to the lake, and the same with the whole pass in the north.
-const NEAR: View = View { middle: [-11_000., -29_500.], tall: 74_000. };
+const NEAR: View = View { middle: [-11_000., -26_400.], tall: 70_000. };
 const ALL: View = View { middle: [-11_000., -1_000.], tall: 122_000. };
 
 /// What of the country the page shows: as much to the north as to the east, so that it has the shape it has.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct View {
     middle: Point,
     /// Metres from the foot of the map to its top, on a page that is wide enough.
@@ -65,53 +70,46 @@ impl View {
     }
 }
 
-/// A run of one tone in a row of the relief: the row from the north, the first column and the one after the last, and the tone.
-#[derive(Clone, Copy, Debug)]
-struct Run { row: u16, from: u16, to: u16, tone: u8 }
-
-/// Rows of the relief in the height of the page, and columns for the widest one.
-const ROWS: u16 = 168;
-const COLUMNS: u16 = 436;
-/// Tones of height and of light on the slopes. Nought is water.
-const STEPS: u8 = 8;
-const LIGHTS: u8 = 10;
+/// Rows of the relief in the height of the page, and columns for the widest one: a texel is about two and a half pixels of a television.
+const ROWS: u32 = 336;
+const COLUMNS: u32 = 872;
 
 /// The country as light from the north-west shows it.
-fn survey(land: &dyn Land, view: View) -> Vec<Run> {
+fn survey(land: &dyn Land, view: View, snowy: bool) -> Arc<Photo> {
     let cell = view.tall / f64::from(ROWS);
-    let at = |row: u16, column: u16| [view.middle[0] + (f64::from(column) - f64::from(COLUMNS) * 0.5 + 0.5) * cell,
+    let at = |row: u32, column: u32| [view.middle[0] + (f64::from(column) - f64::from(COLUMNS) * 0.5 + 0.5) * cell,
         view.middle[1] + (f64::from(ROWS) * 0.5 - f64::from(row) - 0.5) * cell];
     let heights: Vec<f64> = (0..=ROWS).flat_map(|row| (0..=COLUMNS).map(move |column| (row,column)))
         .map(|(row,column)| { let [x,z] = at(row,column); land.height(x,z) }).collect();
-    let height = |row: u16, column: u16| heights[usize::from(row) * (usize::from(COLUMNS) + 1) + usize::from(column)];
-    let mut runs: Vec<Run> = Vec::new();
-    for row in 0..ROWS {
-        for column in 0..COLUMNS {
-            let ([x,z], h) = (at(row,column), height(row,column));
-            let tone = if h <= 0.5 || land.wet(x,z) { 0 } else {
-                // It rises to the south-east: the side that is lit.
-                let slope = (height(row,column + 1) - h + height(row + 1,column) - h) / cell;
-                let light = ((0.5 + slope * 0.9).clamp(0.,0.999) * f64::from(LIGHTS)) as u8;
-                let step = ((h / 1_500.).sqrt().clamp(0.,0.999) * f64::from(STEPS)) as u8;
-                1 + step * LIGHTS + light
-            };
-            match runs.last_mut().filter(|r| column > 0 && r.tone == tone) {
-                Some(run) => run.to = column + 1,
-                None => runs.push(Run { row, from: column, to: column + 1, tone }),
-            }
-        }
-    }
-    runs
+    let height = |row: u32, column: u32| heights[(row * (COLUMNS + 1) + column) as usize];
+    let wet: Vec<bool> = (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row,column)))
+        .map(|(row,column)| { let [x,z] = at(row,column); height(row,column) <= 0.5 || land.wet(x,z) }).collect();
+    // How much of the country round a texel is water, so that a shore is a line and not a flight of steps.
+    let sea = |row: u32, column: u32| -> f32 {
+        let wet = |down: u32, right: u32| wet[((row + down).saturating_sub(1).min(ROWS - 1) * COLUMNS + (column + right).saturating_sub(1).min(COLUMNS - 1)) as usize];
+        let share: u32 = (0..9).map(|k| if wet(k / 3,k % 3) { (1 + k / 3 % 2) * (1 + k % 3 % 2) } else { 0 }).sum();
+        ((share as f32 / 16. - 0.5) * 2. + 0.5).clamp(0.,1.)
+    };
+    Arc::new(Photo::new([COLUMNS,ROWS], (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row,column))).map(|(row,column)| {
+        let ([x,z], h, sea) = (at(row,column), height(row,column), sea(row,column));
+        if sea == 1. { return water(snowy) }
+        // It rises to the south-east: the side that is lit. Far out the land is known by the kilometre, and its slope between.
+        let slope = match land.ground().filter(|_| x.abs().max(z.abs()) > guns_render::guns_world::NEAR_HALF - cell) {
+            Some(ground) => { let n = ground.normal(x,z); (n.z - n.x) / n.y }
+            None => (height(row,column + 1) - h + height(row + 1,column) - h) / cell,
+        };
+        let dry = ground(snowy, (h.max(0.) / 1_500.).sqrt().min(1.) as f32, (0.5 + slope * 0.9).clamp(0.,1.) as f32);
+        let water = water(snowy);
+        std::array::from_fn(|i| dry[i] + (water[i] - dry[i]) * sea)
+    })))
 }
 
-/// What colour a tone is, in the winter or without snow.
-fn ink(tone: u8, snowy: bool) -> [f32;4] {
-    if tone == 0 { return if snowy { [0.035,0.115,0.20,1.] } else { [0.025,0.10,0.20,1.] } }
-    let (step, light) = ((tone - 1) / LIGHTS, (tone - 1) % LIGHTS);
-    let up = f32::from(step) / f32::from(STEPS - 1);
+fn water(snowy: bool) -> [f32;3] { if snowy { [0.035,0.115,0.20] } else { [0.025,0.10,0.20] } }
+
+/// The ground this far up, from the shore to the summits, and with this much light on it, in the winter or without snow.
+fn ground(snowy: bool, up: f32, light: f32) -> [f32;3] {
     let (low, high) = if snowy { ([0.155,0.235,0.26], [0.72,0.82,0.90]) } else { ([0.055,0.15,0.085], [0.33,0.33,0.28]) };
-    let lit = 0.45 + 1.0 * (f32::from(light) + 0.5) / f32::from(LIGHTS);
-    std::array::from_fn(|i| if i == 3 { 1. } else { ((low[i] + (high[i] - low[i]) * up) * lit).min(1.) })
+    std::array::from_fn(|i| (low[i] + (high[i] - low[i]) * up) * (0.45 + light))
 }
 
 fn gap(a: Pixel, b: Pixel) -> f32 {
@@ -199,8 +197,17 @@ impl Wheels {
         let Some(lit) = (0..signs.len()).min_by(|&a,&b| near(&signs[a]).total_cmp(&near(&signs[b]))) else { return };
         self.cancel_planner(MapView::Full);
         let view = View::of(self.everybody());
-        self.explore.places = Some(Places { signs, lit, view, relief: survey(land,view), readers: Default::default() });
+        self.explore.places = Some(Places { signs, lit, view, relief: self.country(land,view), readers: Default::default() });
         self.hands.rest();
+    }
+
+    /// The picture of the country, drawn once for the whole drive unless the view or the season is another.
+    fn country(&mut self, land: &dyn Land, view: View) -> Arc<Photo> {
+        let snowy = self.sky.snowy();
+        if let Some(kept) = self.explore.country.as_ref().filter(|c| c.view == view && c.snowy == snowy) { return kept.photo.clone() }
+        let photo = survey(land,view,snowy);
+        self.explore.country = Some(Country { view, snowy, photo: photo.clone() });
+        photo
     }
 
     fn travel(&mut self, place: &Place, seat: usize, now: bool, land: &dyn Land) {
@@ -308,22 +315,18 @@ pub(super) fn draw(o: &mut Overlay, w: &Wheels, page: &Places) {
     o.panel([0.;2],[wide,1080.],0.,DARK);
     let Some(world) = &w.world else { return };
     let (view, snowy, edge) = (page.view, w.sky.snowy(), [wide * SIDE, wide * (1. - SIDE)]);
-    let inks: Vec<_> = (0..=STEPS * LIGHTS).map(|tone| ink(tone,snowy)).collect();
     // One size to both sides of the middle: a narrow page shows a part of it, and has more country above and below.
-    let cell = view.tall as f32 * view.scale(wide) / f32::from(ROWS);
-    let [left,top] = [wide * 0.5 - cell * f32::from(COLUMNS) * 0.5, (TOP + FOOT) * 0.5 - cell * f32::from(ROWS) * 0.5];
-    for run in &page.relief {
-        let [a,b] = [run.from,run.to].map(|c| (left + cell * f32::from(c)).clamp(edge[0],edge[1]));
-        // A little under the next ones, which are drawn over it, so that no seam shows on a small screen.
-        let y = top + cell * f32::from(run.row);
-        if b > a { o.panel([a,y],[(b + 3.).min(edge[1]) - a,cell + if run.row + 1 < ROWS { 3. } else { 0. }],0.,inks[usize::from(run.tone)]); }
-    }
+    let high = view.tall as f32 * view.scale(wide);
+    let across = high * COLUMNS as f32 / ROWS as f32;
+    let (left,top) = (wide * 0.5 - across * 0.5, (TOP + FOOT) * 0.5 - high * 0.5);
+    let [a,b] = [left,left + across].map(|x| x.clamp(edge[0],edge[1]));
+    o.photo([a,top,b,top + high], [(a - left) / across,0.,(b - left) / across,1.], &page.relief);
     let inside = |[x,y]: Pixel| (edge[0]..=edge[1]).contains(&x) && (TOP..=FOOT).contains(&y);
     // A road is dark on snow and light on grass.
     let road = if snowy { [0.02,0.035,0.07,0.9] } else { [0.95,0.95,0.85,0.83] };
     for &[a,b] in &world.relief.roads {
         let (a,b) = (view.project(wide,a),view.project(wide,b));
-        if inside(a) && inside(b) { o.line(a,b,if snowy { 2.8 } else { 2.2 },road); }
+        if inside(a) && inside(b) { o.line(a,b,if snowy { 3.6 } else { 2.4 },road); }
     }
     let cars = w.map_cars(view,wide);
     let points = page.layout(wide,&cars);
@@ -488,6 +491,16 @@ mod tests {
             let view = w.explore.places.as_ref().unwrap().view;
             let [_,y] = view.project(1920.,w.here());
             assert!((TOP..=FOOT).contains(&y),"{z}");
+        }
+    }
+
+    #[test]
+    #[ignore = "a stopwatch, to be read"]
+    fn how_long_the_map_takes_to_open() {
+        for view in [NEAR,ALL] {
+            let start = std::time::Instant::now();
+            for _ in 0..10 { std::hint::black_box(survey(&*LAND,view,true)); }
+            println!("{:.1} ms",start.elapsed().as_secs_f64()*100.);
         }
     }
 

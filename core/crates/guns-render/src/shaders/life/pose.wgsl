@@ -114,7 +114,44 @@ fn posed(corner: vec3f, normal: vec3f, pivot: vec3f, joint: vec4u, one: One, bef
   var p = corner;
   var n = normal;
   let kind = joint.x;
-  if (kind >= 12u && kind <= 15u) {
+  // Street clothes share the Person batch. Negative widths below -4 carry
+  // walk, hood, shopping bag, shovel and upward gaze bits from townsfolk.rs.
+  let town = one.pose.y <= -4.;
+  if (kind == 23u || (town && (kind == 3u || kind == 5u || kind == 6u))) {
+    let part = select(0u,joint.z,kind == 23u);
+    let flags = u32(max(0.,-one.pose.y-4.));
+    let walk = (flags & 1u) != 0u;
+    let bag = (flags & 4u) != 0u;
+    let dig = (flags & 8u) != 0u;
+    let right = kind == 5u || (part == 3u && corner.x > 0.);
+    let arm = kind == 5u || kind == 6u || part == 3u;
+    if ((!town && part != 0u) || (part == 2u && (flags & 2u) == 0u)
+        || (part == 6u && (one.tint.r < one.tint.b || (flags & 2u) != 0u))
+        || (part == 4u && !bag) || (part == 5u && !dig)) {
+      p = vec3f(0.,1.,0.);
+    } else if (town) {
+      if ((flags & 16u) != 0u && corner.y > 1.53 && !arm) {
+        let q = swung(corner.zy-vec2f(0.,1.54),0.48);
+        p = vec3f(p.x,q.y+1.54,q.x);
+      }
+      if (walk && !(right && one.pose.z > 1.5) && !(bag && (part == 4u || (arm && !right)))) {
+        let bone = select(select(12u,13u,kind == 3u),select(14u,15u,right),arm);
+        let hinge = select(pivot,vec3f(sign(corner.x)*0.21,1.4,0.),arm);
+        let local = trail_pose(p,n,hinge,bone,vec4f(one.pose.x,0.38,0.,0.),0.);
+        p = local.p;
+        n = local.n;
+      } else if (arm) {
+        let angle = select(one.pose.w,one.pose.z,right);
+        let q = swung(p.zy-vec2f(0.,1.4),angle);
+        p = vec3f(p.x,q.y+1.4,q.x);
+        let axis = swung(n.zy,angle);
+        n = vec3f(n.x,axis.y,axis.x);
+      } else if (part == 5u) {
+        let q = swung(p.zy-vec2f(0.5,1.2),0.32*one.pose.x);
+        p = vec3f(p.x,q.y+1.2,q.x+0.5);
+      }
+    }
+  } else if (kind >= 12u && kind <= 15u) {
     let local = trail_pose(corner,normal,pivot,kind,one.pose,select(-1.,1.,one.tint.r > one.tint.b));
     p = local.p;
     n = local.n;

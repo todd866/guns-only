@@ -3,7 +3,8 @@
 use super::errand::How;
 use super::{Foot, page};
 use crate::glass::Glass;
-use crate::hud::{CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
+use crate::sheet;
+use crate::hud::{ EDGE, GREEN, QUIET, SAFE, WHITE};
 use crate::mission::page::wrapped;
 use crate::scene::page::faded;
 use guns_core::{Device, V3};
@@ -75,30 +76,35 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     let broad = says.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&head, title), f32::max) + 44.0 * k;
     let top = v.glass.map_or(44.0, |g| (g.edges[1] + if upright { 116.0 } else { 52.0 }) * HEIGHT / g.tall.max(1.0));
     let middle = 0.5 * o.width;
-    o.panel([middle - 0.5 * broad, top], [broad, 44.0 * k + says.len() as f32 * size * 1.45], 12.0, faded(CARD, 0.80));
+    sheet::card(o, [middle - 0.5 * broad, top], [broad, 44.0 * k + says.len() as f32 * size * 1.45]);
     o.text(&head, [middle, top + 30.0 * k], Align::Middle, title, if new { QUIET } else { WHITE });
     for (i, line) in says.iter().enumerate() {
         o.text(line, [middle, top + 34.0 * k + (i as f32 + 0.85) * size * 1.45], Align::Middle, size, WHITE);
     }
 
     // The button, if it does anything here and he is slow enough for it.
-    let words = match f.offered() {
-        Some(p) if touch => Some(p.prompt.to_string()),
-        Some(p) => Some(format!("{button}: {}", p.prompt)),
-        None if f.drives && f.line_ahead().is_some() => Some("STOP AT THE LINE".into()),
-        None if !f.drives && !f.tried.walked => Some(match f.device {
-            Device::Remote => "RING: WALK. PRESSED: RUN",
-            Device::Touch => "SLIDE: WALK. ALL THE WAY: RUN",
-            Device::Pad => "LEFT STICK: WALK. ALL THE WAY: RUN",
-            _ => "ARROWS: WALK",
-        }.into()),
+    let action = match f.offered() {
+        Some(p) => Some((button,p.prompt)),
+        None if f.drives && f.line_ahead().is_some() => Some(("","STOP AT THE LINE")),
+        None if !f.drives && !f.tried.walked && f.age < 6.0 => Some(match f.device {
+            Device::Remote => ("RING","WALK. PRESS TO RUN"),
+            Device::Touch => ("","SLIDE TO WALK. ALL THE WAY TO RUN"),
+            Device::Pad => ("STICK","WALK. ALL THE WAY TO RUN"),
+            _ => ("ARROWS","WALK"),
+        }),
         None => None,
     };
-    if let Some(words) = words {
-        let size = (30.0 * k).min(30.0 * k * (o.width - 60.0) / Overlay::text_width(&words, 30.0 * k).max(1.0));
-        let wide = Overlay::text_width(&words, size) + 48.0 * k;
-        o.panel([middle - 0.5 * wide, main[1]], [wide, main[3] - main[1]], 14.0, CARD);
-        o.text(&words, [middle, main[1] + 0.67 * (main[3] - main[1])], Align::Middle, size, WHITE);
+    if let Some((key,word)) = action {
+        if touch {
+            sheet::card(o, [main[0],main[1]], [main[2]-main[0],main[3]-main[1]]);
+            sheet::touch(o,main);
+            let size = crate::back::page::fit(word,28.*k,main[2]-main[0]-22.);
+            o.text(word, [middle,sheet::middle(main,size)], Align::Middle, size, WHITE);
+        } else if key.is_empty() {
+            sheet::reading(o, [middle,950.], k, word, true);
+        } else {
+            sheet::keys(o, middle, 950., o.width-80., 1.2, &[(key,word)]);
+        }
     }
     // Straight to the end of it.
     let ends = match f.errand.gives {
@@ -107,15 +113,17 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
         _ => "STRAIGHT TO THE JET",
     };
     let holding = f.hands.holding() as f32;
-    let words = if touch { ends.to_string() } else { format!("HOLD {button}: {ends}") };
-    // Beside the way to the menu, however narrow the glass.
-    let small = (17.0 * k).min((skip[2] - v.glass.map_or(0.0, |g| (g.edges[0] + 88.0) * HEIGHT / g.tall.max(1.0)) - 24.0 * k) / Overlay::text_width(&words, 1.0));
-    let long = Overlay::text_width(&words, small) + 24.0 * k;
-    // Under what he is told, where that is long enough to come this far.
-    let down = (0..6).map(|n| n as f32 * 0.5 * (skip[3] - skip[1])).find(|d| o.is_clear([skip[2] - long, skip[1] + d - 6.0, skip[2], skip[3] + d + 6.0])).unwrap_or(0.0);
-    let skip = [skip[0], skip[1] + down, skip[2], skip[3] + down];
-    o.panel([skip[2] - long, skip[1]], [long, skip[3] - skip[1]], 10.0, faded(CARD, 0.62));
-    o.text(&words, [skip[2] - 12.0 * k, skip[1] + 0.64 * (skip[3] - skip[1])], Align::Right, small, if holding > 0.0 { GREEN } else { WHITE });
+    let long = skip[2]-skip[0];
+    if touch {
+        sheet::card(o, [skip[0],skip[1]], [long,skip[3]-skip[1]]);
+        sheet::touch(o,skip);
+        let size = crate::back::page::fit(ends,22.*k,long-14.);
+        o.text(ends, [skip[0]+long*0.5,sheet::middle(skip,size)], Align::Middle, size, WHITE);
+    } else if holding > 0. || (f.age < 6. && action.is_none()) {
+        let word = format!("HOLD: {ends}");
+        let width = (o.width*0.28).min(510.);
+        o.where_clear(|o| sheet::keys(o, skip[2]-width*0.5, 85., width, 1., &[(button,&word)]));
+    }
     if holding > 0.0 {
         o.line([skip[2] - long + 8.0, skip[3] - 4.0], [skip[2] - 8.0 - (long - 16.0) * (1.0 - holding), skip[3] - 4.0], 4.0 * k, GREEN);
     }

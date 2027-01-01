@@ -236,7 +236,26 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
         }
     }
     let mut put = |a,b,k|push(a,b,k,0);
+    let mut slopes = std::collections::BTreeMap::new();
     if *ground.map() == guns_world::maps::ALASKA {
+        guns_life::streets::kerb_cars(roads,towns,|w,d,offset,at,heading| {
+            let way = &roads.ways[w];
+            let cuts = roads.way_cuts(w,&roads.paint_limits(w)).places;
+            let bed = guns_world::roads::way_bed(&cuts,way,&|x,z| ground.height(x,z));
+            let height = |ahead: f64, right: f64| {
+                let x = d+ahead*offset.signum();
+                let j = cuts.partition_point(|c| c.along<x).clamp(1,cuts.len()-1);
+                let t = (x-cuts[j-1].along)/(cuts[j].along-cuts[j-1].along);
+                let u = 0.5+(offset+right*offset.signum())/way.width;
+                let at = |i: usize| bed[i].high[0]*(1.-u)+bed[i].high[1]*u;
+                at(j-1)*(1.-t)+at(j)*t+guns_world::roads::PAVING
+            };
+            let (front,rear) = (height(1.35,0.),height(-1.35,0.));
+            let pitch = guns_core::math::atan2(front-rear,2.7);
+            let bank = guns_core::math::atan2(height(0.,-0.8)-height(0.,0.8),1.6);
+            slopes.insert(at.map(f64::to_bits),[pitch,bank]);
+            car_boxes(at,heading,(front+rear)*0.5,&mut put);
+        });
         towns.lots.iter().filter(|l| !l.apron).for_each(|l| cars(ground, roads, l, &mut put));
     }
     // Rails and cars are small, and neither is worth drawing from far off.
@@ -278,7 +297,11 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
             let p = *at - middle;
             laid.sizes.push(size(b, *build));
             if *build == CAR {
-                laid.parked.push(Parked::new(ground, *at, f64::from(b.heading), [fine(p.x), fine(p.z)]));
+                let mut car = Parked::new(ground, *at, f64::from(b.heading), [fine(p.x), fine(p.z)]);
+                if let Some(&[pitch,bank]) = slopes.get(&[at.x.to_bits(),at.z.to_bits()]) {
+                    car.on_road(pitch,bank);
+                }
+                laid.parked.push(car);
             }
             let row = Block {
                 at: [fine(p.x), fine(p.y), fine(p.z), (b.heading / core::f32::consts::PI * 32768.0) as i32 as i16],
@@ -498,8 +521,7 @@ fn fence(at: [f64; 2], ground: &Ground, roads: &Roads, b: &Building, put: Put<'_
     }
 }
 
-/// Where people drive to: the base, downtown, the lake with the floatplanes and Palmer. Middle and reach, metres.
-const BUSY: [[f64; 3]; 4] = [[-35_600.0, -6_600.0, 3_300.0], [-39_500.0, -10_600.0, 2_600.0], [-45_300.0, -14_700.0, 2_600.0], [2_400.0, 31_200.0, 2_400.0]];
+pub use guns_life::streets::{has_cars, parked_cars, PARKED_CAR};
 
 /// Cars in the bays of a car park, the same ones that made.wgsl paints.
 fn cars(ground: &Ground, roads: &Roads, lot: &Lot, put: Put<'_>) {
@@ -508,51 +530,15 @@ fn cars(ground: &Ground, roads: &Roads, lot: &Lot, put: Put<'_>) {
     }
     for t in lot.corners.as_chunks::<3>().0 {
         parked_cars(t, roads, |at, heading| {
-            let part = |length: f32, width: f32, height: f32| Building { at: at.map(|v| v as f32), heading: heading as f32, length, width, height, build: Build::Trailer };
-            let foot = ground.height(at[0], at[1]);
-            put(V3 { x: at[0], y: foot, z: at[1] }, part(PARKED_CAR[1] as f32, PARKED_CAR[0] as f32, 1.0), CAR);
-            put(V3 { x: at[0], y: foot + 1.0, z: at[1] }, part(3.4, 1.65, 0.5), CABIN);
+            car_boxes(at,heading,ground.height(at[0],at[1]),put);
         });
     }
 }
 
-/// Whether anybody leaves a car here.
-pub fn has_cars(lot: &Lot) -> bool {
-    !lot.apron && lot.corners.first().is_some_and(|p| BUSY.iter().any(|[x, y, reach]| (p[0] - x).hypot(p[1] - y) < *reach))
-}
-/// How wide each of them is, how long, and its heading.
-pub const PARKED_CAR: [f64; 3] = [1.85, 4.7, 0.012];
-/// The middles and headings of those that stand in one triangle of a car park. Nobody leaves one on the way through. Most have
-/// driven straight in, so that two rows stand nose to nose.
-pub fn parked_cars(t: &[[f64; 2]; 3], roads: &Roads, mut car: impl FnMut([f64; 2], f64)) {
-    let middle = [0, 1].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
-    let reach = t.iter().map(|p| (p[0] - middle[0]).hypot(p[1] - middle[1])).fold(0.0, f64::max);
-    let ways = roads.near(middle, reach + 8.0);
-    let free = |at: [f64; 2]| ways.iter().all(|w| roads.away(*w, at) > 0.5 * roads.ways[*w].width.min(5.5) + 1.3);
-    const TURN: [f64; 2] = [0.999, 0.012];
-    {
-        let q = t.map(|p| [p[0] * TURN[0] - p[1] * TURN[1], p[1] * TURN[0] + p[0] * TURN[1]]);
-        let span = |k: usize| q.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[k]), h.max(p[k])));
-        let ((west, east), (south, north)) = (span(0), span(1));
-        let side = |a: [f64; 2], b: [f64; 2], p: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-        for line in (south / 17.5).floor() as i32..=(north / 17.5).floor() as i32 {
-            for bay in (west / 2.75).floor() as i32..=(east / 2.75).floor() as i32 {
-                for row in 0..2 {
-                    let p = [(bay as f64 + 0.5) * 2.75, line as f64 * 17.5 + 8.75 + if row == 1 { 2.7 } else { -2.7 }];
-                    let turns = [side(q[0], q[1], p), side(q[1], q[2], p), side(q[2], q[0], p)];
-                    if chance(hash(bay, line * 2 + row, 77)) > 0.45 || !(turns.iter().all(|t| *t >= 0.0) || turns.iter().all(|t| *t < 0.0)) {
-                        continue;
-                    }
-                    let whole = TURN[0] * TURN[0] + TURN[1] * TURN[1];
-                    let at = [(p[0] * TURN[0] + p[1] * TURN[1]) / whole, (p[1] * TURN[0] - p[0] * TURN[1]) / whole];
-                    if free(at) {
-                        let backed = chance(hash(bay, line * 2 + row, 79)) < 0.18;
-                        car(at, PARKED_CAR[2] + if (row == 1) != backed { core::f64::consts::PI } else { 0.0 });
-                    }
-                }
-            }
-        }
-    }
+fn car_boxes(at: [f64;2], heading: f64, foot: f64, put: Put<'_>) {
+    let part = |length: f32, width: f32, height: f32| Building { at: at.map(|v| v as f32), heading: heading as f32, length, width, height, build: Build::Trailer };
+    put(V3 { x: at[0], y: foot, z: at[1] }, part(PARKED_CAR[1] as f32, PARKED_CAR[0] as f32, 1.0), CAR);
+    put(V3 { x: at[0], y: foot + 1.0, z: at[1] }, part(3.4, 1.65, 0.5), CABIN);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

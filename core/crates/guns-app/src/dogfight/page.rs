@@ -40,7 +40,7 @@ pub(crate) fn practice(s: &Shown) -> bool {
 /// The one thing to do now, and what does it on what he holds. On a panel, low in the middle, so that neither smoke nor snow hides it.
 pub(crate) fn ask(o: &mut Overlay, what: &str, device: Device) {
     let with = match device { Device::Pad => "Ⓐ", Device::Remote => "MIDDLE", Device::Touch => "TAP", _ => "SPACE" };
-    plate(o, &format!("{with}  {what}"), guns_render::overlay::HEIGHT * 0.74, 46.0, [1.0, 0.62, 0.08, 1.0]);
+    crate::sheet::keys(o, o.width*0.5, HEIGHT*0.86, o.width-48., 1.6, &[(with,what)]);
 }
 
 /// How to steer and how to fire with what he holds, until he has done each.
@@ -51,19 +51,16 @@ pub(crate) fn how(o: &mut Overlay, fight: &Fight, device: Device, y: f32) {
         Device::Touch => ("DRAG", "FIRE"),
         _ => ("ARROWS", "SPACE"),
     };
-    let words = match (fight.steered, fight.fired) {
-        (false, false) => format!("{steer} TO STEER    {fire} TO FIRE"),
-        (false, true) => format!("{steer} TO STEER"),
-        _ => format!("{fire} TO FIRE"),
-    };
-    plate(o, &words, y, 34.0, WHITE);
-}
-
-fn plate(o: &mut Overlay, words: &str, y: f32, want: f32, ink: Ink) {
-    let size = want.min(want * (o.width - 180.0) / Overlay::text_width(words, want));
-    let wide = Overlay::text_width(words, size) + size * 2.1;
-    o.panel([(o.width - wide) * 0.5, y - size * 1.65], [wide, size * 2.3], size * 0.56, [0.004, 0.02, 0.035, 0.82]);
-    o.text(words, [o.width * 0.5, y], Align::Middle, size, ink);
+    let mut actions = Vec::new();
+    if !fight.steered { actions.push((steer,"STEER")); }
+    if !fight.fired { actions.push((fire,"FIRE")); }
+    if device == Device::Touch {
+        for (on,word) in &mut actions {
+            if *on == "DRAG" { *word = "DRAG TO STEER"; }
+            *on = "";
+        }
+    }
+    crate::sheet::keys(o, o.width*0.5, y, o.width-48., 1.3, &actions);
 }
 
 pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {

@@ -548,9 +548,7 @@ fn lap(roads: &Roads, w: usize, node: usize) -> f64 {
 // A standard Pacific street is surveyed kerb to kerb. Only the wide
 // parking streets include the footways in their width. Match made.wgsl
 // even on unpainted approaches, where the lane bits describe the join.
-fn inset_kerb(kind: Kind, half: f64, coast: bool) -> bool {
-    kind == Kind::Street && (!coast || half >= 8.5)
-}
+use guns_life::streets::inset_kerb;
 
 #[test]
 fn footways_do_not_occupy_pacific_travel_lanes() {
@@ -617,12 +615,7 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
         let next = &roads.ways[o];
         !next.bridge && (next.width - way.width).abs() < 0.2 && inset_kerb(next.kind, next.width * 0.5, coast) == inset_kerb(way.kind, half, coast)
     }));
-    // Round offsets to quarter-metres to match Point::half_width quantization cleanly.
-    let q = |v: f64| (v * 4.0).round() * 0.25;
-    let inner = if inset_kerb(way.kind, half, coast) { q((half - 1.25).max(2.0)) } else { q(half) };
-    // Before the shops of downtown two people walk side by side.
-    let outer = inner + if downtown { 2.5 } else { 1.25 };
-    let kerb_h = 0.16;
+    let [inner, outer, kerb_h] = guns_life::streets::pavement(way.kind, half, coast, downtown);
     let kerb_drop = -0.10;
     for side in 0..2 {
         let (hand, edge) = if side == 0 { (1.0, 1) } else { (-1.0, 0) };

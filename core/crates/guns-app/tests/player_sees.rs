@@ -84,8 +84,10 @@ fn the_head_stays_with_the_jet() {
 }
 
 /// Whatever is written is inside the picture, and nothing is written over anything else.
-fn read(app: &App, at: &str, found: &mut BTreeMap<String, u32>) {
-    for display in [(1920, 1080), (2940, 1842), (1366, 768)] {
+fn read(app: &App, at: &str, found: &mut BTreeMap<String, u32>) { read_on(app, &[(1920, 1080), (2940, 1842), (1366, 768)], at, found) }
+
+fn read_on(app: &App, displays: &[(u32, u32)], at: &str, found: &mut BTreeMap<String, u32>) {
+    for &display in displays {
         let o = app.overlay(display);
         let labels = o.labels();
         let kind = |t: &str| if t.trim().is_empty() { "a picture".into() } else { t.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>() };
@@ -216,6 +218,32 @@ fn every_activity_can_be_read() {
     }
     for (what, times) in &found { println!("{times:5} {what}"); }
     assert!(found.is_empty(), "{} things cannot be read", found.len());
+}
+
+/// And on a phone held either way: a page that had no room for its words once stopped the game there. What lies over what there is
+/// printed, and not yet held against the pages.
+#[test]
+fn every_activity_plays_on_a_phone() {
+    let lands = [country("world"), alaska()];
+    let mut found = BTreeMap::new();
+    for (shape, edges) in [((390, 844), [0.0, 47.0, 0.0, 34.0]), ((844, 390), [47.0, 0.0, 47.0, 21.0])] {
+        for go in Go::all().filter(|go| *go != Go::Day) {
+            let word = go.word().unwrap_or("?");
+            let land = lands.iter().find(|l| guns_app::Land::map(*l) == go.map()).unwrap().clone();
+            let mut app = App::new(Box::new(land), b"begun yes", false);
+            app.set_glass(Some(guns_app::Glass { tall: shape.1 as f32, edges }));
+            app.set_shape(shape);
+            let still = DeviceInput { device: Device::Touch as u32, ..Default::default() };
+            app.advance(0.0, &still);
+            app.fly_to(go, &still);
+            for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
+            for frame in 1..1800 {
+                app.advance(f64::from(frame) / 60.0, &still);
+                if frame % 30 == 0 { read_on(&app, &[shape], &format!("{word} {}", if shape.0 < shape.1 { "upright" } else { "lying" }), &mut found); }
+            }
+        }
+    }
+    for (what, times) in &found { println!("{times:5} {what}"); }
 }
 
 /// Words stand in the middle of their row, everywhere: on every page that is paused, on a television, in a small window and on a

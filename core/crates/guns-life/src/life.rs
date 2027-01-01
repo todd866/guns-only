@@ -104,6 +104,7 @@ pub struct Life {
     clear: Vec<([f64; 2], f64)>,
     /// Real roads. Without them there are the lanes between old fields.
     roads: Option<Arc<Roads>>,
+    street: crate::townsfolk::Street,
     homes: Vec<Home>,
     asked: u32,
     /// Where the jet has just gone over very low, the latest last.
@@ -134,6 +135,7 @@ impl Life {
             lamps: 0.0,
             clear: Vec::new(),
             roads: None,
+            street: Default::default(),
             homes: Vec::new(),
             asked: 0,
             gusts: VecDeque::with_capacity(GUSTS),
@@ -167,6 +169,16 @@ impl Life {
     pub fn use_roads(&mut self, roads: Arc<Roads>) {
         self.roads = Some(roads);
         self.forget();
+    }
+
+    pub fn use_towns(&mut self, towns: Arc<guns_world::towns::Towns>) {
+        if let Some(roads) = &self.roads { self.street.plan(towns, roads); }
+    }
+
+    pub fn street_weather(&mut self, winter: bool, falling: bool, late: bool) {
+        self.street.winter = winter;
+        self.street.falling = falling;
+        self.street.late = late;
     }
 
     /// Say where people live: some of the houses get smoke, washing and somebody in the yard.
@@ -209,6 +221,8 @@ impl Life {
             c.folk.iter_mut().for_each(|p| p.ears.forget());
             c.hay.iter_mut().for_each(|h| h.blown = None);
         }
+        self.street.drivers(&[],0.);
+        self.street.passing(std::iter::empty());
         self.gusts.clear();
         self.listened = f64::MIN;
         self.happened.clear();
@@ -233,6 +247,7 @@ impl Life {
             sky.step(jet, time, self.land.as_ref());
         }
         self.jet = jet.pos;
+        self.street.jet = (jet.alive && !jet.on_ground && jet.vel.length_sq()>55.*55.).then_some(jet.pos);
         let noise = (time - self.listened >= EVERY - 1e-6 && jet.alive).then(|| Noise::of(jet, time));
         if noise.is_some() {
             self.listened = time;
@@ -286,6 +301,10 @@ impl Life {
     /// hoots, metres.
     pub fn give_way(&mut self, to: &[V3], dt: f64) -> Option<f64> {
         let time = self.time;
+        self.street.drivers(to,dt);
+        let mut street = std::mem::take(&mut self.street);
+        street.passing(self.traffic_near(to,110.));
+        self.street = street;
         let held: Vec<Held> = self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| r.held(time)).collect();
         self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.give_way(to, &held, time, dt)).min_by(f64::total_cmp)
     }
@@ -387,11 +406,20 @@ impl Life {
         if let Some(sky) = &self.sky {
             sky.show(&now, &mut self.picture);
         }
+        if let Some(roads) = &self.roads && !self.roads_closed {
+            self.street.show(&now,roads,self.seed,&mut self.picture);
+        }
         let mut number = 0;
         for cast in self.squares.iter().map(|s| &s.cast) {
             for road in &cast.roads {
                 if !self.roads_closed {
+                    let first = self.picture.bodies.len();
                     road.show(number, &now, &mut self.picture, &mut self.trails);
+                    for i in (first..self.picture.bodies.len()).rev() {
+                        if self.street.hidden(&now,&self.picture.bodies[i]) {
+                            self.picture.bodies.remove(i);
+                        }
+                    }
                 }
                 number += 1;
             }

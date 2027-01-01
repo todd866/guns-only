@@ -10,17 +10,14 @@ use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
 pub(super) fn flying(o: &mut Overlay, v: &View, r: &Rejoin) {
     let k = (0.75 * marks(v.glass.as_ref())).max(1.0);
-    let [left, top, right, _] = v.glass.as_ref().map_or([SAFE, 60.0, o.width - SAFE, HEIGHT], |g| g.clear(o.width));
+    let [_, top, right, _] = v.glass.as_ref().map_or([SAFE, 60.0, o.width - SAFE, HEIGHT], |g| g.clear(o.width));
     let from = o.mark();
     let size = if o.width < HEIGHT { 76.0 } else { 92.0 };
     chart(o, r, [right - size - 6.0, top + if v.glass.is_some() { 78.0 * k } else { 118.0 }], size, 1.0);
-    if let Some((words, urgent)) = r.advice(v.wing).map(|a| brake(v).unwrap_or(a)).filter(|_| v.helped && v.run.age > 0.2) {
-        let most = right - left - 2.0 * size - 40.0;
-        let wide = |s: f32| Overlay::text_width(words, s);
-        // Upright there is no room beside the chart, so the words go under it.
-        let (across, y) = if o.width < HEIGHT { (right - left, top + 78.0 * k + 1.9 * size) } else { (most.min(1_000.0), if v.glass.is_some() { top + 62.0 * k } else { 250.0 }) };
-        let s = (25.0 * k).min(25.0 * k * across / wide(25.0 * k));
-        o.text(words, [o.width * 0.5, y], Align::Middle, s, if urgent { AMBER } else { GREEN });
+    if v.helped && v.run.age > 0.2 && v.run.speech.showing().is_none()
+        && let Some((words, urgent)) = r.advice(v.wing).map(|a| brake(v).unwrap_or(a))
+    {
+        crate::sheet::cue(o,words,urgent,k);
     }
     o.shade_since(from, EDGE);
 }

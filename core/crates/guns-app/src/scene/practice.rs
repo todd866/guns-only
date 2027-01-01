@@ -165,14 +165,14 @@ impl Practice {
             _ => keys,
         };
         Some(match self.lesson {
-            LEVER => (per("RIGHT STICK UP, A LITTLE AT A TIME", "HOLD W, A LITTLE AT A TIME", "THE LESSON WANTS A CONTROLLER OR KEYS"), true),
+            LEVER => (per("RIGHT STICK UP: A LITTLE AT A TIME", "W: A LITTLE AT A TIME", "THE LESSON WANTS A CONTROLLER OR KEYS"), true),
             PEDALS if self.wanted == Wanted::Nothing => (per("GOING UP TO TEN FEET", "GOING UP TO TEN FEET", ""), false),
-            PEDALS if !self.back => (per("RIGHT STICK LEFT: TURN LEFT THIRTY DEGREES", "HOLD A: TURN LEFT THIRTY DEGREES", ""), false),
-            PEDALS => (per("RIGHT STICK RIGHT: THIRTY DEGREES THE OTHER WAY", "HOLD D: THIRTY DEGREES THE OTHER WAY", ""), false),
+            PEDALS if !self.back => (per("RIGHT STICK LEFT: TURN LEFT 30 DEGREES", "HOLD A: TURN LEFT 30 DEGREES", ""), false),
+            PEDALS => (per("RIGHT STICK RIGHT: 30 DEGREES OTHER WAY", "HOLD D: 30 DEGREES OTHER WAY", ""), false),
             CYCLIC if self.wanted == Wanted::Nothing => (per("GOING UP TO TEN FEET", "GOING UP TO TEN FEET", ""), false),
-            CYCLIC if !self.back => (per("LEFT STICK RIGHT: ONE SQUARE OVER, AND STOP", "RIGHT ARROW: ONE SQUARE OVER, AND STOP", ""), false),
-            CYCLIC => (per("LEFT STICK LEFT: BACK OVER THE SQUARE, AND STOP", "LEFT ARROW: BACK OVER THE SQUARE, AND STOP", ""), false),
-            ALL | BARE if self.wanted == Wanted::Nothing => (per("RAISE IT, AND HOLD IT OVER THE SQUARE", "HOLD W TO RAISE IT, AND HOLD IT OVER THE SQUARE", ""), true),
+            CYCLIC if !self.back => (per("LEFT STICK RIGHT: ONE SQUARE OVER. STOP", "RIGHT ARROW: ONE SQUARE OVER. STOP", ""), false),
+            CYCLIC => (per("LEFT STICK LEFT: BACK ONE SQUARE. STOP", "LEFT ARROW: BACK ONE SQUARE. STOP", ""), false),
+            ALL | BARE if self.wanted == Wanted::Nothing => (per("RAISE IT, AND HOLD IT OVER THE SQUARE", "W: RAISE IT OVER THE SQUARE", ""), true),
             _ => return None,
         })
     }

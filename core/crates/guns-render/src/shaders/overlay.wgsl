@@ -10,10 +10,13 @@ struct Display {
 @group(0) @binding(0) var<uniform> display: Display;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var fine: sampler;
+@group(0) @binding(3) var photo: texture_2d<f32>;
 @group(1) @binding(0) var plate: texture_2d<f32>;
 
 // A stroke whose corner is this or more is a letter: the rest is its glyph's number.
 const LETTER = 4096.0;
+// And this one is the page's picture: its color is the part of it that is shown, left, top, right and bottom.
+const PHOTO = 8192.0;
 
 struct Stroke {
   @builtin(position) clip: vec4f,
@@ -62,6 +65,12 @@ fn inside(in: Stroke) -> f32 {
 }
 
 @fragment fn fs(in: Stroke) -> @location(0) vec4f {
+  if (in.corner >= PHOTO) {
+    let share = (in.at - in.ends.xy) / (in.ends.zw - in.ends.xy);
+    let past = max(in.ends.xy - in.at, in.at - in.ends.zw);
+    let cover = clamp(0.5 - max(past.x, past.y), 0.0, 1.0);
+    return vec4f(textureSampleLevel(photo, fine, mix(in.color.xy, in.color.zw, share), 0.0).rgb * cover, cover);
+  }
   if (in.corner >= LETTER) {
     // How far the pixel is outside the letter's edge, in pixels of the screen: the distance the atlas keeps,
     // which is in texels of the letter, by the texel's size here. Its cover follows in a pixel, in linear light,
