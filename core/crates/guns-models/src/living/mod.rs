@@ -651,7 +651,7 @@ fn person(near: bool) -> Solid {
             knit(s,&[[1.68,0.,0.,0.115],[1.75,0.,0.,0.11],[1.79,0.,0.,0.083],[1.812,0.,0.,0.03]],
                 8,own(0.74,Stuff::Dull));
             knit(s,&[[1.676,0.,0.,0.119],[1.685,0.,0.,0.127],[1.722,0.,0.,0.124]],8,own(0.38,Stuff::Dull));
-            let wool = ink([0.58,0.25,0.06],Stuff::Dull);
+            let wool = own(1.0,Stuff::Dull);
             knit(s,&[[1.46,0.,0.,0.136],[1.51,0.,0.,0.148],[1.555,0.,0.,0.116]],6,wool);
             s.block([0.032,1.21,0.111],[0.107,1.51,0.135],&wool);
             // The stitching and facial marks only show their front.

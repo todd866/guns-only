@@ -99,7 +99,7 @@ fn draw_pane(
     let bar_w = (440.0 * k).min(w - 2.0 * safe_x);
     let bar_h = 84.0 * k;
     let compact = !split && bar_w+2.*(safe_x+190.*k) > w;
-    let bar_y = top + if compact { 92.*k } else { safe_y };
+    let bar_y = top + if compact { glass.map_or(92.*k, |g| g.clear(w)[1]+42.*g.unit()) } else { safe_y };
     crate::sheet::card(o, [mid_x-0.5*bar_w,bar_y], [bar_w,bar_h]);
 
     let time_text = if racer.state.phase == Phase::LeadIn {
@@ -270,7 +270,10 @@ fn draw_gate_guides(
         o.line([sx + r, sy], [sx, sy + r], 3.2 * k, GREEN);
         o.line([sx, sy + r], [sx - r, sy], 3.2 * k, GREEN);
         o.line([sx - r, sy], [sx, sy - r], 3.2 * k, GREEN);
-        o.text(&dist_label, [sx, sy - r - 10.0 * k], Align::Middle, 18.0 * k, GREEN);
+        let half = Overlay::text_width(&dist_label, 18.*k)*0.5;
+        if sx-half >= left && sx+half <= right && sy > top+r+32.*k {
+            o.text(&dist_label, [sx, sy - r - 10.0 * k], Align::Middle, 18.0 * k, GREEN);
+        }
     } else {
         // Out of sight: draw an unmistakable directional arrow clamped to the inset border of this pane.
         let [dx, dy] = off_screen_dir(camera, aim);

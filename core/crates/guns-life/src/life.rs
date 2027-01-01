@@ -305,8 +305,10 @@ impl Life {
         let mut street = std::mem::take(&mut self.street);
         street.passing(self.traffic_near(to,110.));
         self.street = street;
+        let mut traffic = Vec::new();
+        for r in self.squares.iter().flat_map(|s| &s.cast.roads) { r.approaches(time,&mut traffic); }
         let held: Vec<Held> = self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| r.held(time)).collect();
-        self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.give_way(to, &held, time, dt)).min_by(f64::total_cmp)
+        self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.yield_to(to, &held, &traffic, time, dt)).min_by(f64::total_cmp)
     }
 
     /// What happened in the last step.
@@ -347,7 +349,7 @@ impl Life {
         let mut cast = Cast::default();
         let corner = cell.map(|c| c as f64 * SQUARE);
         match &self.roads {
-            Some(roads) => trips::trips_from(roads, corner, SQUARE, own, land, &mut cast.roads),
+            Some(roads) => trips::trips_from(roads, &self.street.kerb, corner, SQUARE, own, land, &mut cast.roads),
             None => {
                 for k in 0..BLOCK * BLOCK {
                     lanes_of([cell[0] * BLOCK + k % BLOCK, cell[1] * BLOCK + k / BLOCK], self.seed, land, &mut cast.roads);

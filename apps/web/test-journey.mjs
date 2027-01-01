@@ -158,6 +158,11 @@ export async function openInAFight(browser, address, watch) {
   const { heard, lines, well } = watch(page);
   await page.goto(`${address}/`);
   await heard("page: flying", 400);
+  // The worker can finish well before the renderer installs its terrain.
+  const arrived = lines.findIndex(line => line.includes("the land has arrived"));
+  const draft = lines.findIndex(line => line.includes("page: a draft of the land is ready"));
+  const shown = lines.findIndex(line => line.includes("first picture shown"));
+  assert(arrived >= 0 && arrived <= draft && draft < shown, "the first desktop picture must show the draft terrain");
   assert.equal(await page.evaluate(() => window.game.state()[4]), AIR);
   // One after another they stop every picture for 25 s on somebody's first visit.
   const [, together, alone, left] = lines.join("\n").match(/(\d+) shaders were compiled together and (\d+) alone, (\d+) left out/).map(Number);

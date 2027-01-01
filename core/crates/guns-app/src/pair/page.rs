@@ -63,6 +63,10 @@ fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, size: f32) {
 fn name(o: &mut Overlay, p: &Pair, ship: usize, h: &Half, s: &Shown) {
     let place = p.flown_by(ship);
     let (words, ink) = now(p, ship);
+    if s.glass.is_some() && h.wide < 760. {
+        crate::sheet::cue(o, &words, ink == AMBER, 1.);
+        return;
+    }
     let title = if ship == LEAD { "LEAD" } else { "TWO" };
     let side = if h.wide < 1200.0 { 28.0 } else { SIDE };
     let wide = (118.0 + Overlay::text_width(&words, 25.0).max(Overlay::text_width(title, 21.0))).min(h.wide - 2.0 * side);
@@ -114,6 +118,7 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
         let device = p.lead.map_or(Device::Pad, |i| p.devices[i]);
         let words = match r.part {
             Part::Past => "TWO IS GOING PAST. STAY SMOOTH".into(),
+            Part::Beside | Part::In if device == Device::Touch => "TWO IS BESIDE YOU".into(),
             Part::Beside | Part::In => format!("TWO IS BESIDE YOU. HOLD {} TO LOOK", taps(device)),
             _ => "GOOD. TELL TWO HOW FAST IT LOOKS".into(),
         };

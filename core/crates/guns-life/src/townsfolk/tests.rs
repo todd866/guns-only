@@ -205,8 +205,12 @@ fn do_not_step_into_a_car_already_behind_the_walk() {
 fn kerb_parking() {
     let street = city();
     let mut count = 0;
+    let mut centres = Vec::<V3>::new();
     streets::kerb_cars(&MAP.1,&MAP.2,|w,d,offset,at,heading| {
         assert!(street.parked_near(flat(at)));
+        let p = flat(at);
+        for &q in &centres { assert!((p-q).length_sq()>26.); }
+        centres.push(p);
         let (pt,axis) = MAP.1.along(w,d);
         let forward = V3::from_heading(heading,0.);
         assert!((flat(at)-flat(pt)-V3::UP.cross(forward)*offset.abs()).length()<0.001);
@@ -215,7 +219,7 @@ fn kerb_parking() {
         count+=1;
     });
     println!("{count} kerb cars");
-    assert_eq!(count,1144);
+    assert_eq!(count,1717);
 }
 // The chase camera after the tour's 90 advances at 50 Hz, including
 // snap-to-road, suspension and camera lag. Store it here to avoid an app dependency.
@@ -238,9 +242,15 @@ fn people_in_the_driving_tour() {
         ("city-midtown",4,v3(-38894.4352, 38.2370, -12924.2719),
             [0.70684690, 0.07133230, -0.70020430, 0.07066196],0.94247780,v3(-38903.3137, 35.2238, -12924.1913)),
     ];
+    let mut bays = Vec::new();
+    streets::kerb_cars(&MAP.1,&MAP.2,|_,_,_,[x,z],_| bays.push(v3(x,MAP.0.height(x,z)+1.,z)));
     let mut short = Vec::new();
     for (name,minimum,eye,[w,x,y,z],fov,car) in stops {
         let sight = Sight::new(eye,Quat { w,x,y,z },fov,16./9.);
+        let visible = bays.iter().filter(|&&p| (p-eye).length()<=80. && sight.holds(p,0.) &&
+            (1..180).all(|k| MAP.2.over(point(eye.lerp(p,k as f64/180.)),0.).next().is_none())).count();
+        println!("{name} kerb cars {visible}");
+        if matches!(name,"city-downtown-dusk" | "city-midtown") { assert!(visible>=3,"{name}"); }
         street.drivers(&[],0.);
         street.drivers(&[car],1./120.);
         let bodies = people(&mut street,&sight,215./120.);

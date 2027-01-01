@@ -76,7 +76,7 @@ impl Parked {
 }
 
 /// The nearest of them as cars, and within how many metres of the eye there is no box left.
-pub(super) fn nearest(all: &[Parked], eye: V3, [range, most]: [f64; 2], winter: bool, out: &mut Vec<Body>) -> f64 {
+pub(super) fn nearest(all: &[Parked], taken: &[[f64;2]], eye: V3, [range, most]: [f64; 2], winter: bool, out: &mut Vec<Body>) -> f64 {
     out.clear();
     let mut near: Vec<(f64, &Parked)> = all.iter().map(|p| (p.away(eye), p)).filter(|(d, _)| *d < (range + 1.0) * (range + 1.0)).collect();
     near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -87,7 +87,9 @@ pub(super) fn nearest(all: &[Parked], eye: V3, [range, most]: [f64; 2], winter: 
     while count > 0 && near.get(count).is_some_and(|next| next.0 - near[count - 1].0 < 0.25) {
         count -= 1;
     }
-    out.extend(near[..count].iter().flat_map(|(_, p)| p.bodies(winter)).flatten());
+    // Keep the distance cut unchanged so neither pane reveals a duplicate at the boundary.
+    out.extend(near[..count].iter().filter(|(_,p)| !taken.iter().any(|&[x,z]|
+        p.away(v3(x,0.,z))<0.01)).flat_map(|(_, p)| p.bodies(winter)).flatten());
     match (count, near.get(count)) {
         (0, _) => 0.0,
         (n, Some(next)) => 0.5 * (near[n - 1].0 + next.0),
@@ -110,7 +112,7 @@ mod tests {
         for (range, most) in [(40.0, 60.0), (70.0, 12.0), (2.0, 9.0)] {
             for step in 0..200 {
                 let eye = v3(f64::from(step) * 0.37, 12.0, f64::from(step) * 0.11);
-                let within = nearest(&all, eye, [range, most], true, &mut out);
+                let within = nearest(&all,&[], eye, [range, most], true, &mut out);
                 let models = out.iter().filter(|b| matches!(b.shape, Shape::Car | Shape::Wagon | Shape::Pickup)).count();
                 let hidden = all.iter().filter(|p| p.away(eye).sqrt() < within).count();
                 assert_eq!(models, hidden, "at {step} within {within}");
@@ -122,12 +124,21 @@ mod tests {
     }
 
     #[test]
+    fn a_taken_car_and_its_snow_leave_both_views() {
+        let mut out = Vec::new();
+        for x in [-8.,8.] {
+            nearest(&[car(1.,4)],&[[1.,0.]],v3(x,0.,0.),[40.,9.],true,&mut out);
+            assert!(out.is_empty());
+        }
+    }
+
+    #[test]
     fn snow_lies_only_on_what_has_stood_there_in_winter() {
         let mut out = Vec::new();
         let all = [car(5.0, 0), car(9.0, 4)];
-        nearest(&all, V3::ZERO, [40.0, 9.0], true, &mut out);
+        nearest(&all,&[], V3::ZERO, [40.0, 9.0], true, &mut out);
         assert_eq!(out.iter().filter(|b| b.shape == Shape::CarSnow).count(), 1);
-        nearest(&all, V3::ZERO, [40.0, 9.0], false, &mut out);
+        nearest(&all,&[], V3::ZERO, [40.0, 9.0], false, &mut out);
         assert_eq!(out.len(), 2);
     }
 

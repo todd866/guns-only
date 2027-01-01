@@ -1,9 +1,11 @@
 // Compile the shaders side by side.
 //
-// wgpu asks for a pipeline with `createRenderPipeline`, and a browser compiles those one after another. Nothing is drawn until the last
-// of them is done: 25 s on somebody's first visit, on an M2. `createRenderPipelineAsync` compiles on all the cores. So a pipeline is a
-// stand-in here until its shaders are there, and the page waits for all of them before its first picture.
-//
+// A stand-in lets the browser compile many shaders at once. Wait for the opening set before drawing.
+// Roads, towns and vehicles normally arrive with the full map. If any are used sooner, even for
+// a picture drawn just once, setPipeline calls now() and gets the real pipeline immediately.
+const FULL_MAP = new Set(["roads", "runways", "snow beside the roads", "buildings", "snow on roofs", "life"]);
+const deferred = [];
+
 // Later on, what the scene draws for every picture is left out until its shader is there. Anything else may be drawn once and kept,
 // so it is compiled when it is needed.
 const SCENE = 4; // Samples.
@@ -22,7 +24,7 @@ const waiting = new Set();
 let begun = false, together = 0, alone = 0, left = 0;
 
 /** From here on. Call it before the game asks for its device. */
-export function compileTogether() {
+export function compileTogether(large) {
   const device = GPUDevice.prototype;
   for (const kind of ["Render", "Compute"]) {
     const now = device[`create${kind}Pipeline`], later = device[`create${kind}PipelineAsync`];
@@ -30,13 +32,19 @@ export function compileTogether() {
     device[`create${kind}Pipeline`] = function (wanted) {
       const every = kind === "Render" && wanted.multisample?.count === SCENE;
       if (begun && !every) return now.call(this, wanted);
-      const it = new StandIn(this, wanted, now, every);
-      const done = later.call(this, wanted).then(
-        real => { it.real ??= real; },
-        error => console.error(`[guns] page: no pipeline "${it.label}":`, error.message),
-      ).finally(() => waiting.delete(done));
-      waiting.add(done);
-      together++;
+      const postpone = large && !begun && every && FULL_MAP.has(wanted.label);
+      const it = new StandIn(this, wanted, now, every && !postpone);
+      const compile = () => {
+        if (it.real) return;
+        const done = later.call(this, wanted).then(
+          real => { it.real ??= real; },
+          error => console.error(`[guns] page: no pipeline "${it.label}":`, error.message),
+        ).finally(() => waiting.delete(done));
+        waiting.add(done);
+        together++;
+      };
+      if (postpone) deferred.push(compile);
+      else compile();
       return it;
     };
     const pass = globalThis[`GPU${kind}PassEncoder`].prototype, { setPipeline } = pass;
@@ -61,6 +69,11 @@ export async function compiled(part) {
   for (const one of waiting) one.then(() => part(1 - waiting.size / all));
   while (waiting.size) await Promise.all(waiting);
   begun = true;
+}
+
+/** Start the rest as soon as the first picture has been submitted. */
+export function compileRest() {
+  for (const compile of deferred.splice(0)) compile();
 }
 
 /** How many were asked for together, how many had to be there sooner, and how often something was left out. */

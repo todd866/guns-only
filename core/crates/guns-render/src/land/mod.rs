@@ -328,6 +328,7 @@ pub struct Land {
     pub(crate) panels: Vec<[f32;4]>,
     pub(crate) wash: Vec<(V3, f32, f32)>,
     /// The parked cars that are near enough to be more than boxes.
+    pub taken: Vec<[f64;2]>,
     pub(crate) parked: Vec<guns_life::Body>,
     pub hills: Hills,
     /// Where the sun may soon jump to, when that is known.
@@ -339,7 +340,7 @@ pub struct Land {
     map: &'static Map,
     outer_layouts: [wgpu::BindGroupLayout; 2],
     layout: wgpu::BindGroupLayout,
-    pipelines: InAir<Pipelines>,
+    pipelines: Option<InAir<Pipelines>>,
     uniforms: wgpu::Buffer,
     /// Clamped and slanting, repeating and slanting, clamped and plain.
     samplers: [wgpu::Sampler; 3],
@@ -454,12 +455,14 @@ impl Land {
             panels: Vec::new(),
             tyres: Tyres::default(),
             wash: Vec::with_capacity(WASH),
+            taken: Vec::new(),
             parked: Vec::new(),
             hills: Hills::new(gpu),
             next_sun: None,
             at_once: true,
             map: &maps::CANYON,
-            pipelines: InAir::open(|thick| pipelines(gpu, [frame_layout, &layout, jet_shadows], &maps::CANYON, thick)),
+            // The first map may be different. Both the draft and the finished land use its pipelines.
+            pipelines: None,
             outer_layouts: [frame_layout.clone(), jet_shadows.clone()],
             layout,
             uniforms: device.create_buffer(&wgpu::BufferDescriptor {
@@ -505,9 +508,9 @@ impl Land {
     /// Make ready to draw this map. It takes a moment, so do it before the first picture where that can be;
     /// [`Land::settle`] does it otherwise.
     pub fn expect(&mut self, gpu: &Gpu, map: &'static Map) {
-        if self.map != map {
+        if self.pipelines.is_none() || self.map != map {
             let [frame, jets] = &self.outer_layouts;
-            self.pipelines = InAir::open(|thick| pipelines(gpu, [frame, &self.layout, jets], map, thick));
+            self.pipelines = Some(InAir::open(|thick| pipelines(gpu, [frame, &self.layout, jets], map, thick)));
             self.map = map;
             self.season.snow_line = map.snow_line as f32;
         }
@@ -516,7 +519,9 @@ impl Land {
     /// See [`InAir`].
     pub(crate) fn suit(&mut self, gpu: &Gpu, thick: bool) {
         let ([frame, jets], layout, map) = (&self.outer_layouts, &self.layout, self.map);
-        self.pipelines.suit(thick, |thick| pipelines(gpu, [frame, layout, jets], map, thick));
+        if let Some(set) = &mut self.pipelines {
+            set.suit(thick, |thick| pipelines(gpu, [frame, layout, jets], map, thick));
+        }
     }
 
     /// Takes a second or two, so do it behind a loading screen. Until then nothing is drawn.
@@ -529,7 +534,6 @@ impl Land {
     /// Show land that has arrived. `scenery` is the file scenery/scenery.gws, and `built` the map's roads and
     /// towns, if what was laid of them is in the arrival.
     pub fn settle(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>) -> Result<(), LandError> {
-        self.expect(gpu, arrival.map());
         self.wait(gpu, arrival, scenery, built)?;
         self.change(gpu);
         Ok(())
@@ -538,6 +542,7 @@ impl Land {
     /// The same without showing it yet: grow its trees with [`Land::grow`], and then [`Land::change`] costs no more
     /// than any other picture.
     pub fn wait(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>) -> Result<(), LandError> {
+        self.expect(gpu, arrival.map());
         self.waiting = Some(Loaded::new(gpu, arrival, scenery, built, self)?);
         Ok(())
     }
@@ -737,7 +742,8 @@ impl Land {
             gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&rows));
             b.made.choose(&view, budget, &b.middles, above_ground, self.season.winter > 0.0);
             b.buildings.choose(&view, budget, &b.middles);
-            within = parked::nearest(&b.buildings.parked, eye, budget.parked, self.season.winter > 0.5, &mut self.parked);
+            b.buildings.vacancies(gpu,&b.middles,&self.taken);
+            within = parked::nearest(&b.buildings.parked,&self.taken, eye, budget.parked, self.season.winter > 0.5, &mut self.parked);
             if self.season.winter > 0.05 && above_ground < budget.roofs[0] {
                 b.buildings.roofs.nearest(&b.middles, eye, budget.roofs, &mut self.snowed_under);
                 gpu.queue.write_buffer(&self.blankets, 0, bytemuck::cast_slice(&self.snowed_under));
@@ -833,6 +839,7 @@ impl Land {
     /// Everything that hides what is behind it, nearest first. `jet_shadows` is what falls on it.
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>, jet_shadows: &wgpu::BindGroup) {
         let Some(l) = &self.loaded else { return };
+        let pipes = self.pipelines.as_ref().expect("loaded land has pipelines");
         pass.set_bind_group(1, &l.group, &[]);
         pass.set_bind_group(2, jet_shadows, &[]);
         if !l.crowd.draws.is_empty() {
@@ -843,15 +850,15 @@ impl Land {
             for batch in &l.crowd.draws {
                 if set != Some(batch.fade) {
                     set = Some(batch.fade);
-                    pass.set_pipeline(&self.pipelines.scenery[batch.fade as usize]);
+                    pass.set_pipeline(&pipes.scenery[batch.fade as usize]);
                 }
                 pass.draw_indexed(batch.indices.clone(), 0, batch.rows.clone());
             }
         }
         if let Some(b) = &l.built {
-            b.buildings.draw(pass, &self.pipelines.buildings);
+            b.buildings.draw(pass, &pipes.buildings);
             if !self.snowed_under.is_empty() {
-                pass.set_pipeline(&self.pipelines.roof_snow);
+                pass.set_pipeline(&pipes.roof_snow);
                 pass.set_vertex_buffer(0, self.blankets.slice(..));
                 pass.draw(0..roofs::CORNERS, 0..self.snowed_under.len() as u32);
             }
@@ -859,7 +866,7 @@ impl Land {
         pass.set_vertex_buffer(0, self.patches.slice(..));
         pass.set_index_buffer(self.patch_indices.slice(..), wgpu::IndexFormat::Uint16);
         let count = (self.patch_indices.size() / 2) as u32;
-        for (pipeline, patches) in self.pipelines.ground.iter().zip(&self.frame.tiers) {
+        for (pipeline, patches) in pipes.ground.iter().zip(&self.frame.tiers) {
             if !patches.is_empty() {
                 pass.set_pipeline(pipeline);
                 pass.draw_indexed(0..count, 0, patches.clone());
@@ -867,10 +874,10 @@ impl Land {
         }
         if self.frame.grass > 0 {
             if self.frame.blades > 0 {
-                pass.set_pipeline(&self.pipelines.contact);
+                pass.set_pipeline(&pipes.contact);
                 pass.draw(0..CONTACT, 0..self.frame.blades);
             }
-            pass.set_pipeline(&self.pipelines.grass);
+            pass.set_pipeline(&pipes.grass);
             pass.draw(0..FIELD, 0..self.frame.grass);
             if self.frame.blades > 0 {
                 pass.set_index_buffer(self.blade_indices.slice(..), wgpu::IndexFormat::Uint16);
@@ -878,19 +885,19 @@ impl Land {
             }
         }
         if self.frame.seracs > 0 {
-            pass.set_pipeline(&self.pipelines.seracs);
+            pass.set_pipeline(&pipes.seracs);
             pass.draw(0..6, 0..self.frame.seracs);
         }
         // Over the finished ground, and hidden by all that stands on it.
         if let Some(b) = &l.built {
             if b.made.has_banks() {
-                pass.set_pipeline(&self.pipelines.banks);
+                pass.set_pipeline(&pipes.banks);
                 b.made.draw_banks(pass, &self.squares);
             }
-            pass.set_pipeline(&self.pipelines.made);
+            pass.set_pipeline(&pipes.made);
             b.made.draw(pass, &self.squares);
             if b.made.runways() > 0 {
-                pass.set_pipeline(&self.pipelines.runways);
+                pass.set_pipeline(&pipes.runways);
                 pass.set_vertex_buffer(0, b.strips.slice(..));
                 pass.draw(0..48, 0..b.made.runways());
             }
@@ -900,9 +907,10 @@ impl Land {
     /// Lights, once everything they shine over is there.
     pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>, jet_shadows: &wgpu::BindGroup) {
         let Some(l) = self.loaded.as_ref().filter(|_| self.frame.lamps > 0) else { return };
+        let pipes = self.pipelines.as_ref().expect("loaded land has pipelines");
         pass.set_bind_group(1, &l.group, &[]);
         pass.set_bind_group(2, jet_shadows, &[]);
-        pass.set_pipeline(&self.pipelines.lamps);
+        pass.set_pipeline(&pipes.lamps);
         pass.set_vertex_buffer(0, l.lamps.slice(..));
         pass.draw(0..3, 0..self.frame.lamps);
     }

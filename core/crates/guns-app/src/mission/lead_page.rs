@@ -9,11 +9,17 @@ use guns_core::units::NM;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
 pub(super) fn flying(o: &mut Overlay, v: &View, l: &Lead) {
-    watch(o, l.clock());
+    if let Some(g) = &v.glass {
+        let near = l.off < 16.;
+        crate::glass::flight_cue(o, g, if near { "ON YOUR WING" } else { "ADRIFT" }, !near);
+    } else {
+        watch(o, l.clock());
+    }
     let away = (l.middle() - v.jet.pos).flat().length();
     if away > 0.7 * l.hold.reach {
         bearing(o, v, l.middle() + V3::UP * 40.0, &format!("{} {:.0} NM", l.hold.name, (away / NM).max(1.0)));
     }
+    if v.glass.is_some() { return; }
     let from = o.mark();
     // Two jets from above, four metres to a step, and a ring where he belongs.
     let (x, y) = (o.width - SAFE - 150.0, 160.0);

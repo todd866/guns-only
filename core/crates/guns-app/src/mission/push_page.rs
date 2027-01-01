@@ -12,14 +12,24 @@ pub(super) fn flying(o: &mut Overlay, v: &View, p: &Push) {
     if p.is_moment() {
         return;
     }
-    watch(o, p.watch());
+    if let Some(g) = &v.glass {
+        let time = p.watch().floor() as u32;
+        let mut words = format!("{:02}:{:02}:{:02}", time/3600, time/60%60, time%60);
+        if !p.is_led() {
+            let there = p.at_this_speed(v.jet).round();
+            words.push_str(&format!("   TO GO {:.0}:{:02.0}", (there/60.).floor(), there%60.));
+        }
+        crate::glass::flight_cue(o, g, &words, false);
+    } else {
+        watch(o, p.watch());
+    }
     let over = p.place();
     let away = (over - v.jet.pos).flat().length();
     let far = format!("{} {:.0} NM", p.meeting.name, (away / NM).max(0.0));
     if away > 700.0 {
         bearing(o, v, over + V3::UP * 40.0, &far);
     }
-    if !p.is_led() {
+    if !p.is_led() && v.glass.is_none() {
         // It is a matter of distance and speed, so say what the two come to.
         let from = o.mark();
         let there = p.at_this_speed(v.jet).round();

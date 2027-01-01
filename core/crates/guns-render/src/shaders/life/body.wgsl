@@ -58,7 +58,10 @@ const CHEQUERS = 37u;
   let placed = posed(corner, normal.xyz, pivot, joint, one, 0.0);
   var p = placed.p;
   p.y -= fallen(p.xz);
-  let own = color.rgb * color.rgb * mix(vec3f(1.0), one.tint.rgb * one.tint.rgb, f32(joint.y) / 255.0);
+  var dye = one.tint.rgb * one.tint.rgb;
+  // Street knitwear shares the coat dye, lightened with cream yarn.
+  if (joint.x == 23u && joint.z == 1u) { dye = mix(dye,vec3f(0.85,0.76,0.63),0.22); }
+  let own = color.rgb * color.rgb * mix(vec3f(1.0), dye, f32(joint.y) / 255.0);
   var clip = frame.view_proj * vec4f(p, 1.0);
   // What lies on the ground is a hair nearer than the ground.
   if (joint.x == 11u) { clip.z *= 1.0 + 0.0012 + 0.00003 * length(p); }

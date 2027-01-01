@@ -2879,6 +2879,8 @@ impl App {
         renderer.land.season = self.light_now().season(renderer.land.season);
         renderer.land.clearing(self.wheels.as_deref().and_then(Wheels::settlement));
         renderer.land.leave_out(self.props.missing());
+        renderer.land.taken.clear();
+        if let Some(w) = &self.wheels { renderer.land.taken.extend_from_slice(w.taken()); }
     }
 
     // Both seats share one sky and the same closed stage, even on the first frame.
@@ -3126,7 +3128,9 @@ impl App {
                 if all[0].is_some() || self.couch.people() == 0 {
                     all[0] = Some(*input);
                 }
-                let orders = self.race.as_mut().expect("it is there").read(&all, self.land.as_ref(), dt);
+                // The race itself knows a stick and two levers on glass. The word in the corner is the page's.
+                let orders = if self.glass.is_some() && crate::wheels::menu_tapped(input, self.shape as f32 * HEIGHT, self.glass) { vec![Order::Pause] }
+                    else { self.race.as_mut().expect("it is there").read(&all, self.land.as_ref(), dt) };
                 for order in orders {
                     self.order(order, raw);
                 }
@@ -6484,7 +6488,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(moon)=&self.moon {
             if self.card==Some(Card::Controls) {return moon.controls(display,self.device)}
-            if self.menu.page==Page::Flying {return moon.overlay(display)}
+            if self.menu.page==Page::Flying {return moon.overlay(display,self.glass.as_ref())}
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.space.is_some() {
@@ -6990,6 +6994,11 @@ impl App {
         let mut o = Overlay::new(display);
         let Some(space) = &self.space else { return o };
         let rects = guns_render::panes::cut(display, self.panes());
+        if let Some(g) = &self.glass {
+            let seat = self.link.as_ref().map_or(0, |link| link.seat);
+            crate::mine::space_page::phone(&mut o, space, seat, g, &rects, display.1);
+            return o;
+        }
         crate::mine::space_page::draw_panes(
             &mut o,
             space,

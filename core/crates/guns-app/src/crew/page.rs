@@ -142,7 +142,7 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role, s: &Shown
     let narrow = o.width < 2.*(BROAD+SAFE);
     let broad = BROAD.min(o.width-40.);
     let left = if narrow { (o.width-broad)*0.5 } else if role == Role::Pilot { SAFE } else { o.width-SAFE-broad };
-    let top = if narrow && role == Role::Winch { 202. } else { 72. };
+    let top = if narrow && role == Role::Winch { if s.glass.is_some() { 354. } else { 202. } } else { 72. };
     let tall = 116.;
     sheet::card(o, [left,top], [broad,tall]);
     let ink = place.filter(|_| !gone).map_or(GREY, |i| COLOURS[i]);

@@ -51,7 +51,40 @@ pub fn draw(o: &mut Overlay, space: &Space, facts: Facts, display: (u32, u32)) {
     draw_panes(o, space, &[rect], facts, display);
 }
 
-/// Draw overlays across 1–4 split-screen panes plus shared top mission bar and end cards.
+/// Keep the objective and its direction together on a phone.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn phone(o: &mut Overlay, space: &Space, seat: usize, g: &crate::glass::Glass, rects: &[Rect], height: u32) {
+    let pod = &space.pods[seat];
+    let mid = o.width * 0.5;
+    let k = crate::glass::marks(Some(g));
+    let [_, top, _, foot] = g.clear(o.width);
+    let obj = space.objective_for_pod(seat);
+    let words = match space.stage {
+        RaidStage::Escaped { .. } => "MINE CLEARED".into(),
+        RaidStage::MatchWon { winner, .. } => format!("PLAYER {} WON", winner + 1),
+        RaidStage::Lost => "MINE COLLAPSED".into(),
+        _ if space.kind == SpaceKind::Deathmatch => space.pods.iter().enumerate()
+            .map(|(i,p)| format!("P{}  {}", i+1, p.kills)).collect::<Vec<_>>().join("    "),
+        _ => format!("{}   {}", obj.1, dist_text((obj.0 - pod.ship.pos).length())),
+    };
+    crate::sheet::reading(o, [mid, top+30.*k], k, &words, false);
+    for (i, rect) in rects.iter().enumerate() {
+        let [x,y,w,h] = rect.map(|n| n as f32 * HEIGHT / height.max(1) as f32);
+        let pod = &space.pods[seat+i];
+        let centre = x+w*0.5;
+        if pod.alive {
+            aim_pip(o, centre, y+h*0.5, pod.hit_flash as f32, pod.kill_flash as f32, rects.len()>1);
+        }
+        let dial = [centre, foot.min(y+h)-98.*k];
+        round_glass(o, space, seat+i, dial, 80.*k, space.objective_for_pod(seat+i));
+    }
+    if rects.len()>1 { return; }
+    let hint = if space.time < 5. { "SLIDE TO MOVE" } else if space.time < 10. { "HOLD STILL TO FIRE" }
+        else { "SLIDE A SECOND THUMB TO LOOK" };
+    if space.time < 15. { crate::sheet::cue(o, hint, false, k); }
+}
+
+/// Draw overlays across the panes with a shared mission bar and end cards.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn draw_panes(o: &mut Overlay, space: &Space, rects: &[Rect], facts: Facts, display: (u32, u32)) {
     let k = HEIGHT / display.1.max(1) as f32;
@@ -901,7 +934,7 @@ pub(crate) fn bindings(device: Device) -> &'static [(&'static str, &'static str)
         Device::Touch => &[
             ("LEFT THUMB", "MOVE AHEAD, BACK, SIDEWAYS (LIFT: STOP)"),
             ("RIGHT THUMB", "LOOK. UP IS UP"),
-            ("TAP / BUTTON", "FIRE TOOL"),
+            ("HOLD STILL", "FIRE TOOL"),
         ],
         _ => &[
             ("W / S / A / D", "MOVE AHEAD, BACK, LEFT, RIGHT (LET GO: STOP)"),

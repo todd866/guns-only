@@ -390,6 +390,36 @@ mod tests {
     });
 
     #[test]
+    fn a_kerb_car_stops_a_truck_and_a_walker_until_driven_away() {
+        use super::super::{Person,Target};
+        use guns_core::{V3,v3};
+        let land = &*LAND;
+        let parked = land.built().unwrap().kerb[0];
+        let [x,z] = parked.at;
+        let centre = v3(x,0.,z);
+        let forward = V3::from_heading(parked.heading,0.);
+        let start = centre-forward*10.;
+        let mut w = Wheels::open_world(land);
+        let drive = |w: &mut Wheels| {
+            w.stand([start.x,start.z],parked.heading,land);
+            w.car.vel = forward*10.;
+            for _ in 0..180 { w.tick(land,None,&[]); }
+            (w.car.pos-centre).dot(forward)
+        };
+        assert!(drive(&mut w)< -2.);
+        assert!(w.car.speed()<1.);
+        let mut walker = Person::at([start.x,start.z],parked.heading,land);
+        for _ in 0..480 { walker.tick([forward.x,forward.z],&w.near,&[],land,None); }
+        assert!(((walker.pos-centre).dot(forward)+2.67).abs()<0.1);
+        w.stand([start.x,start.z],parked.heading,land);
+        w.board(0,Target::Lot(parked.at,parked.heading),land,&DeviceInput::default());
+        assert!(w.car.att.forward().dot(forward)>0.99);
+        assert!(!w.near.solids.iter().any(|s| s.at==parked.at));
+        w.world.as_mut().unwrap().fleet.clear();
+        assert!(drive(&mut w)>2.);
+    }
+
+    #[test]
     fn ring_reaches_every_sign_from_every_other_without_covering_a_car() {
         let mut w = Wheels::free_drive(&*LAND,None);
         w.add_second_player(&*LAND);

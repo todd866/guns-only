@@ -3,7 +3,7 @@ import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
-import { compileTogether, compiled, counts } from "./pipelines.js";
+import { compileRest, compileTogether, compiled, counts } from "./pipelines.js";
 import { Sound } from "./sound.js";
 import { tracking } from "./tracking.js";
 import { Tilt } from "./tilt.js";
@@ -136,11 +136,52 @@ async function prepareCockpit(ask) {
   return [f.cockpit, color, detail];
 }
 
+const none = () => new Uint8Array(0);
+
+// A separate worker keeps the draft out of the queue behind clouds and cockpit skins.
+// A stalled download must still let the pilot fly. In that case frame() takes over the uploads.
+function prepareValley(game, module, map) {
+  const scenery = load(["scenery"]);
+  const files = Promise.all([scenery, load([`draft-${map}`])]);
+  let opening = true;
+  const ready = files.then(async ([trees, f]) => {
+    const worker = helper(module);
+    try {
+      worker.onPiece((which, bytes) => {
+        game.landPart(which, bytes);
+        if (opening) game.prepareDraft();
+      });
+      const sun = game.land(true, trees.scenery, none(), none());
+      await worker.ask("land", f[`draft-${map}`], none(), none(), sun);
+    } finally {
+      worker.end();
+    }
+    while (game.arriving()) {
+      if (opening) game.prepareDraft();
+      if (game.arriving()) await nextPicture();
+    }
+    console.log(`[guns] page: a draft of the land is ready after ${since()}`);
+  });
+  ready.catch(() => {}); // Report failures with the other downloads.
+  return {
+    scenery, ready,
+    async beforeFlight() {
+      // Bound the wait for the network alone. Once the files are here, finish the upload.
+      const downloaded = await Promise.race([
+        files.then(() => true, () => false),
+        new Promise(resolve => setTimeout(() => resolve(false), 2000)),
+      ]);
+      if (downloaded) await ready.catch(() => {});
+      opening = false;
+    },
+  };
+}
+
 /**
  * Everything the first flight did without, brought in behind it. All at once is soonest. With a `room` to keep
  * within it, decode one asset group at a time to keep the working copies separate.
  */
-async function bringTheRest(game, module, first, room, map, light, early) {
+async function bringTheRest(game, module, first, room, map, light, early, valley) {
   let { ask, end, onPiece } = first;
   if (room?.deaths) light = null;
   const jet = async () => {
@@ -165,42 +206,28 @@ async function bringTheRest(game, module, first, room, map, light, early) {
     await nextPicture();
     game.heavies(...names.map(name => f[name]));
   };
-  const none = () => new Uint8Array(0);
-  // They go to the graphics card as they come, so that the whole of it is never here at once.
   const landPart = (which, bytes) => game.landPart(which, bytes);
   onPiece(landPart);
-  const scenery = load(["scenery"]);
-  scenery.catch(() => {}); // The draft may fail before settle gets to await this.
+  const scenery = valley?.scenery ?? load(["scenery"]);
+  scenery.catch(() => {});
   const settled = async () => { while (game.arriving()) await nextPicture(); };
-  /** Works out some land and hands it over. */
-  const settle = async (draft, world, roads, towns) => {
-    // What came before has to be on the card first.
-    await settled();
-    const sun = game.land(draft, (await scenery).scenery, roads, towns);
-    // Handing them to the other thread takes them from this one.
-    await ask("land", world, roads.slice(), towns.slice(), sun);
-  };
-  // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
-  const draft = async () => {
-    const f = await load([`draft-${map}`]);
-    await settle(true, f[`draft-${map}`], none(), none());
-    console.log(`[guns] page: a draft of the land is ready after ${since()}`);
-  };
   const land = async () => {
     const built = [`roads-${map}`, `towns-${map}`].filter(name => FILES[name]);
     const f = await load([`world-${map}`, ...built]);
     console.log(`[guns] page: the land is here after ${since()}`);
-    await settle(false, f[`world-${map}`], ...built.length ? built.map(name => f[name]) : [none(), none()]);
+    await settled();
+    const [roads, towns] = built.length ? built.map(name => f[name]) : [none(), none()];
+    const sun = game.land(false, (await scenery).scenery, roads, towns);
+    await ask("land", f[`world-${map}`], roads.slice(), towns.slice(), sun);
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
   if (!room) {
     // The draft has to reach the card before the full map. An aircraft can
     // finish independently, even if the map fails. Keep the worker until all finish.
     const seat = early && cockpit();
-    const valley = draft();
-    const later = valley.catch(() => {});
+    const later = valley.ready.catch(() => {});
     const results = await Promise.allSettled([
-      seat ?? later.then(cockpit), valley.then(land), later.then(jet), later.then(heavies),
+      seat ?? later.then(cockpit), valley.ready.then(land), later.then(jet), later.then(heavies),
     ]);
     end();
     const failed = results.find(result => result.status === "rejected");
@@ -289,18 +316,19 @@ async function main() {
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
-  compileTogether();
+  compileTogether(large);
   const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], light, f["jet-light-color"], f["jet-light-planes"]);
   // The words. Without them the page still flies, in the line lettering.
   if (FILES.lettering) game.lettering(f.lettering);
-  // Prepare the seat while the worker makes the clouds. Never wait for it
-  // to fly. Phones and outside views keep the terrain first.
+  // Queue the cockpit first so a stalled draft cannot occupy every download slot ahead of it.
   let early = large && inside ? prepareCockpit(help.ask) : null;
+  let valley = large ? prepareValley(game, module, map) : null;
   early?.catch(() => {}); // Report a failure with the rest after the first picture.
   console.log(`[guns] page: the graphics card is ready after ${since()}`);
   const [grown] = await Promise.all([clouds, compiled(part => { bar.style.width = `${50 + 50 * part}%`; })]);
   if (grown) game.clouds(...grown);
   console.log(`[guns] page: the clouds and the shaders are ready after ${since()}`);
+  if (valley) await valley.beforeFlight();
   game.rehearse();
 
   if (room?.deaths) game.outside();
@@ -471,10 +499,11 @@ async function main() {
       const { together, alone, left } = counts();
       console.log(`[guns] page: ${together} shaders were compiled together and ${alone} alone, ${left} left out`);
       console.log(`[guns] page: flying after ${since()}, ${all} bytes`);
-      bringTheRest(game, module, help, room, map, light, early).then(
+      compileRest();
+      bringTheRest(game, module, help, room, map, light, early, valley).then(
         () => console.log(`[guns] page: everything is here after ${since()}`),
         error => console.error("[guns] page: flying on without the rest:", error));
-      early = light = null;
+      valley = early = light = null;
     }
     requestAnimationFrame(picture);
   };

@@ -34,6 +34,8 @@ pub struct Block {
 }
 
 impl Block {
+    pub(super) fn car(&self) -> bool { matches!(self.build,CAR | CABIN) }
+
     pub(super) fn square(&self) -> usize {
         usize::from(self.square & 1023)
     }
@@ -81,6 +83,8 @@ pub struct Square {
 
 pub struct Buildings {
     rows: wgpu::Buffer,
+    car_rows: Vec<(usize,Block)>,
+    taken: Vec<[f64;2]>,
     indices: wgpu::Buffer,
     /// About how wide each looks, metres.
     sizes: Vec<f32>,
@@ -328,6 +332,8 @@ impl Buildings {
     pub fn new(gpu: &Gpu, laid: &mut Laying) -> Option<Buildings> {
         Some(Buildings {
             rows: laid.rows.take()?,
+            car_rows: std::mem::take(&mut laid.car_rows),
+            taken: Vec::new(),
             indices: filled(gpu, "building corners", wgpu::BufferUsages::INDEX, &indices()),
             sizes: std::mem::take(&mut laid.sizes),
             squares: std::mem::take(&mut laid.groups),
@@ -335,6 +341,23 @@ impl Buildings {
             roofs: Roofs::new(std::mem::take(&mut laid.roofs)),
             draws: Default::default(),
         })
+    }
+
+    pub(super) fn vacancies(&mut self, gpu: &Gpu, middles: &[V3], taken: &[[f64;2]]) {
+        if self.taken == taken { return; }
+        for &(index,mut block) in &self.car_rows {
+            let at = middles[block.square()];
+            let [x,_,z] = block.place();
+            let missing = |list: &[[f64;2]]| list.iter().any(|p|
+                (at.x+x-p[0]).abs()<0.1 && (at.z+z-p[1]).abs()<0.1);
+            let gone = missing(taken);
+            if gone != missing(&self.taken) {
+                if gone { block.height = 0; }
+                gpu.queue.write_buffer(&self.rows,(index*size_of::<Block>()) as u64,bytemuck::bytes_of(&block));
+            }
+        }
+        self.taken.clear();
+        self.taken.extend_from_slice(taken);
     }
 
     /// Choose the squares in view, nearest first, and in each only what is large enough to see.

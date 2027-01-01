@@ -52,6 +52,7 @@ struct Group {
 #[derive(Default)]
 pub(crate) struct Street {
     towns: Option<Arc<Towns>>,
+    pub kerb: crate::trips::Parking,
     parked: BTreeMap<[i32;2], Vec<V3>>,
     // Minimum distance from a camera cell, way and group within it.
     views: BTreeMap<[i32;2], Vec<(f64,usize,usize)>>,
@@ -71,6 +72,7 @@ impl Street {
         self.blocks.clear();
         self.views.clear();
         self.parked.clear();
+        self.kerb.clear();
         for lot in towns.lots.iter().filter(|l| streets::has_cars(l)) {
             for triangle in lot.corners.as_chunks::<3>().0 {
                 streets::parked_cars(triangle, roads, |at,_| {
@@ -79,7 +81,8 @@ impl Street {
                 });
             }
         }
-        streets::kerb_cars(roads,&towns,|_,_,_,at,_| {
+        streets::kerb_cars(roads,&towns,|w,d,offset,at,_| {
+            self.kerb.entry(w).or_default().push((d,offset));
             let p = flat(at);
             self.parked.entry(cell(p)).or_default().push(p);
         });
@@ -516,8 +519,9 @@ impl Group {
         }
         let shift = if self.errand == Errand::Wait && i == 0 { 0.045*sin(t*2.) } else { 0. };
         let flags = moving as u8 + 2*street.falling as u8 + 4*bag as u8 + 8*shovel as u8 + 16*jet.is_some() as u8;
+        // Five steps along the twelve coats: no two who stand together wear the same.
         Some(Body { shape: Shape::Person, at, turn: Quat::from_heading_pitch_bank(way.heading(),0.,shift),
-            scale: scale as f32, tint: COATS[(me(14)*12.) as usize % 12],
+            scale: scale as f32, tint: COATS[((pick(self.seed,0,14)*12.) as usize+i as usize*5) % 12],
             pose: [phase as f32,-4.-f32::from(flags),right as f32,left as f32],
             vel: if moving { self.along*(speed*sign) } else { V3::ZERO } })
     }

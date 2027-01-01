@@ -19,7 +19,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, f: &Flypast) {
     if f.over.is_some() {
         return;
     }
-    watch(o, f.clock());
+    if v.glass.is_none() { watch(o, f.clock()); }
     let away = (f.fair() - v.jet.pos).flat().length();
     if away < TWO {
         flags(o, v, f);
@@ -27,6 +27,13 @@ pub(super) fn flying(o: &mut Overlay, v: &View, f: &Flypast) {
     let from = o.mark();
     let x = o.width * 0.5;
     let (now, asked) = (to_kt(v.jet.cas), f.asked());
+    if let Some(g) = &v.glass {
+        crate::glass::flight_cue(o, g, &format!("HOLD {asked:.0} KNOTS"), false);
+        if away > TWO {
+            bearing(o, v, f.fair() + V3::UP * 30.0, &format!("{} {:.0} NM", f.show.name, (away / NM).max(1.0)));
+        }
+        return;
+    }
     let right = (now - asked).abs() < 6.0;
     o.text("YOUR SPEED", [x - 118.0, 120.0], Align::Middle, 17.0, QUIET);
     o.text(&format!("{now:.0}"), [x - 118.0, 172.0], Align::Middle, 44.0, if right { GREEN } else { WHITE });
@@ -66,7 +73,10 @@ fn flags(o: &mut Overlay, v: &View, f: &Flypast) {
 /// The song from its first note to its last, how much of it is sung, and where in it the jets arrive.
 fn ribbon(o: &mut Overlay, v: &View, f: &Flypast) {
     let from = o.mark();
-    let (left, y) = (SAFE, HEIGHT - 34.0);
+    let (left, y) = v.glass.as_ref().map_or((SAFE, HEIGHT - 34.), |g| {
+        let [l, _, r, b] = g.clear(o.width);
+        (l.max(o.width-r).max(SAFE), b-16.)
+    });
     // The last note is short of the edge, because it is possible to miss it.
     let long = (o.width - 2.0 * SAFE) * 0.90;
     let at = |t: f64| left + long * t as f32;
@@ -90,6 +100,13 @@ fn ribbon(o: &mut Overlay, v: &View, f: &Flypast) {
     let line = crate::words::shown(words);
     let words: &str = &line;
     // On a phone held upright a line can be longer than the ribbon: it stands in the middle then, as large as the glass allows.
+    if v.glass.is_some() {
+        let size = (24.*crate::glass::marks(v.glass.as_ref())).min((o.width-40.)/Overlay::text_width(words,1.).max(1.));
+        let x = if o.width < HEIGHT { o.width*0.5 } else { left+Overlay::text_width(words,size)*0.5 };
+        o.where_clear(|o| o.text(words,[x,y-46.],Align::Middle,size,DOT));
+        o.shade_since(from, EDGE);
+        return;
+    }
     let size = 24.0 * ((o.width - 40.0) / Overlay::text_width(words, 24.0)).min(1.0);
     let wide = Overlay::text_width(words, size);
     let last = at(1.0) - wide - 50.0;

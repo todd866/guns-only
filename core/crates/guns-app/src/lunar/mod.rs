@@ -164,6 +164,9 @@ impl Trip {
     pub(crate) fn diagram(&self,device:Device,seat:usize)->&'static [(&'static str,&'static str)] {
         let remote=device==Device::Remote;
         if self.launch>0. {return &[]}
+        if device==Device::Touch {
+            return if self.landed {bindings(device)}else{&[("SLIDE","STEER"),("SLIDE UP","SLOW DESCENT")]};
+        }
         if !self.landed {
             return match (remote,self.players,seat) {
                 (true,2,0)=>&[("RING","STEER")],
@@ -473,6 +476,7 @@ fn launch(full:bool,paired:bool,first:bool,second:bool)->bool {
 
 pub(crate) fn bindings(device:Device)->&'static [(&'static str,&'static str)] {
     match device {
+        Device::Touch=>&[("SLIDE","DRIVE"),("HOLD STILL","DRILL / UNLOAD / BOARD")],
         Device::Keyboard=>&[("WASD","DRIVE"),("J","HOP"),("SPACE","BRAKE"),("HOLD G","FOLLOW ARROW"),("HOLD ENTER","DRILL / UNLOAD / BOARD")],
         Device::Remote=>&[("RING","DRIVE"),("HOLD PLAY","FOLLOW ARROW"),("HOLD CLICK","DRILL / UNLOAD / BOARD")],
         _=>&[("LEFT STICK","STEER"),("RIGHT STICK","LOOK"),("RT / LT","GO / REVERSE"),("B","BRAKE"),("Y","HOP"),
