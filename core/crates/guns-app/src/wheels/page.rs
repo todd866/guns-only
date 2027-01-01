@@ -56,10 +56,38 @@ pub fn menu_box(wide: f32, g: &Glass) -> [f32; 4] {
 }
 
 fn prompt_strip(o: &mut Overlay, words: &str, [mid, baseline]: [f32; 2], width: f32, h: f32, ink: [f32; 4]) {
-    let size = h * ((width * 0.87 - 36.0) / Overlay::text_width(words, h)).min(1.0);
-    let span = Overlay::text_width(words, size) + 36.0;
-    sheet::card(o, [mid - span * 0.5, baseline - size - 12.0], [span, size + 26.0]);
-    o.text(words, [mid, baseline], Align::Middle, size, ink);
+    let parts = actions(words);
+    let size = h * ((width * 0.87 - 36.0) / actions_width(&parts, h)).min(1.0);
+    let wide = actions_width(&parts, size);
+    sheet::card(o, [mid - wide * 0.5 - 18.0, baseline - size - 12.0], [wide + 36.0, size + 26.0]);
+    draw_actions(o, &parts, [mid - wide * 0.5, baseline], size, ink);
+}
+
+// "LB MY CAR   X GAMES": three spaces part the actions, and a key stands first in its own. What is no key is words.
+fn actions(words: &str) -> Vec<(&str, &str)> {
+    words.split("   ").map(str::trim).filter(|part| !part.is_empty()).map(|part| match part.split_once(' ') {
+        Some((on, what)) if matches!(on, "A" | "B" | "X" | "Y" | "L" | "R" | "LB" | "RB" | "LT" | "RT" | "D-PAD" | "MENU"
+            | "UP" | "DOWN" | "LEFT" | "RIGHT" | "CLICK" | "PLAY" | "RING"
+            | "ENTER" | "SPACE" | "ARROWS" | "G" | "H" | "S" | "W") => (on, what.trim()),
+        _ => ("", part),
+    }).collect()
+}
+
+const BETWEEN: f32 = 1.1;
+
+fn actions_width(parts: &[(&str, &str)], size: f32) -> f32 {
+    let caps: f32 = parts.iter().filter(|(on,_)| !on.is_empty()).map(|(on,_)| sheet::cap_width(on,size/26.)+0.4*size).sum();
+    caps + parts.iter().map(|(_,what)| Overlay::text_width(what,size)).sum::<f32>() + BETWEEN*size*(parts.len().max(1)-1) as f32
+}
+
+// Each key as it is drawn on every other page, and its action beside it in white. Other words have the ink.
+fn draw_actions(o: &mut Overlay, parts: &[(&str, &str)], [mut x, baseline]: [f32; 2], size: f32, ink: [f32; 4]) {
+    let k = size/26.;
+    for &(on, what) in parts {
+        if !on.is_empty() { x += sheet::cap(o,[x,baseline-size*0.36-20.*k],k,on,true)+0.4*size; }
+        o.text(what,[x,baseline],Align::Left,size,if on.is_empty() { ink } else { WHITE });
+        x += Overlay::text_width(what,size)+BETWEEN*size;
+    }
 }
 
 // Use the same line weight and local coordinates for each small instrument.
@@ -69,15 +97,19 @@ fn glyph(o: &mut Overlay, [x,y]: [f32;2], k: f32, ink: [f32;4], points: &[[f32;2
 }
 
 fn tank_key(o:&mut Overlay,device:Device,[x,y]:[f32;2]) {
-    let chord = match device {
-        Device::Keyboard => "T",
-        Device::Remote => "LEFT + PLAY",
-        Device::Pad => "LT + Y",
+    let chord: &[&str] = match device {
+        Device::Keyboard => &["T"],
+        Device::Remote => &["LEFT", "PLAY"],
+        Device::Pad => &["LT", "Y"],
         _ => return,
     };
-    let left = x-Overlay::text_width(chord,21.)-64.;
-    sheet::card(o, [left-14.,y-22.], [x-left+24.,46.]);
-    o.text(chord,[left,y+8.],Align::Left,21.,WHITE);
+    let caps = chord.iter().map(|on| sheet::cap_width(on,0.9)).sum::<f32>()+24.*(chord.len()-1) as f32;
+    let mut left = x-caps-64.;
+    sheet::card(o, [left-10.,y-24.], [x-left+20.,48.]);
+    for (n,on) in chord.iter().enumerate() {
+        if n>0 { o.text("+",[left+12.,y+8.],Align::Middle,21.,WHITE); left += 24.; }
+        left += sheet::cap(o,[left,y-18.],0.9,on,true);
+    }
     glyph(o,[x-27.,y],1.,GOLD,&[[-17.,3.],[14.,3.],[9.,11.],[-12.,11.],[-17.,3.]]);
     glyph(o,[x-27.,y],1.,GOLD,&[[-10.,3.],[-7.,-6.],[5.,-6.],[10.,3.]]);
     glyph(o,[x-27.,y],1.,GOLD,&[[6.,-4.],[22.,-10.]]);
@@ -98,14 +130,14 @@ fn base_join(o: &mut Overlay) {
     // controls with the other actions on displays too narrow for two columns.
     let side = o.width>=1560.;
     let span = if side { o.width*0.47-SAFE } else { o.width*0.87 };
-    let words = "A ON PAD   CLICK ON REMOTE";
-    let size = 26_f32.min((span-36.)/Overlay::text_width(words,1.));
-    let width = Overlay::text_width(words,size)+36.;
+    let keys = actions("A PAD   CLICK REMOTE");
+    let size = 26_f32.min((span-36.)/actions_width(&keys,1.));
+    let width = actions_width(&keys,size)+36.;
     let x = if side { SAFE } else { (o.width-width)*0.5 };
-    let top = if side { 86. } else { HEIGHT-250.-2.*size-36. };
-    sheet::card(o, [x,top], [width,2.*size+36.]);
+    let top = if side { 86. } else { HEIGHT-250.-2.*size-52. };
+    sheet::card(o, [x,top], [width,2.*size+52.]);
     o.text("P2 JOIN",[x+18.,top+12.+size],Align::Left,size,GOLD);
-    o.text(words,[x+18.,top+24.+2.*size],Align::Left,size,WHITE);
+    draw_actions(o,&keys,[x+18.,top+33.+2.*size],size,WHITE);
 }
 
 fn map_icon(o: &mut Overlay, at: [f32;2], k: f32) {
@@ -218,6 +250,7 @@ fn way_out_beside(w: &Wheels) -> bool {
 fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
     for seat in 0..w.panes() {
         let Some((device, which, strip, learned, stuck, part)) = driver(w, seat) else { continue };
+        if asked(w, seat) { continue }
         let band = band(o, w.panes(), seat);
         let k = if band[3] < HEIGHT - 1.0 { 0.74 } else { 1.0 };
         // On glass the pedals have their own columns, and the strips keep to the middle.
@@ -225,7 +258,7 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
         let dials = if glass.is_some() { 0.0 } else if w.panes() > 1 { 40.0 } else { 330.0 * k };
         if w.strip.steering(seat).is_some() && !strip.shown() { continue }
         if strip.shown() {
-            let layout = cars::draw_strip(o, band, dials, glass.is_some(), device, which);
+            let layout = cars::draw_strip(o, band, dials, glass.is_some(), device, which, strip);
             if seat == 0 {
                 w.strip_at.set(Some(layout));
             }
@@ -349,15 +382,12 @@ fn door(o: &mut Overlay, at: [f32;2], k: f32) {
 
 fn walking_controls(device: Device) -> &'static str {
     match device {
-        Device::Remote => "RING  MOVE",
-        Device::Keyboard => "ARROWS  MOVE",
-        _ => "L  MOVE    R  LOOK",
+        Device::Remote => "RING MOVE",
+        Device::Keyboard => "ARROWS MOVE",
+        _ => "L MOVE   R LOOK",
     }
 }
 
-fn device_label(device: Device) -> &'static str {
-    match device { Device::Remote => "REMOTE", Device::Keyboard => "KEYS", _ => "PAD" }
-}
 
 pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
     if w.explore.fade_in > 0. { o.panel([0.;2],[o.width,HEIGHT],0.,[0.,0.,0.,(w.explore.fade_in/0.35) as f32]); }
@@ -373,6 +403,13 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
         road_book(o, w);
         return;
     }
+    let mut racing = false;
+    for seat in 0..w.panes().min(2) {
+        let [left,top,right,bottom] = band(o,w.panes(),seat);
+        let k = ((right-left)/640.).min((bottom-top)/720.).min(1.);
+        racing |= w.kart_card(seat,o,[left+42.*k,top+44.*k],k);
+    }
+    if racing { return }
     // A staged driver watches the lamps. Keep the other pane usable even if only one driver has stopped.
     for seat in 0..w.panes() {
         if let Some((time,best)) = w.strip_time(seat) {
@@ -399,7 +436,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
         let device = ground.map_or(w.device, |c| c.device);
         if walking {
             let from = o.mark();
-            let title = format!("P{}   {}   {}", seat+1, device_label(device), walking_controls(device));
+            let title = format!("P{}   {}", seat+1, walking_controls(device));
             prompt_strip(o, &title, [mid,y as f32+82.], width as f32, 25., ink);
             let car = if seat == 0 { w.prompt() } else { w.nearby_car(1).map(|(_,label)|label) };
             let hint = w.hint(seat, device, true, car);
@@ -470,13 +507,14 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             (x as f32 + width as f32 * 0.5, (y + height) as f32 - 100.0)
         };
         if w.craft().is_some() && (w.device==Device::Touch || w.frame().player.vel.length() < 0.8) {
-            let label = match w.device { Device::Touch => "RETURN TO CAR", Device::Pad => "Y   RETURN TO CAR",
-                Device::Remote => "UP   RETURN TO CAR", _ => "X   RETURN TO CAR" };
+            let label = match w.device { Device::Touch => "RETURN TO CAR", Device::Pad => "Y RETURN TO CAR",
+                Device::Remote => "UP RETURN TO CAR", _ => "X RETURN TO CAR" };
             let [x,y,r,b] = action_box(o.width,v.glass);
             let (mid, y) = if w.panes() == 2 { first_action(o.width) } else { ((x+r)*0.5, y) };
             let h = if w.panes() == 2 { 52.0 } else { b-y };
             sheet::card(o, [mid-196.0,y], [392.0,h]);
-            o.text(label,[mid,y+h*0.5+11.0],Align::Middle,23.0,WHITE);
+            let label = actions(label);
+            draw_actions(o,&label,[mid-actions_width(&label,23.)*0.5,y+h*0.5+9.],23.,WHITE);
         }
         if w.prompt().is_some() && w.car.vel.length() < 0.6 {
             let right = if w.panes()==2 {
@@ -496,10 +534,10 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
         if w.at_base() {
             tank_key(o,w.device,[o.width-SAFE,260.]);
             let prompt = match w.device {
-                Device::Remote => "PLAY   FLY",
-                Device::Keyboard => "G   FLY",
-                Device::Pad => "X   FLY      Y   HATCHER PASS 4X4",
-                _ => "X   FLY",
+                Device::Remote => "PLAY FLY",
+                Device::Keyboard => "G FLY",
+                Device::Pad => "X FLY   Y HATCHER PASS 4X4",
+                _ => "X FLY",
             };
             prompt_strip(o,prompt,[o.width*0.5,HEIGHT-177.],o.width,26.,GOLD);
         }
@@ -552,19 +590,19 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
 
     if !full_map && let Some(prompt) = w.prompt() {
         let button = match (w.device, w.is_walking()) {
-            (Device::Pad, _) => "Ⓐ",
-            (Device::Remote, true) => "MIDDLE",
+            (Device::Pad, _) => "A",
+            (Device::Remote, true) => "CLICK",
             (Device::Remote, false) => "UP",
-            (Device::Touch, _) => "TAP",
+            (Device::Touch, _) => "",
             _ => "ENTER",
         };
-        let words = if w.device == Device::Touch { prompt.to_string() } else { format!("{button}: {prompt}") };
+        let parts = [(button,prompt)];
         let box_ = action_box(o.width, v.glass);
-        let size = (28.0 * k).min(28.0 * k * (o.width - 60.0) / Overlay::text_width(&words, 28.0 * k).max(1.0));
-        let wide = Overlay::text_width(&words, size) + 44.0 * k;
+        let size = (28.0 * k).min(28.0 * k * (o.width - 60.0) / actions_width(&parts, 28.0 * k).max(1.0));
+        let wide = actions_width(&parts, size) + 44.0 * k;
         let middle = 0.5 * o.width;
         sheet::card(o, [middle - 0.5 * wide, box_[1]], [wide, box_[3] - box_[1]]);
-        o.text(&words, [middle, box_[1] + 0.67 * (box_[3] - box_[1])], Align::Middle, size, WHITE);
+        draw_actions(o, &parts, [middle - 0.5 * wide + 22.0 * k, 0.5 * (box_[1] + box_[3]) + 0.36 * size], size, WHITE);
     }
     if !w.is_walking() && !full_map {
         let who = Who { place: 0, device: w.device, plain: false, comfort: &Default::default(), scale: k };
@@ -580,7 +618,6 @@ fn game_board(o: &mut Overlay, area: [f32; 4], seat: usize, w: &Wheels, device: 
     let Some((choices, selected, simultaneous)) = games.list(seat) else { return };
     let [x,y,width,height] = area;
     let accent = crate::crew::page::COLOURS[seat];
-    let navy = [0.009,0.025,0.039,0.96];
     let scale = ((width*0.90)/610.).min((height-220.)/(40.*(choices.len() as f32+1.)+8.).max(396.)).min(1.);
     let span = 610.*scale;
     let left = x + (width-span)*0.5;
@@ -596,27 +633,17 @@ fn game_board(o: &mut Overlay, area: [f32; 4], seat: usize, w: &Wheels, device: 
             else if seat==0 { "X CATCH UP TO P2" } else { "X CATCH UP TO P1" }
         } else { "PLAY TOGETHER" };
     let size = |text: &str, h: f32| scale*h.min(550./Overlay::text_width(text,1.));
-    o.panel([left,top],[span,row*(choices.len() as f32+1.)+8.*scale],7.*scale,navy);
+    sheet::glass(o,[left,top],[span,row*(choices.len() as f32+1.)+8.*scale],1.12);
     o.text(heading,[left+inset,top+34.*scale],Align::Left,size(heading,23.),accent);
     if games.offers_drive() && !simultaneous && device == Device::Pad {
-        o.text("Y  4X4",[left+span-inset,top+34.*scale],Align::Right,22.*scale,WHITE);
+        let drive = [("Y","4X4")];
+        draw_actions(o,&drive,[left+span-inset-actions_width(&drive,22.*scale),top+33.*scale],22.*scale,WHITE);
     }
     for (n,game) in choices.iter().enumerate() {
         let label = games.label(*game);
         let y = top+(n+1) as f32*row;
-        let active = n==selected;
-        if active {
-            o.panel([left+6.*scale,y],[span-12.*scale,row],3.*scale,accent);
-        }
-        let text = if active { navy } else { WHITE };
-        let baseline = y+row*0.5+12.*scale;
-        o.text(label,[left+inset,baseline],Align::Left,size(label,25.),text);
-        if active {
-            let tip = [left+span-inset,y+row*0.5];
-            for sign in [-1.,1.] {
-                o.line([tip[0]-11.*scale,tip[1]+sign*11.*scale],tip,4.*scale,text);
-            }
-        }
+        let ink = sheet::row(o,[left+6.*scale,y,left+span-6.*scale,y+row],n==selected);
+        o.text(label,[left+inset,y+row*0.5+9.*scale],Align::Left,size(label,25.),ink);
     }
 }
 
@@ -646,6 +673,11 @@ fn partner(o: &mut Overlay, [mid, y]: [f32; 2], other: usize, metres: f64, [dx,d
 
 // Ordinary drives keep the horizon clear. Reserve the opposite corner
 // for the companion bearing, even when the two cars are close together.
+// Whoever has the list of games open, or an invitation to answer, needs the same keys for that.
+fn asked(w: &Wheels, seat: usize) -> bool {
+    w.panes() == 2 && (w.invitation().is_some() || w.world.as_ref().is_some_and(|world| world.games.list(seat).is_some()))
+}
+
 fn seat_badge(o: &mut Overlay, name: &str, [mid,y,width]: [f32;3], ink: [f32;4], active: bool) {
     let span = Overlay::text_width(name,24.) + 48.;
     let k = (width * 0.55 / span).min(1.);
@@ -843,7 +875,7 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
         } else if finish == Some([true;2]) {
             format!("P{player}   BOTH MADE IT")
         } else if walking {
-            format!("P{player}   {}   {}",device_label(device),walking_controls(device))
+            format!("P{player}   {}",walking_controls(device))
         } else if let Some(cue) = pass_cue(w,i,device) {
             format!("P{player}   {cue}")
         } else if let Some(metres) = lead {
@@ -857,13 +889,13 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
             if let Some(keys) = tip { label.push_str("   "); label.push_str(keys); }
             label
         } else if speed < 0.6 && w.explore.kart.is_none() {
-            ordinary = device == Device::Pad;
+            ordinary = true;
             let which = if i == 0 { w.which } else { p2.which };
             format!("P{player} {}", which.label())
         } else if gauges {
             format!("P{player}")
         } else {
-            ordinary = device == Device::Pad;
+            ordinary = true;
             format!("P{player}   {:.0} MPH",speed * MPH)
         };
         let browsing = games.list(i).is_some();
@@ -939,7 +971,13 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
         // Timed games own the course markers. Route instruments already show
         // the other vehicle, but a walker has no radar.
         let free = w.explore.kart.is_none() && (!gauges || walking);
-        let badge = ordinary && connected && !browsing && tip.is_none() && hint.is_empty();
+        let badge = ordinary && connected && !browsing && tip.is_none() && (hint.is_empty() || device != Device::Pad);
+        // CAR and MAP stand at the top right, and what is to be learned at the foot. Nothing else goes there meanwhile.
+        let corner = driver(w,i).filter(|_| !asked(w,i));
+        if connected && !above && corner.is_some_and(|(device,_,strip,learned,stuck,_)| strip.shown() || stuck.line() || learned.showing(device)) {
+            parked = false;
+            hint.clear();
+        }
         if !badge && games.active[i] {
             o.panel([mid - 80.0, y + 100.0], [160.0, 6.0], 3.0, ink);
         }
@@ -975,7 +1013,9 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
         } else if badge {
             seat_badge(o,&title,[mid,y+70.,width],ink,games.active[i]);
         } else {
-            prompt_strip(o, &title, [mid, y+82.], width, 25., ink);
+            let (wide, room) = (actions_width(&actions(&title),25.)+36., width*0.53);
+            let mid = if corner.is_some() { x+width*0.07+wide.min(room)*0.5 } else { mid };
+            prompt_strip(o, &title, [mid, y+82.], if corner.is_some() { room/0.87 } else { width }, 25., ink);
         }
         if !hint.is_empty() { prompt_strip(o, &hint, [mid,prompt_y], width, size, ink); }
     }
@@ -1162,6 +1202,11 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
                 }
             }
         }
+        if w.sky.snowy() && !flying {
+            w.snow_job.progress(at,|a,b,done| {
+                stroke(o,a,b,2.4*k,if done {[0.035,0.045,0.055,1.]} else {[1.,1.,1.,1.]});
+            });
+        }
         if let Some(path) = navigation {
             for pair in path.path.windows(2).skip(path.next.saturating_sub(1)).take(240) {
                 stroke(o,pair[0],pair[1],10.0*k,[0.0,0.11,0.18,0.96]);
@@ -1333,14 +1378,15 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
     if !flying && pane == 0 && (!split || paired && w.pad_hint(0).is_none()) && frame.vel.length() < 0.8 {
         if glass.is_none() && vessel.is_some_and(|v|v.kind.sub()) {
             let hint = match w.device {
-                Device::Pad=>"DOWN   DIVE     X   RISE     A   PING",
-                Device::Remote=>"DOWN   DIVE     LEFT   RISE     PLAY   PING",
-                _=>"G   DIVE     H   RISE     SPACE   PING",
+                Device::Pad=>"DOWN DIVE   X RISE   A PING",
+                Device::Remote=>"DOWN DIVE   LEFT RISE   PLAY PING",
+                _=>"G DIVE   H RISE   SPACE PING",
             };
             if paired {
                 prompt_strip(o,hint,[left+width*0.5,top+148.],width,25.,WHITE);
             } else {
-                o.figures(hint,[right,top+56.0],Align::Right,20.0*k,WHITE);
+                let hint = actions(hint);
+                draw_actions(o,&hint,[right-actions_width(&hint,20.*k),top+56.],20.*k,WHITE);
             }
         } else if glass.is_none() && paired && w.parked_flights() && w.device == Device::Pad && frame.vel.length() < 0.6 {
             prompt_strip(o,"B JET",[left+width*0.5,top+148.],width,25.,WHITE);
@@ -2016,7 +2062,10 @@ fn split_cabin_prompts_clear_both_dashboards_and_move_back_outside() {
     let mut w = Wheels::open_world(&crate::Plain);
     w.add_second_player(&crate::Plain);
     w.world.as_mut().unwrap().games.connected = [true; 2];
-    for device in [Device::Pad, Device::Remote, Device::Keyboard] {
+    // At the foot a beginner has the strip of what is to be learned, and nothing of this page lies under it.
+    for learned in [0, u8::MAX] { for device in [Device::Pad, Device::Remote, Device::Keyboard] {
+        w.lessons = super::lessons::Lessons::saved(learned);
+        w.world.as_mut().unwrap().companion.as_mut().unwrap().lessons = super::lessons::Lessons::saved(learned);
         w.device = device;
         w.world.as_mut().unwrap().companion.as_mut().unwrap().device = device;
         for size in [(1920,1080), (1280,720), (1440,900), (1024,768)] {
@@ -2029,7 +2078,7 @@ fn split_cabin_prompts_clear_both_dashboards_and_move_back_outside() {
                     let [left,top,right,bottom] = overlay.bounds();
                     assert!(left >= 0. && top >= 0. && right <= size.0 as f32 && bottom <= size.1 as f32);
                     let low = bottom / size.1 as f32;
-                    if navigation || inside == [true,true] {
+                    if navigation || inside == [true,true] || learned == 0 {
                         assert!(low < 0.25, "{size:?} {inside:?} bottom {low}");
                     } else {
                         assert!(low > 0.88, "exterior prompts were moved into the sky");
@@ -2037,7 +2086,28 @@ fn split_cabin_prompts_clear_both_dashboards_and_move_back_outside() {
                 }
             }
         }
-    }
+    } }
+}
+
+#[test]
+fn who_chooses_a_game_or_answers_has_the_corner_and_the_foot_for_it() {
+    use guns_core::{button, DeviceInput};
+    let mut w = Wheels::open_world(&crate::Plain);
+    w.add_second_player(&crate::Plain);
+    w.world.as_mut().unwrap().games.connected = [true; 2];
+    let drawn = |w: &Wheels| { let mut o = Overlay::new((1920,1080)); drivers(&mut o,w,None); o.panels().map(|(b,_)| b[0]).collect::<Vec<_>>() };
+    let press = |w: &mut Wheels, pressed| {
+        let pad = |pressed| Some(DeviceInput { device: Device::Pad as u32, pressed, ..Default::default() });
+        assert!(w.games(&mut [pad(pressed),pad(0),None,None]).is_none());
+    };
+    let both = drawn(&w);
+    assert!(both.iter().any(|x| *x < 960.) && both.iter().any(|x| *x > 960.), "each has CAR and MAP, and the lesson");
+    press(&mut w,button::DOWN);
+    assert!(asked(&w,0) && !asked(&w,1));
+    let one = drawn(&w);
+    assert!(!one.is_empty() && one.iter().all(|x| *x > 960.), "the first has the list, the second still drives");
+    press(&mut w,button::A);
+    assert!(w.invitation().is_some() && drawn(&w).is_empty(), "both look at the invitation");
 }
 
 #[test]

@@ -899,7 +899,7 @@ fn from_the_first_launch_to_the_second_day() {
         p.press();
         p.wait(5);
         // This first-flight return has no row for two on foot.
-        let lines = ["dogfight", "drive", "rally", "else", "settings"];
+        let lines = ["dogfight", "drive", "free", "else", "settings"];
         assert_eq!((p.app.page(), p.line().as_str(), p.names()),
             (Page::Front, "GUNS ONLY", lines.map(String::from).into()), "{device:?}");
         // One press, and it is a dogfight.

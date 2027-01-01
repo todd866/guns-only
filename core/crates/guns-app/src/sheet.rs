@@ -301,6 +301,7 @@ pub enum Icon {
     Jet,
     Helicopter,
     Car,
+    Plough,
     Flag,
     Skis,
     Boat,
@@ -315,6 +316,7 @@ pub enum Icon {
     Picture,
     Eye,
     Wheel,
+    Kart,
     City,
     Lake,
     Lights,
@@ -380,6 +382,15 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
             disc(o, p([0.74, 0.74]), size * 0.12, ink);
             shape(o, &[[0.37, 0.34], [0.48, 0.34], [0.48, 0.5], [0.31, 0.5]]);
             shape(o, &[[0.52, 0.34], [0.63, 0.34], [0.69, 0.5], [0.52, 0.5]]);
+        }
+        Icon::Plough => {
+            shape(o,&[[0.03,0.35],[0.37,0.35],[0.37,0.66],[0.09,0.66]]);
+            shape(o,&[[0.41,0.23],[0.64,0.23],[0.71,0.66],[0.41,0.66]]);
+            disc(o,p([0.21,0.74]),size*0.11,ink);
+            disc(o,p([0.56,0.74]),size*0.11,ink);
+            disc(o,p([0.51,0.14]),size*0.06,ink);
+            bar(o,[0.78,0.47],[0.79,0.7],thin);
+            bar(o,[0.79,0.7],[0.95,0.82],thin);
         }
         Icon::Flag => {
             bar(o, [0.22, 0.06], [0.22, 0.96], thick);
@@ -502,6 +513,13 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
             for u in [0.23,0.77] { disc(o,p([u,0.58]),size*0.13,ink); }
             for u in [0.17,0.5,0.83] { shape(o,&[[u-0.16,0.95],[u,0.75],[u+0.16,0.95]]); }
         }
+        Icon::Kart => {
+            for a in [0.21,0.79] { disc(o,p([a,0.68]),size*0.145,ink); }
+            bar(o,[0.09,0.56],[0.92,0.56],thick);
+            bar(o,[0.45,0.56],[0.34,0.33],thick);
+            bar(o,[0.55,0.56],[0.71,0.32],thick);
+            disc(o,p([0.32,0.21]),size*0.12,ink);
+        }
         Icon::Wheel => {
             arc(o, [x, y], size, [0.36, thick], 0.0, 360.0, ink);
             for deg in [0.0, 120.0, 240.0] {
@@ -528,6 +546,24 @@ pub(crate) fn strip_time(o: &mut Overlay, [x,y]: [f32;2], k: f32, seconds: f64, 
             let (s,c) = sin_cos(i as f64*TAU/10.);
             let r = if i%2 == 0 { 37.*k } else { 17.*k };
             [x+wide*0.5+s as f32*r,y+57.*k-c as f32*r]
+        });
+        o.polygon(&star,GOLD);
+    }
+}
+
+pub(crate) fn kart_place(o:&mut Overlay,[x,y]:[f32;2],k:f32,place:usize,lap:Option<usize>,gold:bool) {
+    let size = if lap.is_some() { 68. } else { 90. }*k;
+    card(o,[x,y],[if gold { 205. } else { 116. }*k,138.*k]);
+    o.text(&crate::words::kart_place(place),[x+58.*k,y+108.*k],Align::Middle,size,WHITE);
+    if let Some(lap)=lap {
+        for i in 0..3 {
+            disc(o,[x+(32.+26.*i as f32)*k,y+24.*k],7.*k,if i<=lap { GOLD } else { [1.,1.,1.,0.35] });
+        }
+    } else if gold {
+        let star: [_;10] = std::array::from_fn(|i| {
+            let (s,c) = sin_cos(i as f64*TAU/10.);
+            let r = if i%2 == 0 { 41. } else { 19. };
+            [x+(148.+s as f32*r)*k,y+(69.-c as f32*r)*k]
         });
         o.polygon(&star,GOLD);
     }

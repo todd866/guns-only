@@ -251,3 +251,70 @@ pub fn rough(args:&[String]) {
         }
     }
 }
+
+pub fn plough(args:&[String]) {
+    use guns_core::{Quat,V3,v3,units::deg};
+    let dir=args.first().expect("guns plough OUT [tv|mac] [day|dusk|night|snow] [scene]");
+    std::fs::create_dir_all(dir).expect("a folder for the pictures");
+    let size=(1280,720);
+    let assets=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let files=guns_app::Assets::read_for(&assets,b"over alaska-drive").expect("the game's files");
+    for (name,tier) in [("tv",Quality::TV),("mac",Quality::MAC)] {
+        if args.get(1).is_some_and(|s| s!="all" && s!=name) { continue }
+        let mut stage=crate::offscreen::Stage::open(size,Quality { scale:1.,..tier });
+        let land=stage.load_all(&files).expect("the Alaska map");
+        // The driving clock wraps late evening to morning. Start before
+        // dawn for darkness, and sample the low winter front at its peak.
+        for (light,hour) in [("day",13.),("dusk",18.25),("night",3.),("snow",13.)] {
+            if args.get(2).is_none() && matches!(light,"night"|"snow") { continue }
+            if args.get(2).is_some_and(|s| s!="all" && !s.split(',').any(|v| v==light)) { continue }
+            for (scene,offset) in [
+                ("yard",v3(0.,2.8,16.)),("front",v3(4.,2.6,8.)),("side",v3(-9.,2.3,1.)),
+                ("back",v3(-5.,3.,-8.)),("seat",V3::ZERO),("behind",v3(4.,4.,-10.)),
+                ("oncoming",v3(3.,2.,11.)),("above",v3(0.,29.,-5.)),("split",V3::ZERO),
+            ] {
+                if args.get(3).is_some_and(|s| !s.split(',').any(|v| v==scene)) { continue }
+                let save=if scene=="seat" { "about cockpit" } else { "about chase" };
+                let mut app=App::new(Box::new(land.clone()),format!("begun yes\nover alaska-drive\n{save}\n").as_bytes(),false);
+                app.set_shape(size);
+                let mut w=Wheels::free_drive(&land,None);
+                (w.sky.hour,w.sky.day,w.sky.phase)=(hour,60.,if light=="snow" {7.5} else {0.});
+                let moving=matches!(scene,"seat"|"behind"|"oncoming"|"above"|"split");
+                let heading=if scene=="yard" {0.} else {deg(90.32)};
+                if scene!="yard" { w.pick_car(Which::Plough,&land); }
+                w.stand(if scene=="yard" {[-36725.,-24664.5]} else {[-36673.,-24664.6]},heading,&land);
+                w.cars.left=0.;
+                w.inside=scene=="seat";
+                if scene=="split" { w.add_second_player(&land); }
+                if moving { w.car.vel=V3::from_heading(heading,0.)*(40./3.6); }
+                app.drive(w);
+                let input=DeviceInput { device:Device::Pad as u32,pads:if scene=="split" {2} else {1},
+                    triggers:[0.,if moving {0.4} else {0.}],..Default::default() };
+                let mut pads=[1,2].map(|id| guns_core::Held { id,model:id,input });
+                for i in 0..=if moving {100} else {36} {
+                    if scene=="split" {
+                        let press=if i==1 {guns_core::button::A} else {0};
+                        pads[1].input.pressed=press;
+                        pads[1].input.buttons=press;
+                        app.advance_all(i as f64/60.,&pads);
+                    } else { app.advance(i as f64/60.,&input); }
+                }
+                let path=format!("{dir}/{name}-{light}-{scene}.png");
+                if offset==V3::ZERO { stage.picture_of(&mut app).save(&path); }
+                else {
+                    stage.cut(&mut app);
+                    stage.show_life(&mut app);
+                    let car=&app.driving().unwrap().car;
+                    let mut view=app.scene();
+                    let focus=if scene=="yard" {v3(-36709.,car.floor().y+1.4,-24653.)}
+                        else {car.floor()+car.att.rotate(v3(0.,1.4,0.55))};
+                    view.camera.eye=if scene=="yard" {car.floor()+v3(16.,2.8,-4.5)} else {car.floor()+car.att.rotate(offset)};
+                    view.camera.att=Quat::look(focus-view.camera.eye,V3::UP);
+                    view.camera.fov_y=deg(40.);
+                    stage.picture(&view).save(&path);
+                }
+                println!("{path} land {:?} bodies {:?}",stage.land().geometry(),stage.life().body_geometry());
+            }
+        }
+    }
+}

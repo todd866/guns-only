@@ -13,10 +13,10 @@ pub enum Next {
     Dogfight,
     /// Straight into a vehicle on the ground in Alaska.
     Drive,
+    /// In the jet, with nobody to fight and nothing that has to be done.
+    Free,
     Explore,
     Return,
-    /// Gravel rally stage over Hatcher Pass against the clock.
-    Rally,
     /// On from the step of a day he is at. The last step is the way home.
     On,
     Home,
@@ -37,8 +37,8 @@ impl Next {
             Next::Dogfight => "DOGFIGHT",
             Next::Explore => "EXPLORE THE BASE",
             Next::Return => "BACK TO EXPLORING",
-            Next::Drive => "DRIVE",
-            Next::Rally => "RALLY",
+            Next::Drive => "FREE DRIVE",
+            Next::Free => "FREE FLIGHT",
             Next::On => "ON WITH THE DAY",
             Next::Home => "DRIVE HOME",
             Next::NextDay => "NEXT DAY",
@@ -113,10 +113,10 @@ pub fn places(front: &Front, wide: f32, glass: Option<Glass>) -> Vec<[f32; 4]> {
 /// The picture that stands for a line.
 fn icon(next: Next) -> Icon {
     match next {
-        Next::Dogfight | Next::Land => Icon::Jet,
+        Next::Dogfight | Next::Free | Next::Land => Icon::Jet,
         Next::Drive | Next::Home => Icon::Car,
         Next::Explore => Icon::People,
-        Next::Rally | Next::On => Icon::Flag,
+        Next::On => Icon::Flag,
         Next::Settings => Icon::Settings,
         Next::Again => Icon::Restart,
         Next::Stay => Icon::Resume,
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn it_is_on_every_screen_and_a_finger_finds_each_line() {
-        let front = Front { line: "GUNS ONLY".into(), all: vec![Next::Dogfight, Next::Drive, Next::Explore, Next::Rally, Next::Else, Next::Settings, Next::Again, Next::Stay], lit: 0, over: false };
+        let front = Front { line: "GUNS ONLY".into(), all: vec![Next::Dogfight, Next::Drive, Next::Free, Next::Explore, Next::Else, Next::Settings, Next::Again, Next::Stay], lit: 0, over: false };
         let phone = |tall, edges| Some(Glass { tall, edges });
         for (display, glass) in [((1920, 1080), None), ((1280, 960), None), ((780, 1688), phone(844.0, [0.0, 47.0, 0.0, 34.0])), ((1688, 780), phone(390.0, [47.0, 0.0, 47.0, 21.0])), ((750, 1106), phone(553.0, [0.0; 4]))] {
             let mut o = Overlay::new(display);

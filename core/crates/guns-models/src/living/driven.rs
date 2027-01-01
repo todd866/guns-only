@@ -1615,7 +1615,16 @@ pub fn strip_wall() -> Solid {
 
 pub fn strip_line() -> Solid {
     let mut s = Solid::default();
-    s.block([-4.9, 0., -0.22], [4.9, 0.045, 0.22], &WHITE);
+    s.moves(Joint::Flat);
+    // Two rows of chequers, painted on and driven over: the edges have crept and some of the white has gone.
+    let (white, black) = (ink([0.46,0.46,0.44], Stuff::Dull), ink([0.036,0.036,0.038], Stuff::Dull));
+    for row in 0..2 {
+        for i in 0..22 {
+            let worn = ((i * 7 + row * 5) % 9) as f32 / 9.;
+            let (x, z, in_) = (-4.84 + 0.44 * i as f32, -0.44 + 0.44 * row as f32, 0.022 * worn);
+            s.sheet(&[[x+in_,0.,z+0.012],[x+0.44,0.,z+in_],[x+0.43,0.,z+0.43-in_],[x+0.008,0.,z+0.44]], if (i + row) % 2 == 0 { &white } else { &black });
+        }
+    }
     s
 }
 
@@ -1848,5 +1857,320 @@ pub fn bench() -> Solid {
             s.face(&[a,b,[x,y-0.22,0.]],inside,&rock);
         }
     }
+    s
+}
+
+// Short cab over the front axle. The grit hopper narrows to a conveyor between the frame rails.
+pub fn plough_glass() -> Solid {
+    let mut s=Solid::default();
+    road_pane(&mut s,[8,3],8.,|i,j| {
+        let t=j as f32/3.;
+        let x=i as f32/4.-1.;
+        [1.125*x,1.88+t*0.91,2.495-0.19*t-0.023*x*x]
+    },[0.,2.2,1.2]);
+    for h in [-1.,1.] {
+        road_pane(&mut s,[1,3],6.,|i,j| {
+            let t=j as f32/3.;
+            [h*1.14,1.88+t*0.91,0.57+i as f32*(1.9-0.19*t)]
+        },[0.,2.2,1.2]);
+    }
+    s
+}
+
+fn cab_band(s:&mut Solid,low:f32,high:f32,back:f32,front:f32) {
+    let ring=|i:u32,j:u32| {
+        let (x,z)=[(1.18,front-0.12),(1.15,front-0.04),(1.07,front),(-1.07,front),
+            (-1.15,front-0.04),(-1.18,front-0.12),(-1.18,back+0.10),(-1.10,back),
+            (1.10,back),(1.18,back+0.10)][i as usize%10];
+        let (y,k)=[(low,0.975),(low+0.035,1.),(high-0.035,1.),(high,0.975)][j as usize];
+        [x*k,y,1.4+(z-1.4)*k]
+    };
+    let centre=[0.,(low+high)*0.5,1.4];
+    s.skin([10,3],ring,centre,&PAINT);
+    for j in [0,3] { s.face(&(0..10).map(|i|ring(i,j)).collect::<Vec<_>>(),centre,&PAINT); }
+}
+
+pub fn plough(near: bool) -> [Solid;4] {
+    let mut s = Solid::default();
+    let mut hopper=Solid::default();
+    let mut trim=Solid::default();
+    let mut gear=Solid::default();
+    let mud = ink([0.105,0.072,0.048],Stuff::Dull);
+    s.block([-0.68,0.58,-3.15],[0.68,1.14,2.77],&IRON);
+    cab_band(&mut s,1.15,1.88,0.42,2.52);
+    // Black gasket under the windscreen and the stitched brow of the instrument panel.
+    s.block([-1.13,1.875,2.425],[1.13,1.92,2.49],&RUBBER);
+    dash_skin(&mut s,[10,4],|i,j| {
+        let x=i as f32*0.21-1.05;
+        let t=j as f32/4.;
+        [x,1.965+0.048*t-0.022*x*x,2.06+0.37*t]
+    },[0.,1.7,2.27],2.06,2.43,1.97);
+    s.block([-1.18,1.88,0.42],[1.18,2.79,0.52],&DARK);
+    cab_band(&mut s,2.77,2.91,0.39,2.36);
+    s.block([-1.06,1.81,2.10],[1.06,1.93,2.49],&PLASTIC);
+    s.block([-0.69,1.16,2.51],[0.69,1.77,2.56],&RUBBER);
+    s.block([-1.21,0.72,2.55],[1.21,1.02,2.79],&IRON);
+    hopper.block([-1.18,0.67,-3.18],[1.18,1.02,-2.97],&IRON);
+    hopper.block([-0.41,1.09,-2.98],[0.41,1.55,0.20],&DARK);
+    for z in [-2.97,0.14] {
+        hopper.block([-1.18,1.43,z],[1.18,2.37,z+0.07],&PAINT);
+    }
+    // The hopper is full to the lip at its centre, falling away to all four sides.
+    let grit=ink([0.235,0.156,0.096],Stuff::Dull);
+    let load=if near { 12 } else { 4 };
+    hopper.skin([load,load],|i,j| {
+        let x=2.*i as f32/load as f32-1.;
+        let z=2.*j as f32/load as f32-1.;
+        let chips=((i*43+j*31+i*j*7)%17) as f32*0.005;
+        [1.09*x,2.30+0.47*(1.-x.abs())*(1.-z*z)+chips,1.49*z-1.38]
+    },[0.,1.5,-1.38],&grit);
+    hopper.block([-0.37,0.59,-3.32],[0.37,1.64,-3.15],&IRON);
+    hopper.block([-0.48,0.51,-3.53],[0.48,0.60,-3.04],&STEEL);
+    s.block([-1.15,1.72,2.83],[1.15,1.79,2.92],&IRON);
+    for h in [-1_f32,1.] {
+        let mut panel = |x:f32,y:f32,z:f32,w:f32,r:f32,d:f32,i:&Ink| {
+            s.block([h*x-w,y-r,z-d],[h*x+w,y+r,z+d],i);
+        };
+        panel(0.52,1.55,1.14,0.24,0.07,0.27,&SEAT);
+        panel(0.52,1.91,0.87,0.24,0.41,0.07,&SEAT);
+        panel(1.13,2.31,1.07,0.05,0.46,0.04,&DARK);
+        let mut panel = |x:f32,y:f32,z:f32,w:f32,r:f32,d:f32,i:&Ink| {
+            trim.block([h*x-w,y-r,z-d],[h*x+w,y+r,z+d],i);
+        };
+        panel(1.34,2.27,2.23,0.12,0.24,0.055,&RUBBER);
+        panel(1.34,2.27,2.17,0.103,0.212,0.01,&ink([1.;3],Stuff::Silvered));
+        panel(0.94,1.89,2.87,0.17,0.13,0.09,&RUBBER);
+        panel(0.94,1.89,2.97,0.146,0.108,0.015,&LAMP);
+        panel(0.71,1.29,2.85,0.037,0.5,0.04,&IRON);
+        panel(1.14,2.31,0.58,0.04,0.46,0.074,&PAINT);
+        panel(1.15,2.32,2.34,0.022,0.44,0.033,&RUBBER);
+        panel(1.19,1.74,0.79,0.027,0.036,0.133,&RUBBER);
+        panel(1.22,1.75,0.79,0.017,0.018,0.113,&STEEL);
+        panel(1.214,1.43,0.57,0.019,0.29,0.024,&STEEL);
+        panel(0.96,1.36,2.54,0.17,0.11,0.04,&LAMP);
+        panel(0.96,0.86,-3.18,0.14,0.07,0.025,&TAIL);
+        panel(1.16,2.39,-1.38,0.073,0.052,1.61,&PAINT);
+        let mut panel = |x:f32,y:f32,z:f32,w:f32,r:f32,d:f32,i:&Ink| {
+            gear.block([h*x-w,y-r,z-d],[h*x+w,y+r,z+d],i);
+        };
+        panel(1.01,0.78,-0.27,0.21,0.24,0.51,&STEEL);
+        for z in [-1.95,1.65] {
+            panel(0.99,1.13,z,0.27,0.043,0.64,&IRON);
+            panel(0.99,0.71,z-0.64,0.24,0.4,0.032,&RUBBER);
+        }
+        if near {
+            panel(1.18,1.8,0.71,0.022,0.035,0.12,&IRON);
+            panel(1.19,1.63,1.46,0.012,0.04,0.93,&WHITE);
+            for j in 0..18 {
+                let r = 0.008*((j*7)%11+1) as f32;
+                let z=0.51+j as f32*0.11;
+                let x=h*1.184;
+                s.face(&[[x,1.16,z-0.056],[x,1.16,z+0.056],[x,1.16+2.*r,z+0.031],
+                    [x,1.16+r,z-0.049]],[0.,1.24,z],&mud);
+            }
+            for z in [-0.65,0.10] { panel(1.02,0.78,z,0.22,0.26,0.03,&IRON); }
+            for y in [0.46,0.77,1.06] { panel(1.,y,0.69,0.24,0.027,0.22,&STEEL); }
+        }
+        s.limb([h*1.14,1.83,2.48],[h*1.11,2.81,2.29],[0.05,0.054],&PAINT);
+        for y in [2.09,2.45] { s.limb([h*1.12,y,2.38],[h*1.35,y,2.24],[0.019;2],&IRON); }
+        hopper.sheet(&[[h*0.61,1.19,-2.97],[h*1.15,2.39,-2.97],[h*1.15,2.39,0.2],[h*0.61,1.19,0.2]],&DARK);
+        for i in 0..6 {
+            let z = -2.91+i as f32*0.61;
+            hopper.limb([h*0.66,1.18,z],[h*1.20,2.39,z],[0.05;2],&PAINT);
+        }
+        s.limb([h*0.42,0.81,2.71],[h*0.42,0.68,3.54-h*0.13],[0.09;2],&IRON);
+        if near {
+            for j in 0..12 {
+                let y = 1.19+j as f32*0.05;
+                let x=0.34*h;
+                s.face(&[[x-0.34,y,2.58],[x+0.34,y,2.58],[x+0.34,y+0.016,2.58],
+                    [x-0.34,y+0.016,2.58]],[0.,y,2.4],&STEEL);
+            }
+            s.limb([h*0.87,1.92,2.55],[h*0.48,2.03,2.50],[0.013;2],&IRON);
+            s.limb([h*0.93,2.,2.51],[h*0.09,2.06,2.50],[0.014;2],&RUBBER);
+            gear.limb([h*0.52,1.23,2.75],[h*0.61,1.03,3.04],[0.077;2],&DARK);
+            gear.limb([h*0.61,1.03,3.04],[h*0.68,0.74,3.49-h*0.19],[0.039;2],&STEEL);
+            let hose=[[h*0.27,1.06,2.72],[h*0.38,1.28,3.02],[h*0.56,1.26,3.17],
+                [h*0.67,1.14,3.19],[h*0.61,1.02,3.04]];
+            for pair in hose.windows(2) { gear.limb(pair[0],pair[1],[0.021;2],&RUBBER); }
+            for j in 0..7 {
+                let x=h*(0.74+j as f32*0.075);
+                let r=((j*19)%7) as f32*0.009;
+                trim.block([x-0.037,1.17,1.17],[x+0.037,1.19+r,2.23],&WHITE);
+            }
+        }
+    }
+    [s,hopper,trim,gear]
+}
+
+pub fn blade() -> Solid {
+    let mut s = Solid::default();
+    for i in 0..12 {
+        let edge = |j:i32| {
+            let y = j as f32*0.09;
+            [y,3.56+0.82*(y-0.58)*(y-0.58)]
+        };
+        let [a,b] = edge(i);
+        let [c,d] = edge(i+1);
+        let paint = match i {0=>STEEL,1=>IRON,11=>RUBBER,_=>PAINT};
+        for r in [-0.04,0.04] {
+            s.face(&[[-1.65,a,b+0.46+r],[1.65,a,b-0.46+r],[1.65,c,d-0.46+r],[-1.65,c,d+0.46+r]],
+                   [0.,(a+c)*0.5,(b+d)*0.5],&paint);
+        }
+        if (2..9).contains(&i) {
+            let x=(i*17%11) as f32*0.25-1.28;
+            let at=|x:f32,t:f32| [x,a+(c-a)*t,b+(d-b)*t-x*0.279+0.045];
+            s.face(&[at(x,0.1),at(x+0.36,0.53),at(x+0.05,0.32)],[0.,0.4,3.],&STEEL);
+        }
+        if i%2!=0 { continue }
+        let (c,d)={ let [y,z]=edge(i+2); (y,z) };
+        for j in -2..=2 {
+            let x = j as f32*0.81;
+            s.limb([x,a,b-x*0.279-0.06],[x,c,d-x*0.279-0.06],[0.031;2],&IRON);
+        }
+    }
+    for h in [-1.,1.] {
+        // The flexible flap turns the crest forward below the windscreen.
+        s.face(&[[0.,1.06,3.76],[h*1.64,1.06,3.76-h*0.46],[h*1.64,1.79,4.05-h*0.46],
+            [0.,1.79,4.05]],[0.,1.,3.2],&DARK);
+        s.face(&[[0.,1.06,3.75],[h*1.64,1.06,3.75-h*0.46],[h*1.64,1.79,4.04-h*0.46],
+            [0.,1.79,4.04]],[0.,1.,4.7],&PAINT);
+        s.limb([0.,1.79,4.05],[h*1.64,1.79,4.05-h*0.46],[0.024;2],&RUBBER);
+        s.limb([h*1.61,0.94,3.2-h*0.45+0.45],[h*1.61,1.96,3.65-h*0.45],[0.025;2],&AMBER);
+    }
+    s
+}
+
+pub fn beacon() -> Solid {
+    let mut s = Solid::default();
+    s.block([-0.16,-0.08,-0.16],[0.16,0.,0.16],&RUBBER);
+    s.block([-0.13,0.,-0.13],[0.13,0.19,0.13],&AMBER);
+    s.block([-0.10,0.02,0.13],[0.10,0.17,0.15],&LAMP);
+    s
+}
+
+pub fn chains() -> Solid {
+    let mut s = Solid::default();
+    for i in 0..20 {
+        let at = |j:f64,x:f32,r:f32| {
+            let (a,b) = guns_core::math::sin_cos(j*core::f64::consts::PI/10.);
+            [x,r*a as f32,r*b as f32]
+        };
+        let j = i as f64;
+        s.limb(at(j,0.39,0.83),at(j+1.,0.39,0.83),[0.018;2],&STEEL);
+        s.limb(at(j,0.39,0.83),at(j,0.28,1.),[0.017;2],&STEEL);
+        s.limb(at(j,0.28,1.),at(j+0.5,-0.27,1.),[0.017;2],&STEEL);
+    }
+    s
+}
+
+pub fn service_star() -> Solid {
+    let mut s=Solid::default();
+    for h in [-1.,1.] {
+        for (x,r,paint) in [(1.21,0.22,IRON),(1.215,0.18,ink([1.,0.66,0.04],Stuff::Tube))] {
+            let tip=|i:i32| {
+                let (a,b)=guns_core::math::sin_cos(i as f64*core::f64::consts::PI/5.);
+                let d=if i%2==0 { r } else { 0.46*r };
+                [h*x,1.55+d*b as f32,1.52+d*a as f32]
+            };
+            for i in 0..10 { s.sheet(&[[h*x,1.55,1.52],tip(i),tip(i+1)],&paint); }
+        }
+    }
+    s
+}
+
+pub fn yard(lit:bool) -> Solid {
+    let mut s=Solid::default();
+    let bulb=if lit {ink([1.,0.76,0.39],Stuff::Tube)} else {GLASS};
+    s.block([-0.07,-0.25,-0.07],[0.07,4.1,0.07],&STEEL);
+    s.limb([0.,4.,0.],[0.,4.18,-0.86],[0.055;2],&IRON);
+    s.block([-0.32,4.08,-1.23],[0.32,4.22,-0.55],&IRON);
+    s.block([-0.28,4.02,-1.2],[0.28,4.08,-0.6],&bulb);
+    s.block([-0.81,1.26,-0.18],[0.81,2.52,-0.08],&IRON);
+    s.block([-0.76,1.31,-0.19],[0.76,2.47,-0.18],&AMBER);
+    s.block([-0.27,1.72,-0.2],[0.64,2.04,-0.19],&RUBBER);
+    s.block([-0.32,2.,-0.2],[0.07,2.31,-0.19],&RUBBER);
+    for x in [-0.14,0.44] {
+        s.block([x-0.12,1.5,-0.2],[x+0.12,1.78,-0.19],&RUBBER);
+    }
+    s.limb([-0.48,1.98,-0.21],[-0.64,1.5,-0.21],[0.06;2],&RUBBER);
+    s.limb([-0.59,1.71,-0.21],[-0.18,1.8,-0.21],[0.045;2],&RUBBER);
+    s
+}
+
+/// Open bead, rounded shoulders and two grooves around the tread.
+pub fn kart_tyre(near: bool) -> Solid {
+    let mut s = Solid::default();
+    let sides = if near { 18 } else { 10 };
+    let section = [[0.19,0.01],[0.33,0.],[0.37,0.035],[0.37,0.08],[0.36,0.09],[0.37,0.10],
+        [0.37,0.14],[0.36,0.15],[0.37,0.16],[0.37,0.20],[0.33,0.235],[0.19,0.225],[0.19,0.01]];
+    let simple = [section[0],section[2],section[9],section[11],section[0]];
+    let profile = if near { &section[..] } else { &simple[..] };
+    for edge in profile.windows(2) {
+        s.skin([sides,1], |i,j| {
+            let (x,z) = guns_core::math::sin_cos(core::f64::consts::TAU*i as f64/sides as f64);
+            let [r,y] = edge[j as usize];
+            [r*x as f32,y,r*z as f32]
+        },[0.,0.12,-0.27],&RUBBER);
+    }
+    s
+}
+
+pub fn kerb() -> Solid {
+    let mut s = Solid::default();
+    let paint = own(0.82,Stuff::Dull);
+    s.block([-0.32,-0.04,-0.98],[0.32,0.035,0.98],&FACE);
+    s.face(&[[-0.31,0.037,-0.96],[0.29,0.037,-0.94],[0.30,0.037,0.94],[-0.26,0.037,0.95]],
+        [0.;3],&paint);
+    for (x,z) in [(-0.2,-0.46),(0.06,0.31),(0.18,0.66),(-0.24,0.12)] {
+        s.face(&[[x,0.039,z],[x+0.07,0.039,z+0.17],[x+0.03,0.039,z-0.18]],[0.;3],&FACE);
+    }
+    s
+}
+
+/// Both approaches see the same little kart as on the map.
+pub fn kart_sign() -> Solid {
+    let mut s = Solid::default();
+    let gold = ink([1.,0.46,0.015], Stuff::Tube);
+    let lit = ink([0.85,0.90,0.96],Stuff::Tube);
+    both(|x| s.limb([x,-0.22,0.],[x,2.,0.],[0.085;2],&STEEL));
+    s.block([-1.9,1.35,-0.09],[1.9,3.55,0.09],&RUBBER);
+    both(|side| {
+        let z=side*0.12;
+        for y in [1.45,3.39] { s.block([-1.78,y,z-0.01],[1.78,y+0.055,z+0.01],&gold); }
+        s.block([-1.38,2.14,z-0.01],[1.38,2.31,z+0.01],&lit);
+        s.limb([-0.42,2.68,z],[0.,2.26,z],[0.14;2],&lit);
+        s.limb([0.26,2.29,z],[0.68,2.65,z],[0.08;2],&lit);
+        for (x,y,r) in [(-0.88,1.98,0.29),(0.88,1.98,0.29),(-0.55,2.94,0.23)] {
+            let ring:Vec<_> = (0..16).map(|k| {
+                let (sn,cs) = guns_core::math::sin_cos(k as f64 * core::f64::consts::TAU/16.);
+                [x+r*sn as f32,y+r*cs as f32,z+side*0.04]
+            }).collect();
+            s.face(&ring,[x,y,0.],&gold);
+        }
+    });
+    s
+}
+
+/// Two steps of timber decking, with a steel rail along the back.
+pub fn kart_stand(near: bool) -> Solid {
+    let mut s = Solid::default();
+    let timber = ink([0.24,0.15,0.084],Stuff::Dull);
+    let faded = ink([0.33,0.23,0.15],Stuff::Dull);
+    for (x,y) in [(-1.25,0.46),(0.,0.92)] {
+        let n = if near { 6 } else { 1 };
+        let wide = 1.25/n as f32;
+        for i in 0..n {
+            let left = x+i as f32*wide;
+            s.block([left,y-0.09,-6.],[left+wide-0.008,y,6.],if i%3==0 { &faded } else { &timber });
+        }
+        s.block([x,y-0.43,-6.],[x+0.07,y-0.09,6.],&DARK);
+    }
+    for z in [-5.9,-3.,0.,3.,5.9] {
+        s.block([1.13,-0.05,z-0.04],[1.21,1.92,z+0.04],&STEEL);
+        s.block([-1.18,0.,z-0.06],[1.14,0.37,z+0.06],&IRON);
+        s.block([0.12,0.37,z-0.06],[1.13,0.83,z+0.06],&IRON);
+    }
+    for y in [1.38,1.86] { s.block([1.14,y,-5.95],[1.2,y+0.06,5.95],&STEEL); }
     s
 }

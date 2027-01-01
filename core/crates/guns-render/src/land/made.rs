@@ -207,7 +207,7 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
     let aprons: Vec<&Lot> = towns.lots.iter().filter(|l| l.apron).collect();
     for (w, way) in roads.ways.iter().enumerate().filter(|(_, w)| !w.tunnel) {
         lay_way(&mut sheets, ground, roads, w, way, &aprons);
-        if *ground.map() == guns_world::maps::ALASKA {
+        if *ground.map() == guns_world::maps::ALASKA && !roads::PLOUGH_WAYS.contains(&w) {
             lay_banks(&mut sheets, ground, roads, towns, w, way);
         }
     }
@@ -456,6 +456,11 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
                 which.insert(place, k);
             }
         }
+    }
+    // These short ribbons have a spare negative range in the signed along field.
+    // Mark only the paving, keeping the lane and junction bits intact.
+    if *ground.map()==guns_world::maps::ALASKA && roads::PLOUGH_WAYS.contains(&w) {
+        for c in &mut lapped { c.lanes |= 128; }
     }
     ribbon(sheets, &lapped, |k, hand| lies[which[k]].high[usize::from(hand>0.)], half, look, layer);
     let coast = *ground.map() == guns_world::maps::PACIFIC;
@@ -1028,7 +1033,7 @@ fn rails_of(sheets: &mut Sheets, cuts: &[Cut], kept: &[usize], look: Look, layer
         // Four low bits for material, three for the lane count and one for unpainted joins. The lane count of a join is
         // that of each cut of it, so that what it says there can change from one to the next.
         let plain = a.plain || b.plain;
-        let look = look as u8 | if plain { PLAIN } else { 0 } | if (look as u8) < 15 && !plain { a.lanes.min(7) << 4 } else { 0 };
+        let look = look as u8 | if plain { PLAIN } else { 0 } | if (look as u8) < 15 && !plain { (a.lanes & 127).min(7) << 4 } else { 0 };
         let mut put = |c: &Cut, k: usize| {
             let sheet = &mut sheets[square][layer];
             let first = sheet.points.len() as u32;
@@ -1039,6 +1044,7 @@ fn rails_of(sheets: &mut Sheets, cuts: &[Cut], kept: &[usize], look: Look, layer
                     if c.plain { (c.lanes & 7) << 4 } else { 16 }
                 } else { 0 };
                 let mut point = Point::new(c.along - turn, c.side.map(|v| v * hand), out.abs(), look | own);
+                if c.lanes & 128 != 0 { point.at[3] -= 16000; }
                 if look & 15 == Look::Bank as u8 {
                     point.at[3] = bank_fade(edges, index);
                 }

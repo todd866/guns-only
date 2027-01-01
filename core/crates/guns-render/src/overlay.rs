@@ -489,6 +489,12 @@ impl Overlay {
         self.projection = Some((from as u32..end as u32, drive.clamp(0.0, 1.0)));
     }
 
+    /// Cards among the lines that shine on the glass. There they are bright all over and hide their own words, so there are none.
+    pub fn projected_cards(&self) -> usize {
+        self.projection.iter().flat_map(|(range, _)| &self.strokes[range.start as usize..range.end as usize])
+            .filter(|s| !s.is_letter() && s.corner > 0.0).count()
+    }
+
     /// Projector artwork for the modelling tools. Endpoints and diameter in display
     /// pixels, then intensity before the dimmer. Excludes unrelated controls and panels.
     pub fn projected_lines(&self) -> impl Iterator<Item = ([f32; 4], f32, f32)> + '_ {

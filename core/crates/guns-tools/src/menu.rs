@@ -138,6 +138,9 @@ pub fn run(args: &[String]) {
     if device != Device::Touch {
         s.push(key::ENTER, button::A);
     }
+    s.line("free flight", true);
+    keep(&mut s, "fly-free");
+    back(&mut s);
     s.line("helicopter", true);
     keep(&mut s, "fly-helicopter");
     if device != Device::Touch {

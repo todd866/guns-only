@@ -86,7 +86,9 @@ const DRIFTWOOD = 42u;
   let signal = select(rear, one.pose.x, material == REVERSE_LENS || material == BACKUP_LAMP || material == ROTOR_FACE || (material == GLASS && one.pose.x < -1.));
   // A fixed window can use its pivot for sheet UV and a pane number.
   let oval = material == SILVERED && pivot.z == -1.;
-  let coords = select(corner,pivot,joint.x == 0u && (material == GLASS || oval || (material == FASCIA && pivot.z > 0.)));
+  var coords = select(corner,pivot,joint.x == 0u && (material == GLASS || oval || (material == FASCIA && pivot.z > 0.)));
+  // Keep the grain of the snow fixed to the street as a strip splits under the blade.
+  if (joint.x == 25u) { coords = vec3f(p.x+(frame.eye.x+36500.),-10.-one.pose.y+0.045*(1.-corner.y),p.z+(frame.eye.z+24750.)); }
   let finish = select(signal, one.tint.w, (material == CLEARCOAT || material == STAGE_PANEL) && signal >= 0.);
   // Shell has no lamps. Reuse the flat channel for the sleeve joint so
   // tape can't spill across the chest when the arms swing in front of it.
@@ -95,7 +97,10 @@ const DRIFTWOOD = 42u;
   // reflected field down the lane, in cab axes, even when the truck turns.
   var direction = placed.n;
   if (material == SILVERED && !oval && abs(corner.x) > 1.05) {
-    let uv = (corner.xy - vec2f(sign(corner.x)*1.166,1.29))/vec2f(0.089,0.119);
+    let high = corner.y>2.;
+    let centre = select(vec2f(1.166,1.29),vec2f(1.34,2.27),high);
+    let extent = select(vec2f(0.089,0.119),vec2f(0.103,0.212),high);
+    let uv = (corner.xy-centre*vec2f(sign(corner.x),1.))/extent;
     direction = turned(one.turn,vec3f(0.33*uv.x-0.12*sign(corner.x),0.42*uv.y-0.12,-1.));
   }
   return V(clip, p, direction, vec4f(own, color.a), sun_light(p), material, select(finish,sleeve,material == SHELL), coords, max(0.,-one.moved.w));
@@ -877,6 +882,21 @@ fn crossing(in: V, v: vec3f, n: vec3f, pixel: vec3f) -> vec3f {
     let streak = grit(vec2f(p.x*1.6,board*34.));
     let fibre = mix(0.5,streak,1.-smoothstep(0.015,0.09,px));
     return in.color.rgb*light*(0.62+0.52*fibre+0.24*sand);
+  }
+  if (in.stuff == SHINGLE && in.local.y < -10.12) {
+    let wind = grit(vec2f(p.x*0.34+p.y*0.19,p.y*0.73-p.x*0.18));
+    let bank = in.local.y < -10.27;
+    let snow = mix(vec3f(0.69,0.79,0.93),vec3f(0.96,0.98,1.),wind);
+    // Turn the flank up at the crest and scatter its normal with
+    // the same clods on both sides of each section boundary.
+    let clods = vec2f(grit(p*2.7),grit(p.yx*3.4+vec2f(0.71)))-0.5;
+    let flank = smoothstep(0.,0.047,-in.local.y-10.-select(0.14,0.29,bank));
+    let up = vec3f(0.,1.,0.);
+    let tilt = (clods*0.64+vec2f(stone-0.5,sand-0.5)*0.22)*detail;
+    let soft = normalize(mix(n,up,flank)+vec3f(tilt.x,0.,tilt.y));
+    let shade = in.sun*max(0.,dot(soft,frame.sun.xyz))*(1.-street_shade(in.p))+sky_light(soft)+headlamps(in.p);
+    let wall = mix(vec3f(0.44,0.56,0.74),vec3f(1.),smoothstep(0.18,0.96,soft.y));
+    return snow*wall*shade*(0.89+0.17*stone+0.05*sand+0.12*clods.x);
   }
   if (in.stuff == SHINGLE || in.stuff == MUD) {
     let grey = select(vec3f(0.32,0.36,0.39),vec3f(0.74,0.8,0.86),in.stuff == SHINGLE);

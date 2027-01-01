@@ -112,6 +112,9 @@ pub struct Roads {
     squares: Vec<Vec<u32>>,
 }
 
+/// Survey order also indexes the two drivers' shared cuts.
+pub const PLOUGH_WAYS:&[usize]=&[2121,2122,2123,2124,2125,2126,2195,2745,2746,2747,1659,1660,1757];
+
 const HEADER: usize = 32;
 /// Squares to a side of the map, for finding what is near.
 const SQUARES: usize = 128;

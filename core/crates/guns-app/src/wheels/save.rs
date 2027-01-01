@@ -13,6 +13,10 @@ use guns_render::guns_world::NEAR_HALF;
 pub struct DriveSave {
     pub best: [u32; 4],
     pub event_times: [u32;4],
+    pub plough: bool,
+    pub plough_star: bool,
+    /// Kept across trips in memory. A new launch starts with fresh snow.
+    pub snow_cuts: Vec<[[u64;16];2]>,
     pub stamps: u16,
     pub roadside: [u32;8],
     pub manifest: super::supplies::Manifest,
@@ -43,6 +47,7 @@ impl Default for DriveSave {
     fn default() -> DriveSave {
         DriveSave {
             best: [0; 4],
+            plough:false,plough_star:false,snow_cuts:Vec::new(),
             stamps:0,event_times:[0;4],roadside:[0;8],
             manifest: Default::default(),
             has_saved: false,
@@ -79,6 +84,7 @@ impl DriveSave {
     ) -> DriveSave {
         DriveSave {
             best: explore.best,
+            plough:false,plough_star:false,snow_cuts:Vec::new(),
             stamps:explore.events.stamps.bits, event_times:explore.events.times,roadside:explore.events.records,
             manifest: explore.manifest,
             has_saved: true,
@@ -164,6 +170,10 @@ impl DriveSave {
                 // A bit for a lesson there is not is dropped, so that nothing is claimed that was never done.
                 self.lessons = super::lessons::kept(words.next()?.parse::<u8>().ok()?);
             }
+            "drive-plough" => {
+                self.plough=true;
+                self.plough_star=words.next()==Some("star");
+            }
             "drive-stamps" => { self.stamps = words.next()?.parse::<u16>().ok().filter(|&bits|bits<512)?; }
             "drive-events" => {
                 let mut values=[0u32;12];
@@ -213,6 +223,7 @@ impl DriveSave {
         );
         if self.charge < 1. { out.push_str(&format!("drive-charge {:.6}\n",self.charge)); }
         if self.lessons!=0 { out+=&format!("drive-lessons {}\n",self.lessons); }
+        if self.plough { out+=if self.plough_star { "drive-plough star\n" } else { "drive-plough\n" }; }
         if self.stamps!=0 { out+=&format!("drive-stamps {}\n",self.stamps); }
         if self.event_times!=[0;4] || self.roadside!=[0;8] {
             out.push_str("drive-events");

@@ -161,6 +161,39 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::OdysseySkywheel => (odyssey::skywheel(), odyssey::skywheel(), [[2.55,0.14,0.98,0.14,0.,1.],NOTHING]),
         Shape::OdysseyPyramid => (odyssey::pyramid(true), odyssey::pyramid(false), [[3.,2.6,3.,2.6,0.,1.],NOTHING]),
         Shape::OdysseyStrip => (odyssey::strip(true), odyssey::strip(false), [[1.,1.9,4.8,1.9,-1.8,1.],NOTHING]),
+        Shape::PloughGlass => (driven::plough_glass(), driven::plough_glass(), [NOTHING;2]),
+        Shape::Plough | Shape::GritBin | Shape::PloughTrim | Shape::PloughGear => {
+            let part=|near| {
+                let [cab,hopper,trim,gear]=driven::plough(near);
+                match shape { Shape::GritBin=>hopper, Shape::PloughTrim=>trim, Shape::PloughGear=>gear, _=>cab }
+            };
+            let shade=if shape==Shape::Plough { [1.14,0.64,2.95,1.2,0.,1.] } else { NOTHING };
+            (part(true),part(false),[shade,NOTHING])
+        }
+        Shape::Blade => (driven::blade(), driven::blade(), [NOTHING;2]),
+        Shape::ServiceStar => (driven::service_star(),driven::service_star(),[NOTHING;2]),
+        Shape::Yard => (driven::yard(false),driven::yard(false),[NOTHING;2]),
+        Shape::YardLit => (driven::yard(true),driven::yard(true),[NOTHING;2]),
+        Shape::SnowPost => {
+            let post=|| {
+                let mut s=Solid::default();
+                s.block([-0.045,-0.5,-0.04],[0.045,1.28,0.04],&ink([0.84,0.21,0.013],Stuff::Dull));
+                s.block([-0.05,1.03,-0.045],[0.05,1.19,0.045],&ink([0.94,0.93,0.82],Stuff::Lamp));
+                s
+            };
+            (post(),post(),[NOTHING;2])
+        }
+        Shape::RoadSnow => {
+            let snow=|| {
+                let mut s=Solid::default();
+                s.moves(shape::Joint::SnowSection);
+                s.block([-0.5,-0.6,-0.5],[0.5,1.,0.5],&shape::own(1.,shape::Stuff::Shingle));
+                s
+            };
+            (snow(),snow(),[NOTHING;2])
+        }
+        Shape::Chains => (driven::chains(), Solid::default(), [NOTHING;2]),
+        Shape::Beacon => (driven::beacon(), driven::beacon(), [NOTHING;2]),
         Shape::Odyssey => {
             let low = || odyssey::buggy(include_bytes!("odyssey-low.mesh"), false);
             let near = if detail > 0 { odyssey::buggy(include_bytes!("odyssey.mesh"), true) } else { low() };
@@ -223,6 +256,10 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::DragTree => (driven::drag_tree(), driven::drag_tree(), [NOTHING; 2]),
         Shape::TreeBulb => (driven::tree_bulb(), driven::tree_bulb(), [NOTHING; 2]),
         Shape::StripWall => (driven::strip_wall(), driven::strip_wall(), [NOTHING; 2]),
+        Shape::KartTyre => (driven::kart_tyre(true), driven::kart_tyre(false), [NOTHING; 2]),
+        Shape::Kerb => (driven::kerb(), driven::kerb(), [NOTHING; 2]),
+        Shape::KartSign => (driven::kart_sign(), driven::kart_sign(), [NOTHING; 2]),
+        Shape::KartStand => (driven::kart_stand(true), driven::kart_stand(false), [NOTHING; 2]),
         Shape::StripLine => (driven::strip_line(), driven::strip_line(), [NOTHING; 2]),
         Shape::StripTurn => (driven::strip_sign(true), driven::strip_sign(true), [NOTHING; 2]),
         Shape::RoughSign => (driven::rough_sign(), driven::rough_sign(), [NOTHING; 2]),

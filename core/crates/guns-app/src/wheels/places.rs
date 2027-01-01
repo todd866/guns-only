@@ -183,8 +183,12 @@ impl Wheels {
             signs.push(Place { name: crate::words::STRIP.into(), icon: Icon::Lights, at: super::strip::lane(0,0.).0,
                 rally: None, best: self.stages.records.quickest(super::strip::RECORD).map(|t| f64::from(t)*guns_core::DT) });
         }
+        if let Some(at) = self.kart_line() {
+            signs.push(Place { name: crate::words::KARTS.into(), icon: Icon::Kart, at, rally: None, best: self.stages.records.quickest(super::karting::RECORD).map(|t| f64::from(t)*guns_core::DT) });
+        }
         let mut add = |name: &str, icon, at| signs.push(Place { name: name.into(), icon, at, rally: None, best: None });
         if self.strip.present() { add(crate::words::ROUGH,Icon::Rocks,super::rough::LINE[0]); }
+        if self.strip.present() && self.sky.snowy() { add(crate::words::PLOUGH,Icon::Plough,[-36709.,-24668.5]); }
         for door in doors::DOORS { add(door.name,Icon::Skis,door.at); }
         add("ANCHORAGE",Icon::City,highway::SPINE[0].0);
         add("PORTAGE LAKE",Icon::Lake,highway::PORTAGE_SPUR[2].0);
@@ -192,10 +196,6 @@ impl Wheels {
         if let Some(strip) = land.runway() {
             let p = strip.point(0.,0.);
             add("AIRFIELD",Icon::Jet,[p.x,p.z]);
-            if strip.length >= 700. && strip.width >= 16. {
-                let p = strip.point(300.,-2.);
-                add("KARTS",Icon::Wheel,[p.x,p.z]);
-            }
         }
         signs.retain(|p| (-48000. ..=24000.).contains(&p.at[0]) && (-62000. ..=60000.).contains(&p.at[1]));
         let near = |p: &Place| distance(self.here(),p.at);
@@ -220,7 +220,8 @@ impl Wheels {
         let roads = &built.roads;
         let target = place.at;
         let strip = place.name == crate::words::STRIP;
-        let plan = |from| if strip { super::strip::guide(roads,from) } else { Navigation::plan(roads,from,target) };
+        let kart = place.name == crate::words::KARTS;
+        let plan = |from| if kart { super::karting::guide(roads,from) } else if strip { super::strip::guide(roads,from) } else { Navigation::plan(roads,from,target) };
         let from = if now && seat == 1 {
             let Some(c) = self.companion() else { return };
             [c.car.pos.x,c.car.pos.z]

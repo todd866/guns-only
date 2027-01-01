@@ -72,7 +72,8 @@ jobs:
     needs: page
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Drawn without a graphics card: on a slow machine the longest visit takes more than an hour.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

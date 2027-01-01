@@ -157,6 +157,7 @@ impl Wheels {
                 return;
             }
         }
+        if action(input) && self.take_plough(1,land,input) { return; }
         if together::recall(input) && self.recover_pass(1,land) { return; }
         let invited = self.invitation().is_some_and(|(host,_)| host == 0);
         let lead = self.traveller(0).player;

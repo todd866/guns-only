@@ -96,6 +96,7 @@ pub enum Joint {
     Folds { into: [f32; 3] },
     /// Lies on the ground, and is drawn over it however roughly the ground is drawn.
     Flat,
+    SnowSection,
     /// A compliant casing around a rigid rotating wheel.
     Tyre,
     /// A rigid wheel and its freely hanging cabins, in the local XY plane.
@@ -176,6 +177,7 @@ impl Solid {
             Joint::Propeller { hub } => (moved(hub), 8),
             Joint::Rotor { hub } => (moved(hub), 9),
             Joint::Folds { into } => (moved(into), 10),
+            Joint::SnowSection => ([0.;3],25),
             Joint::Flat => ([0.0; 3], 11),
             Joint::Tyre => ([0.0; 3], 16),
             Joint::ObservationRim { hub } => (moved(hub), 20),

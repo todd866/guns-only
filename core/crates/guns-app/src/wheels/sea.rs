@@ -521,7 +521,7 @@ impl Wheels {
                 .chain(world.fleet.iter().map(Parked::solid))
                 .chain([car_solid(&self.car)])
                 .collect();
-            c.tick(land, country, &solids, &world.taken, (self.time,&self.trail), self.sky);
+            c.drive(land, country, &solids, &world.taken, (self.time,&self.trail,&self.snow_job), self.sky);
         }
         true
     }

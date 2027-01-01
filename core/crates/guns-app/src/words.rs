@@ -231,11 +231,15 @@ pub fn install() {
 }
 
 pub(crate) const STRIP: &str = "DRAG STRIP";
+pub(crate) const KARTS: &str = "KARTS";
+pub(crate) const PLOUGH: &str = "SNOW PLOUGH";
 pub(crate) const ROUGH: &str = "ROUGH TRACK";
 
 pub(crate) fn strip_time(seconds: f64) -> String {
     format!("{seconds:.3}")
 }
+
+pub(crate) fn kart_place(place: usize) -> String { place.to_string() }
 
 #[cfg(test)]
 mod tests {

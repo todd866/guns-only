@@ -853,7 +853,7 @@ export async function goThroughADay(browser, address, out, watch) {
   await hands.menu();
   await hands.menus.line("endday");
   for (let i = 0; i < 3; i++) await nextPicture();
-  assert.deepEqual(await names(), ["dogfight", "drive", "rally", "else", "settings"], "it is the next day");
+  assert.deepEqual(await names(), ["dogfight", "drive", "free", "else", "settings"], "it is the next day");
   await picture("tuesday");
   assert.match(await kept(), /^sample 2$/m);
   well();

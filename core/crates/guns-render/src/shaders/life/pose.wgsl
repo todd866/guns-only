@@ -233,6 +233,47 @@ fn posed(corner: vec3f, normal: vec3f, pivot: vec3f, joint: vec4u, one: One, bef
     p = vec3f(q.x, corner.y, q.y);
   } else if (kind == 10u) {
     p = mix(corner, pivot, one.pose.y);
+  } else if (kind == 25u) {
+    let ends = one.tint.rgb*one.tint.rgb;
+    let width = mix(one.pose.x,ends.x,corner.z+0.5);
+    p = vec3f(corner.x*width+corner.z*one.pose.w,corner.y*one.pose.y,corner.z*one.pose.z);
+    let at = (one.at.xz+(frame.eye.xz+vec2f(36500.,24750.)))+turned(one.turn,p).xz;
+    let roll = sin(dot(at,vec2f(1.34,0.93)))+0.6*sin(dot(at,vec2f(-2.17,1.53)));
+    let bank = one.pose.y>0.3;
+    let verge = select(ends.y,ends.z,corner.x>0.);
+    if (bank) {
+      // The top crumbles into a narrow, uneven crest. Carry its foot far
+      // enough down the slope to bury the join with the next lump.
+      let lump = sin(dot(at,vec2f(5.37,7.23)));
+      if (corner.y>0.) {
+        p.x += corner.x*(0.15-width)+0.065*lump;
+        p.y += 0.075*lump;
+      } else {
+        p.z += corner.z*0.23;
+      }
+
+    }
+    // A soft lip above a wider foot. Share the displacement between
+    // faces and sample it in street coordinates so the snow stays put.
+    let clod = sin(dot(at,vec2f(4.3,-5.7)))+0.48*sin(dot(at,vec2f(9.7,7.1)));
+    if (!bank) {
+      let inset = min(0.09,width*0.23);
+      p.x += sign(corner.x)*select(0.10+0.043*clod,-inset*(1.+0.52*clod),corner.y>0.);
+      if (corner.y>0.) { p.y += 0.023*clod; }
+    }
+    if (abs(normal.y)<0.5) {
+      n=normalize(vec3f(normal.x,select(0.52,0.94,bank)+0.21*clod,normal.z));
+    }
+    if (abs(normal.x)>0.5 && verge>0.) {
+      n = normalize(vec3f(sign(corner.x)*0.18,1.,0.));
+    }
+    if (corner.y>0.) {
+      p.y += select(0.026*roll,0.066*sin(dot(at,vec2f(12.,17.)))+0.05*roll,bank);
+      p.x += sign(corner.x)*select(verge*(0.43+0.19*roll),0.065*roll,bank);
+    } else {
+      p.x += sign(corner.x)*(verge*(1.94+0.58*roll)+select(0.,0.12,bank));
+      p.y -= verge*0.32;
+    }
   } else if (kind == 22u) {
     // A gust bows the free edge and a shorter wave follows it. Differentiate
     // the displacement so the light follows the folds on both faces.

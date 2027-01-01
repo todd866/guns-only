@@ -5,6 +5,7 @@ use guns_app::dogfight::Phase;
 use guns_app::{App, Craft, Go, Page, Terrain};
 use guns_core::math::{asin, atan2};
 use guns_core::units::to_deg;
+use guns_core::frame::StartStep;
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::collections::BTreeMap;
@@ -94,6 +95,7 @@ fn read_on(app: &App, displays: &[(u32, u32)], at: &str, found: &mut BTreeMap<St
 
 fn inspect(o: &guns_render::overlay::Overlay, at: &str, found: &mut BTreeMap<String, u32>) {
     let labels = o.labels();
+    if o.projected_cards() > 0 { *found.entry(format!("{at}: a card shines on the glass")).or_default() += 1; }
     let kind = |t: &str| if t.trim().is_empty() { "a picture".into() } else { t.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>() };
     for (i, (text, a)) in labels.iter().enumerate() {
         if !text.trim().is_empty() && (a[0] < 0.0 || a[2] > o.width || a[1] < 0.0 || a[3] > 1080.0) {
@@ -221,6 +223,30 @@ fn every_activity_can_be_read() {
     }
     for (what, times) in &found { println!("{times:5} {what}"); }
     assert!(found.is_empty(), "{} things cannot be read", found.len());
+}
+
+/// From the cold jet to the runway behind somebody else: whatever is written on the way can be read.
+#[test]
+fn the_way_to_the_runway_can_be_read() {
+    let thumb = DeviceInput { device: Device::Remote as u32, ..Default::default() };
+    let mut app = App::new(Box::new(country("world")), b"begun yes", false);
+    app.set_shape((1920, 1080));
+    app.advance(0.0, &thumb);
+    app.start(guns_app::flight::Begin::Ramp);
+    let (mut found, mut behind) = (BTreeMap::new(), 0);
+    for i in 0..240 * 60 {
+        let (step, rolls) = (app.frame().start.step, app.frame().taxi.on);
+        let wakes = matches!(step, StartStep::Cold | StartStep::Clear | StartStep::Dark) && i % 90 == 89;
+        let goes = rolls && step == StartStep::Running && i % 300 == 0;
+        let click = if wakes || goes { button::CLICK } else { 0 };
+        app.advance(f64::from(i + 1) / 60.0, &DeviceInput { pressed: click, buttons: click, ..thumb });
+        if i % 30 != 0 { continue; }
+        read(&app, "the way to the runway", &mut found);
+        behind += u32::from(app.overlay((1920, 1080)).labels().iter().any(|(words, _)| words.contains("to him")));
+        if behind > 40 { break; }
+    }
+    assert!(behind > 10, "nobody was ahead: {behind}");
+    assert!(found.is_empty(), "{found:?}");
 }
 
 /// A touch screen has no key caps. Check the finished words, including prompts inside longer lines.

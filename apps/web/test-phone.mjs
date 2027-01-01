@@ -130,7 +130,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
     const slideUp = async () => { await fingers("touchStart", [200, 300]); await fingers("touchMove", [200, 220]); };
 
     await menus.line("else");
-    await menus.show("fly about");
+    await menus.show("free flight");
     await page.waitForTimeout(1500);
     await picture("circuit-1-places");
     await menus.pick("canyon-take-off");

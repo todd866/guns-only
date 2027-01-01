@@ -32,11 +32,18 @@ pub fn draw(o: &mut Overlay, s: &Shown, _ink: Ink) {
             o.line(b, tip, 2.6, GREEN);
         }
     }
+}
+
+/// How far it is to whoever rolls ahead, on a card like all that is written. Drawn after what shines on the glass, or the card
+/// would shine too.
+pub fn distance(o: &mut Overlay, s: &Shown) {
+    let t = &s.frame.taxi;
+    if !t.on || !s.settings.help || !matches!(s.frame.start.step, StartStep::None | StartStep::Running) { return; }
     if let Some(gap) = t.gap.filter(|g| *g < 160.0) {
         let near = gap < ROOM + 8.0;
         // From nose to tail, which is what anybody would call the distance.
         let feet = (to_ft((gap - 19.0).max(0.0)) / 10.0).round() * 10.0;
-        crate::sheet::reading(o, [wide*0.5,300.], 1., &format!("{feet:.0} FT TO HIM"), near);
+        crate::sheet::reading(o, [o.width*0.5,324.], 1., &format!("{feet:.0} FT TO HIM"), near);
     }
 }
 
