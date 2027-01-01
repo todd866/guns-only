@@ -526,6 +526,7 @@ fn fence(at: [f64; 2], ground: &Ground, roads: &Roads, b: &Building, put: Put<'_
     for i in 0..count {
         let along = (f64::from(i) + 0.5) * f64::from(length) - 0.5 * f64::from(b.length);
         let p = [at[0] + s * along, at[1] + c * along];
+        if guns_world::base::strip_gate(p) { continue }
         // Leave permanent openings wherever the surveyed road goes through a fence.
         if ways.iter().any(|&way| {
             let w = &roads.ways[way];

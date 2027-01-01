@@ -30,6 +30,7 @@ pub mod radio;
 pub mod save;
 mod stamps;
 pub mod stages;
+pub mod strip;
 pub mod supplies;
 #[allow(clippy::disallowed_methods)]
 pub mod trail;
@@ -1310,6 +1311,7 @@ pub struct Wheels {
     world: Option<OpenWorld>,
     /// The rally stages as places, and who is in one.
     pub(crate) stages: stages::Stages,
+    strip: strip::Strip,
     pickup: Option<pickup::Pickup>,
 }
 
@@ -1399,6 +1401,7 @@ impl Wheels {
             w.stages.records = s.stages.clone();
         }
         w.stages.survey = Some(stages::survey(land));
+        if !pacific && *land.map() == maps::ALASKA { w.strip = strip::Strip::lay(land); }
         if pacific { w.explore.coast_stops = coast::arrivals(land); }
         else { w.explore.events.survey(land); }
         w.explore.map.reveal(at);
@@ -1522,6 +1525,7 @@ impl Wheels {
             radio: DriveRadio::default(),
             world: None,
             stages: stages::Stages::default(),
+            strip: strip::Strip::default(),
         }
     }
 
@@ -1974,6 +1978,26 @@ impl Wheels {
         Some(c)
     }
 
+    fn trackside(&self, b: Body) -> [Option<Body>;2] {
+        if matches!(b.shape,Shape::Car | Shape::Wagon | Shape::Pickup) {
+            let (car,snow) = guns_render::land::parked_pair(b);
+            return [Some(car),self.sky.snowy().then_some(snow)]
+        }
+        if b.shape == Shape::StageArch {
+            let glow = 0.08*self.sky.lamps(&maps::ALASKA);
+            return [Some(Body { pose: [0.,0.,0.,glow], ..b }),None]
+        }
+        if b.shape != Shape::Person { return [Some(b),None] }
+        let passing = |car: &Car| {
+            let near = ((26.-(car.pos-b.at).length())/12.).clamp(0.,1.);
+            near*(car.speed().abs()/5.).min(1.)
+        };
+        let mut wave = passing(&self.car);
+        if let Some(other) = self.companion() { wave = wave.max(passing(&other.car)); }
+        let index = b.tint[0] as usize;
+        [Some(guns_render::guns_life::spectator(b.at,b.turn.forward().heading(),index,self.time,self.sky.snowy(),wave)),None]
+    }
+
     /// Roadside highway mileposts, turnaround warning boards, lookouts, fuel stops, and finds near `eye`.
     pub fn corridor_bodies(&self, eye: V3, land: &dyn Land) -> Vec<Body> {
         if self.world.is_none() { return Vec::new(); }
@@ -1992,6 +2016,7 @@ impl Wheels {
         // The stages: arches from far off, flags and signs from near, and paper at a finish just gone through.
         if *land.map() == maps::ALASKA {
             out.extend(stages::scene(self, eye));
+            self.strip.draw(self,eye,&mut out);
             out.extend(stages::confetti(self, eye));
         }
         let races = [&self.explore.sprint, &self.explore.rival];
@@ -2518,6 +2543,18 @@ impl Wheels {
 
     /// One tick, among these others that stand or go about on the ground.
     pub fn tick(&mut self, land: &dyn Land, country: Option<&dyn Country>, others: &[Solid]) {
+        self.hands.strip_lane = self.strip.steering(0);
+        if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
+            c.hands.strip_lane = self.strip.steering(1);
+        }
+        self.drive_tick(land,country,others);
+        if self.explore.map_view != explore::MapView::Full {
+            self.strip_step();
+            self.strip_rival(land,country);
+        }
+    }
+
+    fn drive_tick(&mut self, land: &dyn Land, country: Option<&dyn Country>, others: &[Solid]) {
         if self.marines.is_some() { return self.tank_tick(land,country,others); }
         let seats = self.panes();
         if let Some(snow) = &mut self.winter { return snow.tick(seats); }
@@ -2584,6 +2621,7 @@ impl Wheels {
             self.near.look(person.pos, land);
             self.near.remove_taken(&w.taken);
             let mut solids: Vec<Solid> = self.parked.iter().chain(others).copied().collect();
+            solids.extend(self.strip.nearby(person.pos));
             solids.push(car_solid(&self.car));
             solids.extend(w.fleet.iter().map(Parked::solid));
             if let Some(c) = w.companion.as_deref().or_else(|| w.parked_pilot()) {
@@ -2595,7 +2633,8 @@ impl Wheels {
             let p_y = person.pos.y;
             w.walk.person = Some(person);
             let p2_at = if let Some(c) = &mut w.companion {
-                let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).chain([car_solid(&self.car)]).collect();
+                let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).chain([car_solid(&self.car)])
+                    .chain(self.strip.nearby(c.position())).collect();
                 c.tick(land, country, &p2_solids, &w.taken, (time,&self.trail), self.sky);
                 Some([c.position().x, c.position().z])
             } else {
@@ -2650,12 +2689,15 @@ impl Wheels {
         }
         let was = self.car.pos;
         // What stands at the stages near the car: the feet of their arches, the cars and people at their starts.
-        let standing = if self.world.is_some() { self.stage_solids(was) } else { Vec::new() };
+        let mut standing = if self.world.is_some() { self.stage_solids(was) } else { Vec::new() };
+        standing.extend(self.strip.nearby(was));
         let joined: Vec<Solid> = if standing.is_empty() { Vec::new() } else { others.iter().copied().chain(standing).collect() };
         let others = if joined.is_empty() { others } else { &joined[..] };
         self.near.look(self.car.pos, land);
         let (near, high) = (&self.near, self.car.floor().y);
-        let (snow,wet) = if self.is_open_world() && self.marines.is_none() { road_weather(self.sky, self.car.pos, country) } else { (0.,0.) };
+        let (snow,wet) = if (self.is_open_world() || self.strip.guest) && self.marines.is_none() {
+            road_weather(self.sky, self.car.pos, country)
+        } else { (0.,0.) };
         let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
         // Both cars read the previous tick's tracks. The companion writes
         // after this step, and the driver writes after the companion.
@@ -2683,7 +2725,8 @@ impl Wheels {
             }
         }
         let p2_at = if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
-            let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).collect();
+            let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid))
+                .chain(self.strip.nearby(c.position()).filter(|s| sq(s.at[0]-was.x)+sq(s.at[1]-was.z) >= sq(30.))).collect();
             c.tick(land, country, &p2_solids, &w.taken, (self.time,&self.trail), self.sky);
             if c.person().is_some() {
                 run_into(&mut self.car, &car_solid(&c.car));
@@ -2749,6 +2792,7 @@ impl Wheels {
 
     /// Once for each picture: `blend` is how far on it is from one tick to the next.
     pub fn follow(&mut self, blend: f64, dt: f64) {
+        self.strip.follow(blend,dt);
         if self.explore.fade_in > 0. { self.explore.fade_in -= dt; }
         if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
             c.follow_view(blend, dt);

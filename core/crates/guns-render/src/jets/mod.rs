@@ -16,7 +16,7 @@ mod motion;
 mod pipelines;
 mod placard;
 mod plume;
-mod pose;
+pub(crate) mod pose;
 mod rank;
 mod rotors;
 mod seen;

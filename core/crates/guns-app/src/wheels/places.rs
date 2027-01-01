@@ -179,6 +179,10 @@ impl Wheels {
         for (id,at,best) in self.stage_starts() {
             signs.push(Place { name: id.replace('-', " ").to_uppercase(), icon: Icon::Flag, at, rally: Some(id), best });
         }
+        if self.strip.present() {
+            signs.push(Place { name: crate::words::STRIP.into(), icon: Icon::Lights, at: super::strip::lane(0,0.).0,
+                rally: None, best: self.stages.records.quickest(super::strip::RECORD).map(|t| f64::from(t)*guns_core::DT) });
+        }
         let mut add = |name: &str, icon, at| signs.push(Place { name: name.into(), icon, at, rally: None, best: None });
         for door in doors::DOORS { add(door.name,Icon::Skis,door.at); }
         add("ANCHORAGE",Icon::City,highway::SPINE[0].0);
@@ -214,14 +218,16 @@ impl Wheels {
         let Some(built) = land.built() else { return };
         let roads = &built.roads;
         let target = place.at;
-        let plan = |from| Navigation::plan(roads,from,target);
+        let strip = place.name == crate::words::STRIP;
+        let plan = |from| if strip { super::strip::guide(roads,from) } else { Navigation::plan(roads,from,target) };
         let from = if now && seat == 1 {
             let Some(c) = self.companion() else { return };
             [c.car.pos.x,c.car.pos.z]
         } else { self.here() };
         let route = plan(from);
         if now {
-            let approach = place.rally.and_then(|id| self.stage_approach(id,70.,land)).or_else(|| {
+            let approach = strip.then(|| super::strip::lane(seat,-70.))
+                .or_else(|| place.rally.and_then(|id| self.stage_approach(id,70.,land))).or_else(|| {
                 let path = &route.as_ref()?.path;
                 let pair = path.windows(2).rev().find(|p| distance(p[0],*path.last().unwrap()) >= 45.)?;
                 Some((pair[0],atan2(pair[1][0]-pair[0][0],pair[1][1]-pair[0][1])))

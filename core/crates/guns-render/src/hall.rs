@@ -1,5 +1,5 @@
 //! A hangar drawn simply, for several eyes at once. Nothing outside the hangar is drawn: no land, no sky, no cloud and no
-//! reflection, and the only shadows are dark discs on the floor.
+//! outdoor lighting. The floor reflects the lamps analytically.
 //!
 //! What does not depend on who is looking is made once, by [`Hall::furnish`]: the hangar's own faces and the boxes the game
 //! puts into it, each with what light falls on it already in its colour. A picture is two passes. In the first every eye is
@@ -36,46 +36,59 @@ fn within([x, y, w, h]: Rect, display: (u32, u32), scene: (u32, u32)) -> Rect {
     [left, top, to(x + w, display.0, scene.0) - left, to(y + h, display.1, scene.1) - top]
 }
 
-/// Something that stands in the hangar for good. The game's own box of it, so that what is hit is what is seen.
+/// The fittings carried by an upright block of cover.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fitting { Timber, Drawers, Sacks, Steel, Olive, Drums }
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
     pub mid: V3,
-    pub att: Quat,
     pub half: V3,
-    /// Its matt colour in daylight.
-    pub tint: [f32; 3],
-    /// A dark line along each edge, so that it reads as a box from far off.
-    pub edged: bool,
+    pub fitting: Fitting,
 }
 
 impl Part {
-    /// Upright, with its edges lined.
-    pub fn new(mid: V3, half: V3, tint: [f32; 3]) -> Part {
-        Part { mid, att: Quat::IDENTITY, half, tint, edged: true }
-    }
-
     fn solid(&self, s: &mut Solid) {
-        box_faces(s, self.mid, self.att, self.half, &matt(self.tint));
-        if !self.edged {
-            return;
+        let h = self.half;
+        // The extra material numbers are local to hall.wgsl.
+        let (kind, tint) = match self.fitting {
+            Fitting::Timber => (20, [0.37, 0.21, 0.095]),
+            Fitting::Drawers => (21, [0.10, 0.14, 0.16]),
+            Fitting::Sacks => (22, [0.34, 0.29, 0.18]),
+            Fitting::Steel => (23, [0.16, 0.19, 0.21]),
+            Fitting::Olive => (23, [0.13, 0.16, 0.075]),
+            Fitting::Drums => return drums(s, self.mid, h),
+        };
+        let start = s.corners.len();
+        box_faces(s, self.mid, Quat::IDENTITY, h, &matt(tint));
+        for corner in &mut s.corners[start..] {
+            let mid = self.mid.to_f32();
+            corner.pivot = core::array::from_fn(|k| (corner.at[k] - mid[k]) / h.to_f32()[k]);
+            corner.normal[3] = kind;
         }
-        // Each edge is a thin bar that stands a hair proud of the two faces it runs between.
-        const THIN: f64 = 0.03;
-        const PROUD: f64 = 0.006;
-        let lined = matt(self.tint.map(|c| c * 0.42));
-        let half = [self.half.x, self.half.y, self.half.z];
-        for along in 0..3 {
-            let [p, q] = [(along + 1) % 3, (along + 2) % 3];
-            for (sp, sq) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
-                let mut off = [0.0; 3];
-                let mut thin = [0.0; 3];
-                for (k, sign) in [(p, sp), (q, sq)] {
-                    off[k] = sign * (half[k] + PROUD - THIN);
-                    thin[k] = THIN;
+    }
+}
+
+/// Four drums held in a square transport frame. The rails keep the corners of the cover visible.
+fn drums(s: &mut Solid, mid: V3, h: V3) {
+    use guns_core::math::{TAU, sin_cos};
+    let frame = matt([0.11, 0.13, 0.14]);
+    for sign in [-1., 1.] {
+        box_faces(s, mid + V3::UP * (sign * (h.y - 0.035)), Quat::IDENTITY, v3(h.x, 0.035, h.z), &frame);
+        for side in [-1., 1.] {
+            let at = mid + v3(sign * h.x, 0., side * h.z);
+            box_faces(s, at - v3(sign, 0., side) * 0.03, Quat::IDENTITY, v3(0.03, h.y, 0.03), &frame);
+            let centre = (at + mid) * 0.5;
+            let paint = matt(if side + sign > 1. { [0.61, 0.33, 0.025] } else { [0.19, 0.23, 0.22] });
+            for k in 0..12 {
+                let point = |i: i32, y, r| {
+                    let (a, b) = sin_cos(f64::from(i) * TAU / 12.);
+                    (centre + v3(a*r, y, b*r)).to_f32()
+                };
+                for (y, t, r, ink) in [(0., h.y - 0.07, 0.33, &paint), (-0.31, 0.025, 0.34, &frame),
+                                       (0.31, 0.025, 0.34, &frame)] {
+                    s.face(&[point(k,y-t,r), point(k,y+t,r), point(k+1,y+t,r), point(k+1,y-t,r)], centre.to_f32(), ink);
                 }
-                thin[along] = half[along] + PROUD;
-                let mid = self.mid + self.att.rotate(v3(off[0], off[1], off[2]));
-                box_faces(s, mid, self.att, v3(thin[0], thin[1], thin[2]), &lined);
             }
         }
     }
@@ -256,7 +269,7 @@ impl Hall {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: 4, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
         };
         let module = gpu.shader("hall", &[include_str!("shaders/hall.wgsl")]);
-        let look_layout = wiring::layout(device, "hall eyes", wgpu::ShaderStages::VERTEX, &[Slot::Uniform]);
+        let look_layout = wiring::layout(device, "hall eyes", wgpu::ShaderStages::VERTEX_FRAGMENT, &[Slot::Uniform]);
         let looks = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("hall eyes"),
             size: EYE_BYTES * EYES as u64,
@@ -289,7 +302,7 @@ impl Hall {
             &look_layout,
             &module,
             "vs_room",
-            "fs_lit",
+            "fs_room",
             &[Some(wgpu::VertexBufferLayout { array_stride: size_of::<Corner>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &CORNER })],
             depth(true),
             light,
@@ -351,6 +364,10 @@ impl Hall {
         let mut s = hangar::hangar();
         add(&mut s, hangar::floor());
         daylight(&mut s);
+        let parked = eagle();
+        let base = s.corners.len() as u32;
+        s.corners.extend_from_slice(&parked.corners);
+        s.indices.extend(parked.indices.iter().map(|i| i + base));
         for part in parts {
             part.solid(&mut s);
         }
@@ -476,6 +493,46 @@ fn add(into: &mut Solid, from: Solid) {
     into.indices.extend(from.indices.iter().map(|i| i + base));
 }
 
+/// One parked pose shared by the room mesh and the shot boxes. The main
+/// struts compress under load, leaving the tyres round and on the slab.
+pub fn eagle() -> &'static Solid {
+    use crate::jets::pose::{Rig, Show};
+    use guns_core::frame::Surfaces;
+    static PARKED: std::sync::OnceLock<Solid> = std::sync::OnceLock::new();
+    PARKED.get_or_init(|| {
+        let model = guns_models::Model::read(include_bytes!("../../../assets/models/f15_lod2.glb")).expect("parked jet");
+        let down = Surfaces { gear: 1.0, ..Default::default() };
+        let pose = Rig::new(&model).pose(&model, &down, &Show::ALL, Quat::IDENTITY);
+        let mut s = Solid::default();
+        for (place, look) in model.places.iter().zip(&model.looks) {
+            let part = place.owner[0] as usize;
+            let name = &model.parts[part].name;
+            let [x,y,z] = place.pos.map(f64::from);
+            let mut p = pose[part].point(v3(x,y,z));
+            let [x,y,z,_] = look.normal.map(f64::from);
+            let n = pose[part].direction(v3(x,y,z)).unit_or(V3::UP);
+            let gear = name.starts_with("gear_");
+            let tint = match place.owner[1] {
+                1 => [0.032, 0.075, 0.105],
+                2 | 9 => [0.022, 0.024, 0.027],
+                3 => [0.13, 0.12, 0.11],
+                _ if gear && p.y < -1.32 => [0.035, 0.038, 0.041],
+                _ if gear => [0.51, 0.53, 0.55],
+                _ if name.starts_with("rudder") || p.z > 8.2 => [0.16, 0.19, 0.21],
+                _ if name.starts_with("boom") && p.y > 3.2 => [0.52, 0.31, 0.03],
+                _ => [0.24, 0.29, 0.34],
+            };
+            p.y += 1.98 + f64::from(hangar::SLAB) - 0.25 * ((p.y + 1.26) / 0.55).clamp(0.,1.);
+            p.z -= 1.;
+            let [a,b,c] = n.to_f32().map(|d| (127.*d) as i8);
+            let [r,g,b1] = tint.map(|v: f32| (v.sqrt()*255.) as u8);
+            s.corners.push(Corner { at: p.to_f32(), normal: [a,b,c,6], color: [r,g,b1,255], pivot: [0.;3], joint: [0;4] });
+        }
+        s.indices = model.indices;
+        s
+    })
+}
+
 /// Daylight where the doors stand open. Nobody goes out that way: the game's own boxes close them. `THICK` is made public
 /// here because the daylight is laid just past it.
 fn daylight(s: &mut Solid) {
@@ -518,7 +575,7 @@ const ADD: wgpu::BlendState = wgpu::BlendState {
     alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
 };
 
-const CORNER: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
+const CORNER: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4, 3 => Float32x3];
 const EACH: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
 const CUBE: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3];
 
@@ -593,6 +650,23 @@ fn buffer(gpu: &Gpu, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]) -> wg
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_reaches_each_face_without_overhang() {
+        use Fitting::*;
+        for fitting in [Timber, Drawers, Sacks, Steel, Olive, Drums] {
+            let part = Part { mid: v3(3.4, 0.675, -10.), half: v3(0.7, 0.675, 0.7), fitting };
+            let mut s = Solid::default();
+            part.solid(&mut s);
+            for k in 0..3 {
+                for sign in [-1.,1.] {
+                    let extent = s.corners.iter().map(|c| sign * (c.at[k] - part.mid.to_f32()[k]))
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    assert!((extent - part.half.to_f32()[k]).abs() < 0.05, "{fitting:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn corners_fit_and_never_touch() {

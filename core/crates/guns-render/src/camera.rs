@@ -59,6 +59,7 @@ pub struct FrameUniforms {
     /// Visible headlight origins relative to this eye, enabled flag and body rotations.
     pub headlights: [[f32; 4]; 2],
     pub stops: [[f32; 4]; 2],
+    pub floods: [[f32;4];5],
     pub lamp_turns: [[f32; 4]; 2],
 }
 
@@ -110,6 +111,7 @@ impl Camera {
             road: [0.0; 4],
             headlights: [[0.0; 4]; 2],
             stops: [[0.0; 4]; 2],
+            floods: [[0.;4];5],
             lamp_turns: [[0.0; 4]; 2],
         }
     }

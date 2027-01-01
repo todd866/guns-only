@@ -3,8 +3,9 @@
 
 use guns_core::{Device, DeviceInput, button, key};
 
-/// Held for this long it is not a tap, seconds, and for this long it is meant.
-const TAP: f64 = 0.40;
+/// Let go within this it was a press, seconds: a small thumb takes its time. The ring begins to fill at `RING`, and at `HOLD` it is meant.
+const TAP: f64 = 0.80;
+const RING: f64 = 0.40;
 const HOLD: f64 = 1.1;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -63,11 +64,38 @@ impl Hands {
 
     /// How far it is from a press to one that is meant, 0..1.
     pub fn holding(&self) -> f64 {
-        self.held.map_or(0.0, |h| ((h - TAP) / (HOLD - TAP)).clamp(0.0, 1.0))
+        self.held.map_or(0.0, |h| ((h - RING) / (HOLD - RING)).clamp(0.0, 1.0))
     }
 
     /// Nobody pushes. A button that is down goes on being down.
     pub fn rest(&mut self) {
         (self.stick, self.look) = ([0.0; 2], [0.0; 2]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What comes of the button held down for so long, a sixtieth at a time.
+    fn held(seconds: f64) -> Option<Press> {
+        let mut hands = Hands::default();
+        let mut input = DeviceInput { device: Device::Pad as u32, pads: 1, buttons: button::A, pressed: button::A, ..Default::default() };
+        for _ in 0..(seconds * 60.0) as u32 {
+            if let Some(press) = hands.read(&input, true, 1.0 / 60.0) {
+                return Some(press);
+            }
+            input.pressed = 0;
+        }
+        hands.read(&DeviceInput { buttons: 0, pressed: 0, ..input }, true, 1.0 / 60.0)
+    }
+
+    #[test]
+    fn a_slow_thumb_presses_too() {
+        for seconds in [0.02, 0.2, 0.5, 0.7] {
+            assert_eq!(held(seconds), Some(Press::Tap), "{seconds} s");
+        }
+        assert_eq!(held(0.95), None, "let go while the ring is nearly full: thought better of it");
+        assert_eq!(held(1.3), Some(Press::Held));
     }
 }

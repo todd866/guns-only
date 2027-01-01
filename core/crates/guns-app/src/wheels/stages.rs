@@ -125,27 +125,37 @@ fn crowd(road: &Road, land: &dyn Land, near: &mut Near) -> (Vec<Body>, Vec<Solid
     let edge = |along: f64| 0.5 * line.wide(along);
     let (mut cars, mut people, mut marks, mut solids, mut flags) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     // Cars parked past the start, each facing the road. The first driver passes them as the clock begins.
-    for (on, side, shape, paint) in [
-        (14.0, 1.0, Shape::Pickup, [0.42, 0.08, 0.05]),
-        (23.0, 1.0, Shape::Car, [0.10, 0.18, 0.28]),
-        (33.0, -1.0, Shape::Car, [0.80, 0.80, 0.78]),
-        (43.0, -1.0, Shape::Car, [0.86, 0.12, 0.10]),
+    for (on, side, shape, paint, angle) in [
+        (14.0, 1.0, Shape::Pickup, 0.21, 0.13),
+        (23.0, 1.0, Shape::Wagon, 0.08, -0.07),
+        (33.0, -1.0, Shape::Car, 0.83, 0.05),
+        (43.0, -1.0, Shape::Wagon, 0.56, -0.21),
     ] {
         let (at, heading) = beside(line, arch + on, side, edge(arch + on) + 8.5);
         let Some(y) = shoulder(land, near, at) else { continue };
-        let facing = heading - side * HALF_PI;
-        cars.push(body(shape, at, y, facing, paint));
+        let facing = heading - side * HALF_PI + angle;
+        cars.push(body(shape, at, y, facing, guns_render::land::parked_paint(paint,0.5)));
         solids.push(Solid { at, heading: facing, half: [1.0, 2.2], top: y + 1.7, vel: V3::ZERO, who: 0 });
     }
-    // People from a few metres before the arch to a few after, watching the road.
-    for (on, side, paint) in [
-        (4.0, 1.0, [0.52, 0.26, 0.05]), (0.0, 1.0, [0.04, 0.34, 0.14]), (3.5, 1.0, [0.40, 0.86, 0.94]), (7.0, 1.0, [0.30, 0.05, 0.42]),
-        (2.0, -1.0, [0.86, 0.86, 0.84]), (5.5, -1.0, [0.52, 0.26, 0.05]), (9.0, -1.0, [0.10, 0.18, 0.28]), (12.5, -1.0, [0.96, 0.62, 0.18]),
-    ] {
-        let (at, heading) = beside(line, arch - on, side, edge(arch - on) + 3.0);
-        let Some(y) = shoulder(land, near, at) else { continue };
-        people.push(body(Shape::Person, at, y, heading - side * HALF_PI, paint));
-        solids.push(Solid { at, heading, half: [0.26; 2], top: y + 1.9, vel: V3::ZERO, who: 0 });
+    // Survey a whole group together. Leave the shoulder empty if even the barrier cannot stand here.
+    for (on,side,first,count) in [(4.,1.,0,3),(11.,1.,3,2),(7.,-1.,5,3),(15.,-1.,8,4)] {
+        let along = arch-on;
+        let (at,heading) = beside(line,along,side,edge(along)+1.8);
+        let Some(y) = shoulder(land,near,at) else { continue };
+        let mut group = Vec::new();
+        for (i,(step,back)) in [(-1.5,3.2),(-0.4,3.7),(0.5,3.1),(1.6,3.4)].into_iter().take(count).enumerate() {
+            let (spot,way) = beside(line,along+step,side,edge(along+step)+back);
+            let Some(top) = shoulder(land,near,spot) else { continue };
+            group.push(body(Shape::Person,spot,top,way-side*HALF_PI,[(first+i) as f32,0.,0.]));
+        }
+        if group.len()<2 { continue }
+        people.push(body(Shape::StripWall,at,y,heading,[0.84,0.07,0.02]));
+        solids.push(Solid { at,heading,half:[0.32,2.],top:y+0.78,vel:V3::ZERO,who:0 });
+        for person in group {
+            let p = person.at;
+            solids.push(Solid { at:[p.x,p.z],heading,half:[0.65;2],top:p.y+1.9,vel:V3::ZERO,who:0 });
+            people.push(person);
+        }
     }
     // Tyre marks: two wheels' worth, swinging across the road as a car does that carries too much speed in.
     for k in 0..12 {
@@ -410,7 +420,10 @@ impl Records {
     pub fn read_line(&mut self, line: &str) -> bool {
         let mut words = line.split_ascii_whitespace();
         let Some(kind @ ("drive-stage" | "drive-ghost")) = words.next() else { return false };
-        let (Some(stage), Some(car)) = (words.next().and_then(|w| NAMES.iter().position(|n| *n == w)), words.next().and_then(Which::from_id)) else { return true };
+        let (Some(stage), Some(car)) = (words.next().and_then(|w| {
+            if w == super::strip::ID && kind == "drive-stage" { Some(super::strip::RECORD) }
+            else { NAMES.iter().position(|n| *n == w) }
+        }), words.next().and_then(Which::from_id)) else { return true };
         let Some(last) = words.next() else { return true };
         if words.next().is_some() || !last.bytes().all(|b| b.is_ascii_graphic()) || last.len() > 24_000 {
             return true;
@@ -430,7 +443,8 @@ impl Records {
     pub fn write(&self) -> String {
         let mut out = String::new();
         for &(stage, car, ticks) in &self.times {
-            if let (Some(name), Some(car)) = (NAMES.get(usize::from(stage)), Which::from_id(which_id(car))) {
+            let name = if usize::from(stage) == super::strip::RECORD { Some(&super::strip::ID) } else { NAMES.get(usize::from(stage)) };
+            if let (Some(name), Some(car)) = (name, Which::from_id(which_id(car))) {
                 out.push_str(&format!("drive-stage {name} {} {ticks}\n", car.id()));
             }
         }
@@ -882,7 +896,7 @@ pub(crate) fn scene(w: &Wheels, eye: V3) -> Vec<Body> {
     for placed in w.stages.survey.iter().flat_map(|s| s.iter()) {
         let near = |b: &Body, reach: f64| sq(b.at.x - eye.x) + sq(b.at.z - eye.z) < sq(reach);
         if placed.scene.iter().chain(&placed.signs).any(|b| near(b, 760.0)) {
-            out.extend(placed.scene.iter().filter(|b| near(b, if b.shape == Shape::StageArch { 750.0 } else { 450.0 })));
+            out.extend(placed.scene.iter().filter(|b| near(b, if b.shape == Shape::StageArch { 750.0 } else { 450.0 })).flat_map(|b| w.trackside(*b).into_iter().flatten()));
             out.extend(placed.signs.iter().filter(|b| near(b, 450.0)));
         }
         if placed.boards.iter().any(|b| near(b, 300.0)) {
@@ -969,6 +983,15 @@ pub(crate) struct Map<'a> {
 pub(crate) fn marks(o: &mut Overlay, w: &Wheels, map: &Map) {
     let Map { to_px, range, origin, side, r, full } = *map;
     const FLAG: Ink = [0.78, 0.045, 0.020, 0.95];
+    if w.strip.present() {
+        let start = super::strip::lane(0,0.).0;
+        if range(start[1]) {
+            let [x,y] = to_px(start);
+            for (a,b,ink) in [(-1.,-1.,FLAG),(0.,-1.,WHITE),(-1.,0.,WHITE),(0.,0.,FLAG)] {
+                o.panel([x+a*r,y+b*r],[r+0.4,r+0.4],0.,ink);
+            }
+        }
+    }
     let mut row = 0;
     for placed in w.stages.survey.iter().flat_map(|s| s.iter()) {
         if !range(placed.at[1]) {

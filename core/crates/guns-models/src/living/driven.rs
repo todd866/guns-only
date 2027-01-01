@@ -1565,3 +1565,81 @@ pub fn nose() -> Solid {
     });
     s
 }
+
+pub fn drag_tree() -> Solid {
+    let mut s = Solid::default();
+    // Weighted concrete/steel base and vertical mast.
+    s.block([-0.55, 0.0, -0.55], [0.55, 0.16, 0.55], &IRON);
+    s.limb([0.0, 0.16, 0.0], [0.0, 4.10, 0.0], [0.085, 0.075], &STEEL);
+    // Main dual-lane black backing board (pre-stage, stage, 3 ambers, green, red per lane).
+    s.block([-0.78, 1.15, -0.06], [0.78, 3.98, 0.12], &RUBBER);
+    // Top cross-bar holding the left and right pre-stage / stage stage-beam housings.
+    s.block([-0.92, 3.35, -0.10], [0.92, 3.95, 0.10], &IRON);
+    // Sun hoods over each row so the bulbs pop cleanly in daylight.
+    for y in [3.72, 3.44, 2.98, 2.54, 2.10, 1.66, 1.24] {
+        both(|h| {
+            let cx = 0.42 * h;
+            s.block([cx - 0.17, y + 0.13, -0.26], [cx + 0.17, y + 0.17, -0.04], &RUBBER);
+        });
+    }
+    // High-visibility white/amber hazard stripe on the lower mast.
+    s.block([-0.10, 0.25, -0.10], [0.10, 0.55, 0.10], &AMBER);
+    s.block([-0.10, 0.55, -0.10], [0.10, 0.85, 0.10], &WHITE);
+    s
+}
+
+/// One emissive round bulb for the drag strip Christmas tree (radius 0.12 m, tinted by `Body::tint`).
+pub fn tree_bulb() -> Solid {
+    let mut s = Solid::default();
+    let glow = own(1.0, Stuff::Tube);
+    const SIDES: usize = 12;
+    let ring = |k: usize, r: f32, z: f32| {
+        let (sn, cs) = guns_core::math::sin_cos(k as f64 * core::f64::consts::TAU / SIDES as f64);
+        [r * sn as f32, r * cs as f32, z]
+    };
+    let face: Vec<[f32; 3]> = (0..SIDES).map(|k| ring(k, 0.12, -0.06)).collect();
+    s.face(&face, [0.0, 0.0, 1.0], &glow);
+    for k in 0..SIDES {
+        s.face(&[ring(k, 0.12, -0.06), ring(k + 1, 0.12, -0.06), ring(k + 1, 0.10, 0.04), ring(k, 0.10, 0.04)], [0.0; 3], &glow);
+    }
+    s
+}
+
+pub fn strip_wall() -> Solid {
+    let mut s = Solid::default();
+    s.block([-0.32, -0.10, -2.0], [0.32, 0.21, 2.0], &FACE);
+    s.block([-0.20, 0.20, -2.0], [0.20, 0.78, 2.0], &WHITE);
+    s.block([-0.21, 0.45, -1.96], [0.21, 0.74, 1.96], &PAINT);
+    s
+}
+
+pub fn strip_line() -> Solid {
+    let mut s = Solid::default();
+    s.block([-4.9, 0., -0.22], [4.9, 0.045, 0.22], &WHITE);
+    s
+}
+
+/// A backlit chequer and an arrow. Turn the whole sign to face the approach.
+pub fn strip_sign(left: bool) -> Solid {
+    let mut s = Solid::default();
+    let lit = ink([0.85, 0.90, 0.96], Stuff::Tube);
+    let gold = ink([1., 0.55, 0.025], Stuff::Tube);
+    both(|h| s.limb([h,-0.2,0.],[h,2.4,0.],[0.085;2],&STEEL));
+    s.block([-1.9,1.8,-0.09],[1.9,3.8,0.09],&RUBBER);
+    for i in 0..4 {
+        for j in 0..4 {
+            if (i+j)%2 == 0 {
+                let (x,y) = (-1.68 + i as f32 * 0.39, 2.02 + j as f32 * 0.39);
+                s.block([x,y,-0.11],[x+0.39,y+0.39,-0.09],&lit);
+            }
+        }
+    }
+    if left {
+        s.block([0.56,2.65,-0.12],[1.68,2.95,-0.09],&gold);
+        s.face(&[[0.76,2.05,-0.13],[0.06,2.8,-0.13],[0.76,3.55,-0.13]],[0.,0.,1.],&gold);
+        return s;
+    }
+    s.block([0.72,2.05,-0.12],[1.02,3.12,-0.09],&gold);
+    s.face(&[[0.12,2.9,-0.13],[0.87,3.62,-0.13],[1.62,2.9,-0.13]],[0.,0.,1.],&gold);
+    s
+}

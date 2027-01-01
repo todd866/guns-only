@@ -87,7 +87,8 @@ fn skyline(world:Go,x:f64,z:f64)->f64 {
     let ridge=relief(a/67.,b/67.)+0.43*relief(x/31.,z/31.);
     let detail=7.*relief(a/16.,b/16.)+3.6*relief(x/8.,z/8.)+1.3*relief(a/4.,b/4.);
     let rise=((x*x+z*z).sqrt()-246.)*(0.33+0.41*ridge);
-    guns_core::math::lerp(h,rise+detail+5.,t*t*(3.-2.*t))
+    let peak=if world==Go::Astronaut {rise*1.65+detail*2.2+12.}else{rise+detail+5.};
+    guns_core::math::lerp(h,peak,t*t*(3.-2.*t))
 }
 
 pub(super) fn landscape(world:Go)->Mesh {
@@ -139,7 +140,7 @@ pub(super) fn landscape(world:Go)->Mesh {
     m
 }
 
-fn lander(m:&mut Mesh,p:V3,flame:f64,time:f64) {
+fn lander(m:&mut Mesh,p:V3) {
     let at=|y|p+UP*y;
     for (a,b,r,s) in [(3.,31.,4.5,4.5),(31.,35.,4.5,4.2),(35.,39.,4.2,3.4),
         (39.,42.,3.4,2.25),(42.,44.,2.25,0.92),(44.,44.6,0.92,0.08)] {
@@ -178,10 +179,6 @@ fn lander(m:&mut Mesh,p:V3,flame:f64,time:f64) {
         tube(m,engine+at(1.6),engine+at(3.3),1.1,0.62,16,DARK);
         tube(m,engine+at(1.52),engine+at(1.65),1.14,1.14,16,STEEL);
         tube(m,engine+at(2.66),engine+at(2.82),0.88,0.85,16,STEEL);
-        if flame>0. {
-            let l=(2.+flame*10.)*(1.+0.08*sin(60.*time+i as f64));
-            tube(m,engine+at(1.7),engine+at((1.7-l).max(-p.y)),0.88,0.14,10,[1.7,2.1,3.]);
-        }
     }
     // Recessed cargo door on the rover side, with sill, lift guides and
     // paired work lights. Keep all fittings within the docking clearance.
@@ -339,7 +336,7 @@ impl Trip {
         let aspect=|[_,_,w,h]:[u32;4]|f64::from(w)/f64::from(h.max(1));
         let cameras:Vec<_>=panes.iter().enumerate().map(|(i,&rect)|self.camera(i,aspect(rect))).collect();
         let mut m=renderer.alpine.shared_mesh();
-        lander(&mut m,self.ship,self.flame,self.time);
+        lander(&mut m,self.ship);
         if self.on_surface() {
             for (j,r) in self.rovers[..self.players].iter().enumerate() {rover(&mut m,r,j,self.world);}
             for k in 0..3 {

@@ -317,6 +317,7 @@ pub enum Icon {
     Wheel,
     City,
     Lake,
+    Lights,
 }
 
 /// The smallest an icon is, in the units of the page.
@@ -485,6 +486,14 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
                 }
             }
         }
+        Icon::Lights => {
+            // What counts two cars down to a start: a post between two rows of lamps.
+            bar(o,[0.5,0.1],[0.5,0.88],0.11);
+            bar(o,[0.3,0.92],[0.7,0.92],0.11);
+            for v in [0.17,0.44,0.71] {
+                for u in [0.22,0.78] { disc(o,p([u,v]),size*0.135,ink); }
+            }
+        }
         Icon::Wheel => {
             arc(o, [x, y], size, [0.36, thick], 0.0, 360.0, ink);
             for deg in [0.0, 120.0, 240.0] {
@@ -495,6 +504,25 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
         }
     }
     size
+}
+
+/// Four seconds over the road. Leave the car and horizon clear in either pane.
+pub(crate) fn strip_time(o: &mut Overlay, [x,y]: [f32;2], k: f32, seconds: f64, best: bool) {
+    let time = crate::words::strip_time(seconds);
+    let size = 58.*k;
+    let wide = Overlay::text_width(&time,size);
+    let extra = if best { 86.*k } else { 0. };
+    let half = (wide+extra)*0.5+30.*k;
+    card(o,[x-half,y],[2.*half,116.*k]);
+    o.text(&time,[x-extra*0.5,y+86.*k],Align::Middle,size,WHITE);
+    if best {
+        let star: [_;10] = std::array::from_fn(|i| {
+            let (s,c) = sin_cos(i as f64*TAU/10.);
+            let r = if i%2 == 0 { 37.*k } else { 17.*k };
+            [x+wide*0.5+s as f32*r,y+57.*k-c as f32*r]
+        });
+        o.polygon(&star,GOLD);
+    }
 }
 
 #[cfg(test)]
@@ -569,7 +597,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_at_least_24_and_draws_something() {
-        for which in [Icon::Resume, Icon::Restart, Icon::MapPin, Icon::Jet, Icon::Helicopter, Icon::Car, Icon::Flag, Icon::Skis, Icon::Boat, Icon::Rocket, Icon::People, Icon::Settings, Icon::Speaker, Icon::Sun, Icon::Snow, Icon::Back, Icon::Mail, Icon::Picture, Icon::Eye, Icon::Wheel, Icon::City, Icon::Lake] {
+        for which in [Icon::Resume, Icon::Restart, Icon::MapPin, Icon::Jet, Icon::Helicopter, Icon::Car, Icon::Flag, Icon::Skis, Icon::Boat, Icon::Rocket, Icon::People, Icon::Settings, Icon::Speaker, Icon::Sun, Icon::Snow, Icon::Back, Icon::Mail, Icon::Picture, Icon::Eye, Icon::Wheel, Icon::City, Icon::Lake, Icon::Lights] {
             let mut o = Overlay::new((1920, 1080));
             let side = icon(&mut o, which, [100.0, 100.0], 10.0, WHITE);
             assert_eq!(side, LEAST, "{which:?}");

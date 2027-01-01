@@ -711,6 +711,12 @@ fn seward(args: &[String]) {
                 tour.push((name,[-39_445.,-9_970.],Some(heading),14.,0.15));
             }
         }
+        // Waiting at the line of the drag strip, by day and under its lights.
+        if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("strip"))) {
+            let (at,heading) = guns_app::wheels::strip::lane(0,-2.);
+            tour.push(("strip-parked",at,Some(heading.to_degrees()),14.,0.15));
+            tour.push(("strip-night-parked",at,Some(heading.to_degrees()),0.,0.15));
+        }
         if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("thaw"))) {
             let plan = guns_app::course::find("hatcher-pass").unwrap();
             let line = guns_app::course::Course::lay(&plan,&ground).unwrap().line;

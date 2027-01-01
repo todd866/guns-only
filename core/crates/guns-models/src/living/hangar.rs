@@ -185,7 +185,19 @@ pub fn hangar() -> Solid {
     }
     for x in [-9.0, -3.0, 3.0, 9.0] {
         for z in [-9.0, -3.0, 3.0, 8.7] {
+            for end in [z - 1.25, z + 1.25] {
+                s.limb([x, 7.4, end], [x, HIGH, end], [0.018; 2], &STEEL);
+            }
             s.limb([x, 7.38, z - 1.5], [x, 7.38, z + 1.5], [0.08, 0.08], &ink([1.0, 0.98, 0.92], Stuff::Tube));
+        }
+    }
+    for side in [-1.0, 1.0] {
+        let x = side * (HALF - 0.12);
+        for y in [4.8, 5.08] {
+            s.limb([x, y, BACK], [x, y, FRONT], [0.07; 2], &STEEL.open(0.42));
+            for z in BEAMS {
+                s.limb([x, y, z], [side * HALF, y, z], [0.11, 0.055], &BLACK);
+            }
         }
     }
     // The bench with a vice and tins on it, the shelves and what is on them, and boxes.
@@ -195,6 +207,14 @@ pub fn hangar() -> Solid {
         let at = core::array::from_fn(|k| 0.5 * (low[k] + high[k]));
         s.block(*low, *high, &ink.open(light(at) + 0.10));
     }
+    // A flush face vice, with the sliding jaw below the lip of the top.
+    s.block([-13.91, 0.88, -9.01], [-12.99, 0.96, -0.99], &wood);
+    s.block([-13.01, 0.73, -4.74], [-12.98, 0.92, -4.42], &BLACK);
+    for z in [-4.73, -4.50] {
+        s.block([-13.03, 0.84, z], [-12.96, 0.99, z + 0.07], &STEEL);
+    }
+    s.limb([-12.974, 0.79, -4.82], [-12.974, 0.79, -4.35], [0.018; 2], &STEEL);
+    s.limb([-12.974, 0.67, -4.35], [-12.974, 0.87, -4.35], [0.012; 2], &STEEL);
     let tins = [[0.40, 0.03, 0.02], [0.03, 0.10, 0.28], [0.50, 0.34, 0.03], [0.10, 0.10, 0.10], [0.32, 0.32, 0.30]];
     for k in 0..14 {
         let (z, tall) = (-8.7 + 0.55 * k as f32, 0.14 + 0.06 * ((k * 5) % 4) as f32);

@@ -3,6 +3,19 @@
 
 use guns_core::JetKind;
 
+/// Free Drive on the disused runway. The apron mast feet, car obstacles and light all share these positions.
+pub const STRIP_START: f64 = 540.;
+pub fn strip_masts() -> [guns_core::V3;5] {
+    let r = crate::maps::ALASKA.runways.iter().find(|r| r.closed && r.paving == crate::Paving::Paved).unwrap();
+    [(7.,-14.5),(30.,14.5),(145.,-14.5),(275.,14.5),(406.,-14.5)]
+        .map(|(along,side)| r.point(STRIP_START+along,side)+guns_core::V3::UP*crate::roads::PAVING)
+}
+
+/// Leave the same opening in the drawn and physical fence on the south approach to the closed strip.
+pub fn strip_gate([east,north]: [f64;2]) -> bool {
+    (east+34561.).abs() < 9. && (north+7692.).abs() < 5.
+}
+
 /// Scoring rectangle for the two-lane kart and RC gates, in metres.
 pub const GATE_HALF_WIDTH: f64 = 6.;
 pub const GATE_DEPTH: f64 = 1.;

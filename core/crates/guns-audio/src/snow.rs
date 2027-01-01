@@ -141,7 +141,7 @@ impl Snow {
     }
 
     pub fn mix(&mut self, world: &mut Stereo, h: &Heard, hiss: &Hiss, rate: Rate) {
-        let here = h.place() == Place::CarPark;
+        let here = h.place() == Place::CarPark || h.snow_crowd > 0.;
         if !self.active && !here { return; }
         let wheel=self.tower.advance(if here {h.snow_sheaves}else{0.},h.snow_cable,rate);
         let target = if here {

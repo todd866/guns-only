@@ -230,6 +230,12 @@ pub fn install() {
     ONCE.call_once(|| overlay::set_shown(shown));
 }
 
+pub(crate) const STRIP: &str = "DRAG STRIP";
+
+pub(crate) fn strip_time(seconds: f64) -> String {
+    format!("{seconds:.3}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

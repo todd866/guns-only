@@ -188,6 +188,9 @@ pub fn furnish(p: &mut Places, kit: &Kit, ground: &Ground, built: &Built) -> Res
     if *map != maps::ALASKA {
         return Ok(());
     }
+    for at in guns_world::base::strip_masts() {
+        p.stand_at(kit,"ramp mast",at,0.3)?;
+    }
     for at in MASTS {
         p.stand(kit, ground, "ramp mast", at, 0.3)?;
     }
@@ -280,7 +283,7 @@ fn blue_lights(p: &mut Places, ground: &Ground, built: &Built) {
                 if aprons.iter().any(|a| a.covers(e)) || roads.near(e, 9.0).iter().any(|o| *o != w && roads.ways[*o].kind == Kind::Taxiway) {
                     continue;
                 }
-                p.lamps.push(Lamp { at: v3(e[0], ground.height(e[0], e[1]) + 0.45, e[1]), radius: 0.18, color: BLUE.map(|c| c * 0.14) });
+                p.lamps.push(Lamp { at: v3(e[0], ground.height(e[0], e[1]) + guns_world::roads::PAVING, e[1]), radius: 0.18, color: BLUE.map(|c| c * 0.14) });
             }
         }
     }

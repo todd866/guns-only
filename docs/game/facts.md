@@ -482,3 +482,10 @@ come from the simulated approach, without a model of a radio receiver.
 Street pedestrians are about 1.75 m tall and walk at 1.2 to 1.5 m/s.
 The three-second warning for a car, queues, errands and the numbers out at
 different hours are choices for the game. They describe no survey of Anchorage.
+
+### Free Drive quarter mile
+
+The strip is invented. It starts 540 m along the closed paved runway in the Alaska map
+([runway survey](../../core/crates/guns-world/src/maps.rs)), with lane centres 5.5 m either side. A quarter mile is
+402.336 m by definition (1,320 international feet at [0.3048 m per foot](../../core/crates/guns-core/src/units.rs)).
+The lights, staging tolerance and reaction delay are game choices (judgement).

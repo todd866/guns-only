@@ -13,7 +13,7 @@ fn folds(at:vec2f)->f32 {
     return sum/.96875;
 }
 
-fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
+fn surface_light(f:Sample,dir:vec3f,span:vec3f)->vec4f {
     let mars=view.eye.w== -2.;
     let venus=view.eye.w== -3.;
     let alaska=view.eye.w== -4.;
@@ -86,6 +86,14 @@ fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
                 let fine=1.-smoothstep(.012,.075,pixel);
                 slope+=transpose(grain)*grit.yz*.085*fine;
                 tone+=.32*grit.x*fine;
+                let wave=sin(p.x*11.+p.z*17.+drift.x*6.);
+                slope+=vec2(.045,.07)*wave*fine;
+                let stone=grain*p.xz*3.;
+                let pebble=fract(stone)-.5;
+                let size=.05+.21*hash(floor(stone));
+                let mask=(1.-smoothstep(size*.61,size,length(pebble)))*fine;
+                slope+=transpose(grain)*pebble*mask*3.;
+                tone-=.23*mask;
             }
             // Shallow impact pits with a raised sunward lip. A pit including
             // its apron fits inside one cell, so no neighbour loop is needed.
@@ -99,23 +107,55 @@ fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
             let cut=(1.-smoothstep(.68,1.,r))*smoothstep(0.,.64,r);
             let lip=smoothstep(.83,1.02,r)*(1.-smoothstep(1.02,1.4,r));
             let strength=fade*smoothstep(.25,.72,seed);
-            slope+=transpose(grain)*q*(.18*lip-.32*cut)*strength;
-            tone+=strength*(.12*lip-.11*(1.-smoothstep(.52,.98,r)));
+            slope+=transpose(grain)*q*(.31*lip-.42*cut)*strength;
+            tone+=strength*(.19*lip-.15*(1.-smoothstep(.52,.98,r)));
         }
         n=normalize(n+vec3(slope.x,0.,slope.y));
         base=select(vec3(.43,.43,.42),vec3(.68,.275,.115),mars)
             *tone*mix(.87,1.22,smoothstep(-32.,52.,p.x+variation*33.));
     }
-    if ground && (venus || (alaska && length(p.xz)<240.)) {
-        let cell=abs(fract(p.xz/8.)-.5);
-        let seam=smoothstep(.487,.499,max(cell.x,cell.y));
-        let band=abs(length(p.xz)-19.);
-        base=select(vec3(.58,.63,.65),vec3(.32,.38,.46),venus)*(.98-seam*.45+.04*noise(p.xz*8.));
-        if band<.4 || abs(length(p.xz)-224.)<.55 {base=vec3(.98,.65,.16);}
-        n=vec3(0.,1.,0.);
-    }
-    if ground && alaska && length(p.xz)>=240. {
-        base=mix(vec3(.23,.28,.31),vec3(.92,.95,1.),smoothstep(2.,13.,p.y+6.*noise(p.xz*.12)));
+    if ground && (venus || alaska) {
+        let pixel=length(span);
+        let fine=1.-smoothstep(.025,.20,pixel);
+        let r=length(p.xz);
+        let marks=crust(p.xz*1.7);
+        let grit=crust(p.xz*13.);
+        let wear=marks.x+.46*fine*grit.x;
+        let width=clamp(pixel*.45,.006,.48);
+        if venus || r<20. {
+            let size=select(vec2(5.),vec2(4.,2.),venus);
+            let tile=p.xz/size;
+            let edge=abs(fract(tile+.5)-.5)*size;
+            let d=min(edge.x,edge.y);
+            let seam=(1.-smoothstep(.012,.012+width,d))*.032/(.032+width);
+            let bevel=(1.-smoothstep(.02,.09+width,abs(d-.07)))*fine;
+            let panel=hash(floor(tile));
+            if venus {
+                let bolt=1.-smoothstep(.032,.032+width,length(edge-.14));
+                let scuff=noise(p.xz*vec2(1.7,28.));
+                base=mix(vec3(.16,.21,.28),vec3(.36,.41,.45),panel)*(.91+.14*wear+.15*fine*scuff);
+                base+=vec3(.13,.14,.15)*bevel;
+                base*=1.-.91*seam-.75*bolt*fine;
+                let spec=pow(max(0.,dot(reflect(dir,n),sun)),28.);
+                base+=vec3(.44,.33,.23)*spec;
+            } else {
+                let soot=1.-smoothstep(2.,9.,r+wear*1.8);
+                base=vec3(.36,.37,.38)*(.94+.17*wear+.08*panel-.6*seam-.72*soot);
+            }
+            if abs(r-19.)<.28 || abs(r-224.)<.55 {base=vec3(.91,.52,.06)*(.91+.22*wear);}
+            n=normalize(n+vec3(marks.y,0.,marks.z)*.034*fine);
+        } else {
+            let drift=crust(p.xz*vec2(.13,.31));
+            let small=crust(p.xz*vec2(.47,1.3)+drift.x*.85);
+            let shape=drift.yz*.115+small.yz*.062*(1.-smoothstep(.16,1.,pixel));
+            let frost=smoothstep(.57,.84,n.y+.21*drift.x+.16*small.x);
+            n=normalize(n+vec3(shape.x,0.,shape.y));
+            let hollow=.81+.19*drift.x+.11*small.x;
+            let snow=mix(vec3(.36,.52,.73),vec3(.97,.98,1.),smoothstep(.54,.97,hollow));
+            let rockFace=vec3(.16,.18,.21)*(.9+.52*small.x+.38*drift.x);
+            base=mix(rockFace,snow,frost);
+            base+=vec3(.38)*fine*smoothstep(.41,.5,grit.x)*frost;
+        }
     }
     // Broken faces catch grazing light at several scales.
     // Perspective interpolation need not reproduce a flat colour bit for bit.
@@ -166,6 +206,45 @@ fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
     if mars || venus || alaska {
         let dist=distance(p,view.eye.xyz);
         colour=mix(colour,haze,1.-exp(-dist*select(.0015,.0016,venus)));
+    }
+    return vec4(colour,1.);
+}
+
+// Closest point of the viewing ray to each engine axis. Clip at the
+// visible surface so the nozzles, legs and ground hide the hot gas.
+fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
+    var colour=surface_light(f,dir,span).rgb;
+    let power=view.finish.w;
+    if power<=0. {return vec4(colour,1.);}
+    let rel=view.finish.xyz-view.eye.xyz;
+    let end=distance(f.p,view.eye.xyz);
+    let inverse=1./max(.001,dot(dir.xz,dir.xz));
+    let closest=dot(rel.xz,dir.xz)*inverse;
+    let radius=length(dir.xz*closest-rel.xz);
+    if radius<5. && closest<end+5. {
+        for(var i=0;i<4;i++) {
+            let axis=rel.xz+vec2(select(-1.38,1.38,i<2),select(-1.38,1.38,i%2==0));
+            let t=dot(axis,dir.xz)*inverse;
+            let y=rel.y+1.54-t*dir.y;
+            let along=y/(2.+power*11.);
+            if t>0. && t<end && along>0. && along<1. {
+                let r=length(dir.xz*t-axis);
+                let shock=pow(.5+.5*cos(y*3.4),5.);
+                let width=.86-.51*along-.16*shock;
+                let core=exp(-3.*r*r/(width*width));
+                let fringe=exp(-1.42*r*r);
+                let flame=vec3(.09,.31,.89)*fringe+vec3(1.,.74,.39)*core*(.7+shock*2.5);
+                colour*=1.-.67*fringe*(1.-along);
+                colour+=flame*(1.-smoothstep(.15,1.,along));
+            }
+        }
+    }
+    if view.finish.y<13. && f.material==0u && f.p.y<1. {
+        let q=f.p.xz-view.finish.xz;
+        let r=length(q);
+        let dust=folds(q*.34+q/max(.1,r)*view.finish.y);
+        let cloud=smoothstep(.22,.74,dust)*(1.-smoothstep(3.,21.,r))*(1.-view.finish.y/13.);
+        colour=mix(colour,vec3(.92,.8,.67),cloud*.71);
     }
     return vec4(colour,1.);
 }

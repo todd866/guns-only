@@ -1,4 +1,4 @@
-//! `guns shootout FOLDER [WIDTHxHEIGHT] [PEOPLE] [FROM TO EVERY]` plays the game in the hangar with so many people at it, on
+//! `guns shootout FOLDER [WIDTHxHEIGHT] [PEOPLE] [FROM TO EVERY] [mac|tv]` plays the game in the hangar with so many people at it, on
 //! pads and the last on the remote, and the computer in the other seats and behind each of them, and keeps a picture every so
 //! many seconds. The hangar needs no files: nothing is loaded. With no people it keeps one still picture of the hangar by
 //! itself, from the doorway.
@@ -21,7 +21,8 @@ pub fn run(args: &[String]) {
     let number = |i: usize| args.get(i).and_then(|n| n.parse::<f64>().ok());
     let people = number(2).unwrap_or(4.0).clamp(0.0, 4.0) as usize;
     let (from, to, every) = (number(3).unwrap_or(0.5), number(4).unwrap_or(40.0), number(5).unwrap_or(2.5));
-    let mut stage = Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
+    let quality = if args.get(6).is_some_and(|s| s == "mac") { Quality::MAC } else { Quality::TV };
+    let mut stage = Stage::open(size, Quality { scale: 1.0, ..quality });
     if people == 0 {
         return still(&mut stage, dir, size);
     }

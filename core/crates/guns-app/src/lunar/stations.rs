@@ -49,6 +49,7 @@ pub(super) fn range(m:&mut Mesh,world:Go) {
         }
     }
     if world==Go::Astronaut {
+        winter(m);
         for j in -3..=3 {
             let p=v3(j as f64*35.,0.,242.);
             block(m,p+UP*6.,v3(16.,6.,13.),STEEL);
@@ -144,5 +145,72 @@ fn lane(m:&mut Mesh,target:V3,paint:Paint) {
     while t<end.length()-7. {
         line(m,t,t+2.,0.095,0.,WHITE);
         t+=5.;
+    }
+}
+
+// Keep service equipment beyond the driving limit. Leave the approaches
+// between the banks open where the painted lanes run out of the apron.
+fn winter(m:&mut Mesh) {
+    let tower=v3(-94.,0.,223.);
+    let beam=|m:&mut Mesh,a,b|tube(m,a,b,0.22,0.22,5,DARK);
+    for j in 0..10 {
+        let p=tower+UP*(j as f64*5.);
+        let colour=if j%3==0 {GOLD}else{WHITE};
+        block(m,p,v3(5.,0.19,4.),colour);
+        for side in [-1.,1.] {
+            for sign in [-1.,1.] {
+                let a=p+X*(side*4.5)+Z*(sign*3.5);
+                beam(m,a,a+UP*5.);
+                beam(m,a,a+UP*5.-X*(side*9.));
+            }
+        }
+        let step=X*(if j%2==0 {1.}else{-1.});
+        let start=p-step*4.-Z*4.8;
+        beam(m,start+UP,start+UP*6.+step*8.);
+        for k in 0..16 {
+            block(m,start+(UP*5.+step*8.)*(k as f64/16.),v3(0.27,0.14,0.86),colour);
+        }
+    }
+    block(m,tower+UP*50.,v3(6.,0.54,5.),WHITE);
+    for side in [-1.,1.] {
+        let p=tower+UP*51.+X*(side*5.);
+        beam(m,p,p+UP*4.);
+        block(m,p+UP*4.,v3(1.,0.5,0.65),[3.,2.2,1.3]);
+    }
+    for j in 0..3 {
+        let q=tower-X*(13.+j as f64*11.);
+        tube(m,q,q+UP*16.,4.7,4.7,16,STEEL);
+        tube(m,q+UP*7.,q+UP*16.1,4.76,4.76,16,[0.81,0.9,0.98]);
+        tube(m,q+UP*16.,q+UP*18.,4.77,0.2,16,WHITE);
+        tube(m,q+UP*4.,q+UP*4.6,4.81,4.81,16,GOLD);
+        let elbow=q-Z*6.+UP*3.;
+        tube(m,elbow,elbow+Z*3.,0.46,0.46,8,DARK);
+        tube(m,elbow,elbow-UP*2.,0.46,0.46,8,DARK);
+    }
+    tube(m,tower-Z*6.+UP,tower-Z*6.+UP-X*36.,0.5,0.5,8,GOLD);
+    m.finish_tile();
+    for j in 0..480 {
+        let a=j as f64;
+        let q=forward(a*2.4+0.021*sin(a*7.))*(251.+12.*sin(a*43.));
+        let p=q+UP*(skyline(Go::Astronaut,q.x,q.z)-1.);
+        let h=5.+9.*sq(sin(a*5.7));
+        for k in 0..3 {
+            let b=p+UP*(k as f64*h*0.23);
+            let r=h*(0.19-0.033*k as f64);
+            tube(m,b,b+UP*h*0.5,r,0.03,5,[0.032,0.091,0.084]);
+            let snow=0.11+0.07*sin(8.*a+k as f64);
+            tube(m,b+UP*h*snow,b+UP*h*0.52+X*0.12,r*(1.04-2.*snow),0.02,5,[0.52,0.63,0.72]);
+        }
+    }
+    m.finish_tile();
+    for j in 0..128 {
+        let a=j as f64*TAU/128.;
+        let d=forward(a);
+        if (0..3).any(|k| d.dot(site(Go::Astronaut,k).flat().unit())>0.96) {continue}
+        let bank=|b:f64|forward(b)*(20.95+0.15*sin(19.*b))+UP*(0.22+0.09*sin(11.*b));
+        let b=a+TAU/128.;
+        for r in [20.,22.] {
+            quad(m,[d*r,bank(a),bank(b),forward(b)*r],[0.43,0.425,0.42]);
+        }
     }
 }
