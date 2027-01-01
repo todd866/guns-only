@@ -8,6 +8,11 @@ use guns_app::{App, Assets, CraftAssets, Go, Traveller};
 use guns_core::{Device, DeviceInput, Held, button};
 use guns_render::Quality;
 
+/// The ticks that are kept: five seconds in, half a minute in, and paused.
+const PICTURES: [i32; 3] = [60 * 5, 60 * 30, 60 * 30 + 14];
+/// How many are drawn before each of them. Without a graphics card every one takes a second or more.
+const BEFORE: i32 = 5;
+
 /// Turns, pulls, gives it some power and lets go, over and over.
 fn hands(t: f64) -> DeviceInput {
     let left = match t.rem_euclid(9.0) {
@@ -79,7 +84,7 @@ pub fn run(args: &[String]) {
             let files = CraftAssets::read(craft, &folder).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
             stage.bring(&mut app, &files);
         }
-        for tick in 1..=60 * 30 + 6 {
+        for tick in 1..=PICTURES[2] {
             time += 1.0 / 60.0;
             let t = f64::from(tick) / 60.0;
             let paused = tick > 60 * 30;
@@ -93,8 +98,15 @@ pub fn run(args: &[String]) {
             } else {
                 app.advance(time, &first);
             }
-            if [60 * 5, 60 * 30, 60 * 30 + 6].contains(&tick) {
+            // Clouds, trees and the rock of the mine come over several pictures, and the sky is drawn from the one before.
+            // So the last few are drawn too, as on a screen; one alone after a jump of half a minute shows half a world.
+            if PICTURES.iter().any(|at| (at - BEFORE..*at).contains(&tick)) {
                 stage.clouds(&app.scene().weather);
+                stage.settle_space(&mut app);
+                stage.cut(&mut app);
+                stage.draw_app(&mut app);
+            }
+            if PICTURES.contains(&tick) {
                 let picture = stage.picture_of(&mut app);
                 picture.save(&format!("{dir}/{word}-{}.png", if paused { "paused".into() } else { format!("{t:02.0}") }));
                 sheet.push(half(&picture));

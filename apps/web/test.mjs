@@ -127,6 +127,8 @@ try {
 /** Listens to a page. Anything that goes wrong in it ends the test. */
 function watch(page) {
   const lines = [], bad = [];
+  // To leave a page, it must first finish its picture, and without a graphics card that and what is queued behind it take a while.
+  page.setDefaultNavigationTimeout(SLOW * 120_000);
   page.on("console", m => { lines.push(m.text()); console.log(m.text()); if (m.type() === "error") bad.push(m.text()); });
   page.on("pageerror", e => bad.push(String(e)));
   const heard = async (text, seconds) => {

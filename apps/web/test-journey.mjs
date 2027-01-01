@@ -85,6 +85,8 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   said.length = 0;
   await hands.menus.fly("canyon-photographs").catch(gone);
   await heard("page: flying", 400);
+  // The mission waits for the land, which comes a few megabytes with each picture.
+  await heard("the land has arrived", 900);
   await until("on to the photographs", s => s.part === 2 && s.where === AIR);
   await nextPicture();
   await picture("3-mission");
@@ -780,6 +782,8 @@ export async function goThroughADay(browser, address, out, watch) {
   const { heard, well } = watch(page);
   await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes\nview chase\nover alaska-knik\nsample 1 step 1"), SAVED);
   await page.goto(`${address}/`);
+  // The draft of the land is there before the first picture, and only then is there a game to ask.
+  await heard("page: flying", 400);
   await heard("the land has arrived", 400);
   const hands = keys(page);
   let n = 0;
@@ -911,13 +915,15 @@ async function isAPhotograph(page, file, size, kind) {
     const paper = new OffscreenCanvas(drawn.width, drawn.height).getContext("2d");
     paper.drawImage(drawn, 0, 0);
     const { data } = paper.getImageData(0, 0, drawn.width, drawn.height);
-    const greens = data.filter((_, i) => i % 4 === 1).sort(), mean = greens.reduce((sum, v) => sum + v, 0) / greens.length;
-    return { size: [drawn.width, drawn.height], mean, dark: greens[Math.floor(greens.length * 0.003)], bright: greens[Math.floor(greens.length * 0.997)] };
+    const [reds, greens] = [0, 1].map(one => data.filter((_, i) => i % 4 === one).sort()), mean = greens.reduce((sum, v) => sum + v, 0) / greens.length;
+    const spread = all => all[Math.floor(all.length * 0.997)] - all[Math.floor(all.length * 0.003)];
+    return { size: [drawn.width, drawn.height], mean, green: spread(greens), red: spread(reds) };
   }, file.toString("base64"));
   console.log(`${kind}: saved ${file.length} bytes, ${JSON.stringify(seen)}`);
   assert.deepEqual(seen.size, size);
-  // A jet far off in a plain sky is still a photograph: something on it is much darker than the rest.
-  assert(seen.mean > 20 && seen.mean < 235 && seen.bright - seen.dark > 40, "there is something to see on it");
+  // A jet far off in a plain sky is still a photograph: something on it is much darker than the rest, or, with the sun on it, as
+  // bright as the sky but not as blue. Sky alone, with its thin cloud, spreads over some 20 in green and 40 in red.
+  assert(seen.mean > 20 && seen.mean < 235 && (seen.green > 40 || seen.red > 55), "there is something to see on it");
 }
 
 function keys(page) {
@@ -959,7 +965,13 @@ async function fingers(context, page, size, insets) {
     const across = Math.min((right - left - 24) / 4, 150), start = (left + right - across * 4 - 24) / 2;
     return tap(start + which * (across + 8) + across / 2, size.height - insets.bottom - 12 - 23);
   };
-  const lift = async () => { if (down) await touch("touchEnd", []); down = 0; };
+  // A thumb that hardly moves and is gone within half a second is a tap, and a tap is the menu. This one means to steer.
+  let began = 0, far = 0;
+  const lift = async () => {
+    if (down === 1 && far <= 12) await page.waitForTimeout(Math.max(0, began + 600 - Date.now()));
+    if (down) await touch("touchEnd", []);
+    down = far = 0;
+  };
   return {
     does: async ({ right, up, power, round }) => {
       if (power) {
@@ -974,8 +986,9 @@ async function fingers(context, page, size, insets) {
       if (down !== at.length) {
         await lift();
         await touch("touchStart", at);
-        down = at.length;
+        [down, began] = [at.length, Date.now()];
       }
+      far = Math.max(far, 72 * Math.hypot(right, up));
       await touch("touchMove", to);
     },
     rest: lift,
