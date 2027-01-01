@@ -124,6 +124,9 @@ struct Glow {
     light: [f32; 4],
 }
 
+/// The shade a vehicle drives through, and what its paintwork shows. Before body.wgsl and shade.wgsl.
+pub(crate) const STREET_WGSL: &str = include_str!("../shaders/life/street.wgsl");
+
 const SHADES: usize = 512;
 // Two local cars. Marks share the multiply pass, never its shadow budget.
 const MARKS: usize = 2*420;
@@ -199,6 +202,8 @@ pub struct Life {
     /// Which model each body is drawn with, or none.
     chosen: Vec<u16>,
     passing: passing::Traffic,
+    /// Those in the car parks: see land/parked.rs.
+    pub(crate) parked: Vec<Body>,
     /// Rows of each model in `ones`.
     batches: [(u32, u32); KINDS * 2],
     rows: Vec<One>,
@@ -275,7 +280,7 @@ impl Life {
             rival_depth: pipes.body("nearest", false, &layout),
             rival_color: pipes.body("fs", true, &layout),
             rival_draws: Vec::new(),
-            shade: pipes.shade(),
+            shade: pipes.shade(&layout),
             puff: pipes.puff(&folds_layout, false),
             blot: pipes.puff(&folds_layout, true),
             glow: pipes.glow(),
@@ -294,6 +299,7 @@ impl Life {
             wash: Vec::with_capacity(WASH),
             chosen: Vec::with_capacity(BODIES),
             passing: passing::Traffic::default(),
+            parked: Vec::new(),
             batches: [(0, 0); KINDS * 2],
             rows: Vec::with_capacity(BODIES),
             shade_rows: Vec::with_capacity(SHADES+MARKS),
@@ -425,7 +431,13 @@ impl Life {
             self.chosen.push(if seen { which as u16 } else { u16::MAX });
             counts[which] += seen as u32;
         }
-        self.passing.prepare(&self.bodies, &mut self.chosen, &mut counts, eye, rich);
+        let kinds = &self.kinds;
+        let parked = self.parked.iter().map(|b| {
+            let kind = &kinds[b.shape as usize];
+            let far = (b.at - eye).length() as f32 > if rich { 45.0 } else { 26.0 };
+            (*b, if sight.shows(b.at, (kind.reach * b.scale) as f64) { b.shape as u16 * 2 + u16::from(far) } else { u16::MAX })
+        });
+        self.passing.prepare(&self.bodies, &mut self.chosen, &mut counts, eye, rich, parked);
         self.rival.separate(&self.chosen, &mut counts);
         self.rival_draws.clear();
         let mut first = 0;
@@ -479,7 +491,7 @@ impl Life {
                 }
             }
             // Contact at the loaded tyre, independent of the body shadow.
-            if index >= self.bodies.len() && b.shape != Shape::SaloonWheel { continue; }
+            if index >= self.bodies.len() && !matches!(b.shape, Shape::SaloonWheel | Shape::Car | Shape::Pickup | Shape::Wagon) { continue; }
             if road::shell(b.shape) || b.shape == Shape::SaloonWheel { support = None; }
             if road::wheel(b.shape) || b.shape == Shape::SaloonWheel {
                 if b.pose[1] > 0. && self.shade_rows.len() < SHADES && from_eye.length_sq() < 90. * 90. {
@@ -654,6 +666,7 @@ impl Life {
         }
         if !self.shade_rows.is_empty() {
             pass.set_pipeline(&self.shade);
+            pass.set_bind_group(1, self.shadow_views.first().map_or(&self.reflection, |(_,group)| group), &[]);
             pass.set_vertex_buffer(0, self.shades.slice(..));
             pass.draw(0..4, 0..self.shade_rows.len() as u32);
         }
@@ -841,7 +854,7 @@ impl Pipes<'_> {
     }
 
     fn body(&self, fragment: &str, blend: bool, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
-        let module = self.gpu.shader("life", &[FRAME_WGSL, LIGHT_WGSL, &guns_world::gravel::wgsl(), include_str!("../shaders/life/pose.wgsl"), include_str!("../shaders/life/body.wgsl")]);
+        let module = self.gpu.shader("life", &[FRAME_WGSL, LIGHT_WGSL, &guns_world::gravel::wgsl(), include_str!("../shaders/life/pose.wgsl"), STREET_WGSL, include_str!("../shaders/life/body.wgsl")]);
         let constants = [("RICH", f64::from(self.gpu.quality.detail > 0)),
             ("ULTRA", f64::from(self.gpu.quality.detail >= 2))];
         self.make(&Plan { constants: &constants, label: "life", module, entries: ["vs",fragment], group: Some(layout),
@@ -853,10 +866,10 @@ impl Pipes<'_> {
         self.make(&Plan { constants: &[], label: "motion of life", module, entries: BOTH, group: Some(before), buffers: &bodies(), blend: None, strip: false, motion: true })
     }
 
-    fn shade(&self) -> wgpu::RenderPipeline {
+    fn shade(&self, street: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
         const ROW: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4];
-        let module = self.gpu.shader("life shadows", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/life/shade.wgsl")]);
-        self.make(&Plan { constants: &[], label: "life shadows", module, entries: BOTH, group: None, buffers: &[each::<Shade>(&ROW)], blend: Some(DARKEN), strip: true, motion: false })
+        let module = self.gpu.shader("life shadows", &[FRAME_WGSL, LIGHT_WGSL, STREET_WGSL, include_str!("../shaders/life/shade.wgsl")]);
+        self.make(&Plan { constants: &[], label: "life shadows", module, entries: BOTH, group: Some(street), buffers: &[each::<Shade>(&ROW)], blend: Some(DARKEN), strip: true, motion: false })
     }
 
     /// Dust itself, or the shade it throws.

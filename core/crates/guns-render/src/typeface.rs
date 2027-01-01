@@ -13,7 +13,7 @@ pub const FILE: &str = "lettering/overpass.bin";
 pub const UNIT: f32 = 1024.0;
 
 /// How far a space carries the pen, in 1/1024 em. The file has no letter for it.
-const SPACE: f32 = 256.0;
+pub(crate) const SPACE: f32 = 256.0;
 
 /// One letter: its cell in the atlas, and where the cell stands beside the origin.
 #[derive(Clone, Copy, Debug, PartialEq)]

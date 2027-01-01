@@ -120,6 +120,7 @@ typedef struct GunsHeld {
 #define GUNS_START_CITY (1u << 17) // downtown Anchorage, solo then split
 #define GUNS_START_PASS (1u << 15) // snowy Hatcher Pass, solo then split
 #define GUNS_START_PACIFIC (1u << 16) // Free Drive with the optional Pacific pack
+#define GUNS_START_BASE (1u << 18) // on foot at the base, where the checks of two players begin
 #define GUNS_START_WOODS (1u << 13) // Free Drive timing run at Bird Creek
 #define GUNS_START_RALLY (1u << 12) // TV timing run with two scripted local drivers
 #define GUNS_START_PHONE (1u << 4) // draw for a phone, and begin with its glass rather than a controller
@@ -262,6 +263,7 @@ typedef struct GunsTouch {
     double time;     // seconds on any clock: when it happened
 } GunsTouch;
 
+uint32_t guns_map_click(GunsEngine *engine, float x, float y);
 // Local camera angles in radians. Nonzero reset forgets the sample and neutral position.
 void guns_head_pose(GunsEngine *engine, double right, double up, uint32_t reset);
 void guns_storm_wings(GunsEngine *engine);

@@ -6,7 +6,7 @@
 
 use guns_app::bush::Bush;
 use guns_app::career::Career;
-use guns_app::comfort::{Comfort, Desk, Reach};
+use guns_app::comfort::{Comfort, Desk, Reach, Row};
 use guns_app::dogfight::Phase;
 use guns_app::flight::{Flight, Intent};
 use guns_app::foot::errand::{By, Errand, Gives, How, Place};
@@ -270,7 +270,8 @@ fn quick_pull_tap_leaves_view_steady_on_every_device() {
     }
 }
 
-/// First-page settings stay within eight lines on every device, and the front door opens with DOGFIGHT first and lit.
+/// First-page settings stay within ten lines on every device, the last one the credits, and the front door opens
+/// with DOGFIGHT first and lit.
 #[test]
 fn settings_first_page_is_compact_and_front_door_opens_on_dogfight() {
     for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
@@ -278,7 +279,9 @@ fn settings_first_page_is_compact_and_front_door_opens_on_dogfight() {
             let mut comfort = Comfort::default();
             comfort.reach = reach;
             let rows = Desk::default().rows(&comfort, device);
-            assert!(rows.len() <= 8, "{device:?} {reach:?} first settings page exceeds 8 rows: {}", rows.len());
+            // What is used, MORE, and then the credits.
+            assert!(rows.len() <= 10, "{device:?} {reach:?} first settings page exceeds 10 rows: {}", rows.len());
+            assert_eq!(rows.last(), Some(&Row::Credits), "{device:?} {reach:?}");
         }
     }
     let mut app = App::new(Box::new(FlatField), b"begun yes\npilot yes\n", false);
@@ -286,9 +289,10 @@ fn settings_first_page_is_compact_and_front_door_opens_on_dogfight() {
     assert!(app.dogfight().phase.is_on());
     assert!(app.told().is_empty());
     app.pause();
-    let down = guns_app::Told::down_to(&app.told(), "end");
+    // The ring and the middle alone: the main menu is the last line but one of the page.
+    let way = app.way("end");
     let mut time = 0.0;
-    for b in std::iter::repeat_n(button::DOWN, down as usize).chain([button::A]) {
+    for b in way.iter().map(|step| if step.is_choose() { button::A } else { step.button() }) {
         for n in 0..20 {
             time += 1.0 / 60.0;
             let held = if n == 0 { b } else { 0 };

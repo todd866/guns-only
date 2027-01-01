@@ -983,7 +983,7 @@ fn draw_pad_outline(o: &mut Overlay, [cx, cy]: [f32; 2], k: f32, by_place: bool,
 
 /// Draw a tiny vector A / B / X / Y glyph inside a button circle via line strokes (so it stays decorative and does not
 /// skew `Overlay::smallest_text`).
-fn draw_face_letter(o: &mut Overlay, [x, y]: [f32; 2], s: f32, letter: &str, ink: Ink) {
+pub(crate) fn draw_face_letter(o: &mut Overlay, [x, y]: [f32; 2], s: f32, letter: &str, ink: Ink) {
     let w = (s * 0.28).max(1.0);
     let mut seg = |a: [f32; 2], b: [f32; 2]| o.line([x + a[0] * s, y + a[1] * s], [x + b[0] * s, y + b[1] * s], w, ink);
     match letter {

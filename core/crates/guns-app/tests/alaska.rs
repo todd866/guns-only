@@ -300,7 +300,12 @@ fn the_player_goes_there_and_back() {
         p.choose(go);
         assert!((p.app.frame().player.pos - was).length() < 30.0, "{go:?}");
     }
+    // The usual day is the winter that the roads and the fight have.
+    assert_eq!(*p.app.conditions(), When::Winter.conditions(&maps::ALASKA));
+    p.app.turn_day();
+    p.frames(3);
     let evening = *p.app.conditions();
+    assert_eq!(evening, When::September.conditions(&maps::ALASKA));
     p.app.turn_day();
     p.frames(3);
     assert!(p.app.conditions().autumn == evening.autumn && p.app.conditions().weather != evening.weather);

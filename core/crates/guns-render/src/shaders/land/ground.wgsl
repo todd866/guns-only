@@ -420,7 +420,8 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
   let toward_sun = dot(v, frame.sun.xyz);
   let through = pow(clamp(toward_sun * 0.5 + 0.5, 0.0, 1.0), 6.0) * leafy * 0.55 * smooth_ground;
   let hidden = mix(1.0, mix(1.18, 0.62, smoothstep(-0.9, 0.9, toward_sun)), canopy_share);
-  let open = o.sky * mix(1.0, 0.72, canopy_share) * mix(0.56, 1.0, shade);
+  // A low sun throws a tree's shadow far out from under it, to where the whole sky is open.
+  let open = o.sky * mix(1.0, 0.72, canopy_share) * mix(mix(0.56, 0.86, frame.white.z), 1.0, shade);
   var color = albedo * (sun * lit * (facing * hidden + through) + sky_light(n) * open);
 
   if (PACIFIC) {

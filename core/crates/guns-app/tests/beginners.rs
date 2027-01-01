@@ -477,8 +477,12 @@ fn it_can_be_left_out_and_is_not_offered_twice() {
     };
     press(&mut p, 0);
     press(&mut p, button::MENU);
-    press(&mut p, button::DOWN);
-    press(&mut p, button::A);
+    // Whoever flies already leaves the lesson by the ring and the middle: the line is in settings now, behind IN THIS GAME.
+    let way = p.app.way("skip");
+    assert!(way.len() > 2 && way[0] == guns_app::Way::Down, "{way:?}");
+    for step in way {
+        press(&mut p, if step.is_choose() { button::A } else { step.button() });
+    }
     assert!(!p.app.first_flight() && p.app.page() == Page::Flying);
     assert!(
         p.app.known().met(Item::Speed),
@@ -581,13 +585,23 @@ fn whoever_flies_already_says_so_in_one_press() {
         let saved = p.app.unsaved().expect("worth remembering");
         assert!(saved.contains("pilot yes") && saved.contains("help off"));
     }
-    // A remote has no button to spare: Play/Pause is the brake, which the first flight asks for. It is the second line of the menu.
+    // A remote has no button to spare: Play/Pause is the brake, which the first flight asks for. The way out of the lesson is
+    // the ring and the middle: into settings, where the line is now.
     let mut p = Player::new(Who::Frozen, Device::Remote);
     let press = |b: u32| DeviceInput { device: Device::Remote as u32, pressed: b, buttons: b, ..Default::default() };
-    for (i, b) in [0, button::PLAY_PAUSE, 0, button::MENU, 0, button::DOWN, 0, button::CLICK].into_iter().enumerate() {
+    let mut i = 0;
+    let go = |p: &mut Player, b: u32, i: &mut usize| {
         assert!(p.app.first_flight());
-        p.app.advance(5.0 + 0.4 * i as f64, &press(b));
-        p.app.advance(5.1 + 0.4 * i as f64, &press(0));
+        p.app.advance(5.0 + 0.4 * *i as f64, &press(b));
+        p.app.advance(5.1 + 0.4 * *i as f64, &press(0));
+        *i += 1;
+    };
+    go(&mut p, 0, &mut i);
+    go(&mut p, button::PLAY_PAUSE, &mut i);
+    go(&mut p, 0, &mut i);
+    go(&mut p, button::MENU, &mut i);
+    for step in p.app.way("skip") {
+        go(&mut p, if step.is_choose() { button::CLICK } else { step.button() }, &mut i);
     }
     assert!(!p.app.first_flight() && p.app.page() == Page::Flying);
 }
@@ -835,6 +849,10 @@ impl Player {
         self.app.advance(self.time, &i);
         self.wait(3);
     }
+    /// A press on the way to a line, whichever device: down the page, or into the page behind it.
+    fn step(&mut self, step: guns_app::Way) {
+        if step.is_choose() { self.press(); } else { self.down(); }
+    }
     /// The game is shut, and opened again over the land that was kept.
     fn comes_back(&mut self) {
         let saved = self.app.unsaved().expect("something is kept");
@@ -858,9 +876,11 @@ fn from_the_first_launch_to_the_second_day() {
     /// A tap on a line of the door, for a finger.
     fn tap(p: &mut Player, device: Device, line: &str) {
         let told = p.app.told();
-        let touch = Told::middle(&told, line, p.app.wide());
-        p.time += 1.0 / 60.0;
-        p.app.advance(p.time, &DeviceInput { device: device as u32, pressed: button::A, touch, ..Default::default() });
+        let _ = &told;
+        for touch in p.app.taps(line) {
+            p.time += 1.0 / 60.0;
+            p.app.advance(p.time, &DeviceInput { device: device as u32, pressed: button::A, touch, ..Default::default() });
+        }
     }
     for device in DEVICES {
         let mut p = Player::new(Who::Willing, device);
@@ -870,19 +890,16 @@ fn from_the_first_launch_to_the_second_day() {
         p.wait(60);
         assert_eq!(p.app.dogfight().time, 0.0);
         p.app.pause();
-        let to = Told::down_to(&p.app.told(), "end");
-        (0..to).for_each(|_| p.down());
+        // The ring and the middle alone find the main menu.
+        let way = p.app.way("end");
+        for step in &way[..way.len() - 1] {
+            assert!(!step.is_choose() || p.app.page() == Page::Paused, "a page of settings opens on the way");
+            p.step(*step);
+        }
         p.press();
         p.wait(5);
-        // This first-flight return has no Explore row. Apple hosts can show Mine Link here.
-        let lines = [
-            "dogfight", "fly", "drive", "rally", "rescue",
-            #[cfg(not(target_arch = "wasm32"))]
-            "mine",
-            #[cfg(any(target_os = "macos", target_os = "tvos"))]
-            "minelink",
-            "else",
-        ];
+        // This first-flight return has no row for two on foot.
+        let lines = ["dogfight", "drive", "rally", "else", "settings"];
         assert_eq!((p.app.page(), p.line().as_str(), p.names()),
             (Page::Front, "GUNS ONLY", lines.map(String::from).into()), "{device:?}");
         // One press, and it is a dogfight.
@@ -894,13 +911,17 @@ fn from_the_first_launch_to_the_second_day() {
         assert_eq!(p.app.page(), Page::Flying);
         assert!(p.app.dogfight().phase.is_on());
         p.app.pause();
-        let to = Told::down_to(&p.app.told(), "end");
-        (0..to).for_each(|_| p.down());
+        // The ring and the middle alone find the main menu.
+        let way = p.app.way("end");
+        for step in &way[..way.len() - 1] {
+            assert!(!step.is_choose() || p.app.page() == Page::Paused, "a page of settings opens on the way");
+            p.step(*step);
+        }
         p.press();
         assert_eq!((p.app.page(), p.line().as_str()), (Page::Front, "GUNS ONLY"), "{device:?}");
-        // The second line flies straight away.
+        // The second line drives straight away.
         if device == Device::Touch {
-            tap(&mut p, device, "fly");
+            tap(&mut p, device, "drive");
         } else {
             p.down();
             p.press();
@@ -909,8 +930,12 @@ fn from_the_first_launch_to_the_second_day() {
         p.wait(60 * 2);
         // Pause and return to the front door.
         p.app.pause();
-        let to = Told::down_to(&p.app.told(), "end");
-        (0..to).for_each(|_| p.down());
+        // The ring and the middle alone find the main menu.
+        let way = p.app.way("end");
+        for step in &way[..way.len() - 1] {
+            assert!(!step.is_choose() || p.app.page() == Page::Paused, "a page of settings opens on the way");
+            p.step(*step);
+        }
         p.press();
         assert_eq!((p.app.page(), p.line().as_str()), (Page::Front, "GUNS ONLY"), "{device:?}");
     }

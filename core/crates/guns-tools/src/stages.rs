@@ -1,4 +1,4 @@
-//! `guns stages FOLDER [WIDTHxHEIGHT] [tv|mac|both] [EVERY seconds] [HOUR] [DAY] [drive|stills|all]`: the rally stages as a player comes upon them,
+//! `guns stages FOLDER [WIDTHxHEIGHT] [tv|mac|both] [EVERY seconds] [HOUR] [DAY] [drive|stills|map|all]`: the rally stages as a player comes upon them,
 //! drawn with no window. A scripted driver sets off from where Free Drive begins, goes through the first arch and turns off
 //! halfway, with a picture every so many seconds and a few while the plate fades; then every stage's start from far and from
 //! near, its middle and its finish, from a car standing on the road before each. The pictures are the point: what they cost is
@@ -59,6 +59,24 @@ fn pictures(dir: &str, size: (u32, u32), quality: Quality, tier: &str, every: f6
         println!("{path}: at {:.0} {:.0}, {:.1} m/s, {on}", w.car.pos.x, w.car.pos.z, w.car.speed());
     };
 
+    // The full map is opaque. Draw the same overlay once for each sky and seating arrangement.
+    if part == "map" {
+        for (season,day) in [("day",180.),("snow",20.)] {
+            for pair in [false,true] {
+                let mut w = Wheels::free_drive(land,None);
+                w.sky.day = day;
+                w.device = if size.1 < 500 { Device::Touch } else if pair { Device::Pad } else { Device::Remote };
+                if pair { w.add_second_player(land); }
+                w.open_map(land);
+                app.drive(w);
+                let seats = if pair { "split" } else { "solo" };
+                let overlay = app.overlay(size);
+                stage.picture_by(|_,_| {}, &overlay).save(&format!("{dir}/{tier}-{season}-{seats}.png"));
+            }
+        }
+        return;
+    }
+
     // From where Free Drive begins: down the way out to the trunk road, and along the first stage's line to its middle.
     if matches!(part, "all" | "drive") {
         app.bring_to_life(stage.land());
@@ -107,13 +125,11 @@ fn pictures(dir: &str, size: (u32, u32), quality: Quality, tier: &str, every: f6
         return;
     }
 
-    // The map: the big one with every stage's line and best time, from where Free Drive begins.
+    // The shared map opened by MAP on the pause page.
     if part != "junctions" {
-        let w = Wheels::free_drive(land, None);
+        let mut w = Wheels::free_drive(land, None);
+        w.open_map(land);
         app.drive(w);
-        let up = DeviceInput { pressed: guns_core::button::UP, buttons: guns_core::button::UP, ..none };
-        for i in 1..=12 { app.advance(i as f64 / 60.0, &none); }
-        app.advance(0.3, &up);
         for i in 1..=6 { app.advance(0.3 + i as f64 / 60.0, &none); }
         snap(&mut stage, &mut app, "map-full");
         // And the round one on the way up to Hatcher Pass.

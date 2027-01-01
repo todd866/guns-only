@@ -2,7 +2,7 @@
 
 use guns_app::helo_guest::Pilot;
 use guns_app::runway::Runway;
-use guns_app::{App, Craft, Glass, Go, Land, Page, Told};
+use guns_app::{App, Craft, Glass, Go, Land, Page};
 use guns_core::{Device, DeviceInput, EventKind, JetKind, V3, button, key};
 
 mod by_name;
@@ -65,15 +65,17 @@ impl Player {
     }
     /// However many lines down it is, up to it and no further.
     fn to(&mut self, name: &str) {
-        let all = self.app.told();
+        let way = self.app.way(name);
         if self.device == Device::Touch {
-            return self.tap(Told::middle(&all, name, 1080.0 * 844.0 / 390.0));
+            // A tap on each page on the way, in settings too.
+            return self.app.taps(name).into_iter().for_each(|at| self.tap(at));
         }
-        let (keys, down) = (self.device == Device::Keyboard, Told::down_to(&all, name));
-        for _ in 0..down.abs() {
-            let k = if keys { if down > 0 { key::DOWN } else { key::UP } } else { 0 };
-            let b = if keys { 0 } else if down > 0 { button::DOWN } else { button::UP };
-            self.press(b, k);
+        let keys = self.device == Device::Keyboard;
+        // Every press but the last is on the way: a page of settings may be opened to get there.
+        for step in &way[..way.len() - 1] {
+            let b = if keys { 0 } else { step.button() };
+            let k = if keys { step.key() } else { 0 };
+            self.press(if step.is_choose() && !keys { button::A } else { b }, k);
         }
     }
     /// The files come after a second, while the jet flies on.
@@ -224,8 +226,10 @@ fn another_flight_leads_back_to_the_jet_and_so_does_the_end() {
     p.choose_trip(Go::Rescue);
     assert_eq!(p.kind(), JetKind::Heron);
     p.press(button::MENU, 0);
-    (0..12).for_each(|_| p.press(button::DOWN, 0));
-    p.press(button::A, 0);
+    // The end of the flight is the last line but one of the page, where the main menu is the way out.
+    for step in p.app.way("end") {
+        p.press(if step.is_choose() { button::A } else { step.button() }, 0);
+    }
     assert_eq!((p.app.page(), p.kind()), (Page::Title, JetKind::F22));
 }
 

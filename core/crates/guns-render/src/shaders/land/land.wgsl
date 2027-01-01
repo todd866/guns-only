@@ -3,7 +3,8 @@
 struct Land {
   // Snow line, metres; how far autumn has come, 0..1; mist per metre; its depth over the valley floor.
   season: vec4f,
-  // Centre of the paint map relative to the eye, one over its width, and how high the sun throws.
+  // Centre of the paint map relative to the eye, one over its width, and the square of how near a parked car is no longer
+  // two boxes: see parked.rs.
   paint: vec4f,
   // Runway threshold relative to the eye: east and north. Then sine and cosine of its heading.
   runway: vec4f,

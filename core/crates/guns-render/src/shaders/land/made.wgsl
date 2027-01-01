@@ -52,6 +52,16 @@ override DETAILED_GRAVEL: bool = false;
     return V(clip, p, vec2f(hand * drawn, max(fade,0.) * 64.), kept.y, half_width,
       half_width / max(drawn, 1e-3), climb, vec2f(1.,0.), 1., max(-fade,0.));
   }
+  if ((kept.y & 127u) == SIDEWALK || (kept.y & 127u) == KERB_FACE) {
+    // See Pavement in made.rs: metres from the kerb to the yards, and in `hem` whether it is up or has come down to a street.
+    let far = at.w < 0;
+    let said = select(at.w, -1 - at.w, far);
+    let broad = select(1.25, 2.5, (said & 16384) != 0);
+    let from_kerb = select(0., broad, far);
+    let level = (kept.y & 127u) == KERB_FACE;
+    return V(clip, p, vec2f(select(from_kerb, hand * half_width, level), f32(said & 8191) * 0.25), kept.y, select(broad, half_width, level),
+      1., climb, side / max(length(side), 1e-4), f32((said >> 13u) & 1), select(0., 1., far));
+  }
   let side_len = length(side);
   // Both rails of a snowbank already face away from the road.
   let windrow = (kept.y & 127u) == WINDROW || (kept.y & 127u) == WINDROW_BACK;
@@ -168,7 +178,6 @@ fn driveway(p: vec2f) -> bool {
   var tracks = 0.0;
   var ice_track = 0.;
   var paint_mask = 0.0;
-  var sheltered = 0.0;
   var tarred = 0.;
   // How much of what lies here is not under snow.
   var bared = 1.0;
@@ -427,9 +436,9 @@ fn driveway(p: vec2f) -> bool {
       // Raised poured-concrete sidewalk with 1.5 m expansion joints and slab-to-slab shade variation.
       let close = smoothstep(0.35, 0.04, wide);
       let slab_id = i32(floor(in.at.y / 1.5));
-      let tone = 0.94 + 0.12 * chance(mixed(vec2i(slab_id, i32(sign(x))), 726u));
+      let tone = 0.94 + 0.12 * chance(mixed(vec2i(slab_id, i32(w * 4.0)), 726u));
       let joint = stripe(fract(in.at.y / 1.5) * 1.5, 0.0, 0.025, max(sy, 0.02)) * close;
-      let curb_seam = stripe(abs(x / max(w, 0.1)), 0.75, 0.03, max(sx / max(w, 0.1), 0.02)) * close;
+      let curb_seam = stripe(x, 0.16, 0.012, max(sx, 0.02)) * close;
       c = vec3f(0.355, 0.348, 0.332) * tone * mix(1.0, 0.90 + 0.20 * fine.r, close) * (1.0 - 0.32 * joint - 0.12 * curb_seam);
       a = smoothstep(2.5, 0.40, wide);
     }
@@ -667,8 +676,8 @@ fn driveway(p: vec2f) -> bool {
       let rows = clamp(1.0 - abs(abs(row - 8.75) - 2.7) + 1.6, 0.0, 1.0);
       let which = chance(mixed(vec2i(vec2f(bay, line * 2.0 + step(8.75, row))), 77u));
       let far = smoothstep(4.0, 1.2, wide);
-      // Close to, paint on the ground does not pass for a car.
-      let real = smoothstep(0.16, 0.42, wide);
+      // Paint on the ground passes for a car from the air only. Who drives by sees those that stand there.
+      let real = smoothstep(0.16, 0.42, wide) * smoothstep(18.0, 45.0, -in.p.y);
       let body = stripe(fract(q.x / 2.75) * 2.75, 1.375, 0.92, wide) * stripe(abs(row - 8.75), 2.7, 2.25, wide);
       let car = body * step(which, 0.45);
       let coat = fract(which * 37.0);
@@ -677,10 +686,6 @@ fn driveway(p: vec2f) -> bool {
       if (coat < 0.16) { paint_color = vec3f(0.055, 0.10, 0.20); }
       c = mix(c, vec3f(0.50, 0.49, 0.46), stripe(fract(q.x / 2.75) * 2.75, 0.0, 0.06, wide) * rows * 0.7);
       c = mix(c, mix(vec3f(0.19, 0.19, 0.19), paint_color, far), car * mix(0.5, 1.0, far) * real);
-      // No snow falls under a car, and little light.
-      let under = smoothstep(1.35, 0.75, abs(fract(q.x / 2.75) * 2.75 - 1.375)) * smoothstep(2.80, 2.10, abs(abs(row - 8.75) - 2.7));
-      sheltered = under * step(which, 0.45) * (1.0 - real);
-      c *= 1.0 - 0.72 * sheltered;
     }
     default: {
       c = mix(vec3f(0.098, 0.128, 0.046), vec3f(0.215, 0.200, 0.092), patchy.r * 0.6 + grain.g * 0.4);
@@ -758,17 +763,23 @@ fn driveway(p: vec2f) -> bool {
       kept = 0.72 * smoothstep(0.52, 0.74, grain.r * 0.4 + patchy.g * 0.6);
       if (look == LINE || look == HOLD || look == CROSSWALK) { kept = 0.0; a *= 1.0 - 0.72 * smoothstep(0.52, 0.74, grain.r * 0.4 + patchy.g * 0.6); }
     } else if (look == CAR_PARK || look == FORECOURT) {
-      kept = mix(0.30, 0.86, smoothstep(0.34, 0.62, grain.r * 0.5 + patchy.g * 0.5)) * (1.0 - 0.92 * sheltered);
+      kept = mix(0.30, 0.86, smoothstep(0.34, 0.62, grain.r * 0.5 + patchy.g * 0.5));
       trodden = 1.0;
     } else if (look == RAIL) {
       kept = 0.82;
     } else if (look == SIDEWALK) {
       // Shovelled every morning: concrete with a trodden dusting on it, and the snow of the yard along its far edge.
-      let spill = 1.0 - smoothstep(0.0, max(0.55, sx), w - ax + 0.7 * (ragged - 0.5));
-      kept = max(0.94 * spill, mix(0.10, 0.62, smoothstep(0.38, 0.66, grain.r * 0.5 + patchy.g * 0.5)));
-      trodden = 1.0 - spill;
+      let spill = 1.0 - smoothstep(0.0, max(0.55, sx), w - x + 0.9 * (ragged - 0.5));
+      let thrown = 0.72 * (1.0 - smoothstep(0.0, max(0.30, sx), x + 0.5 * (ragged - 0.5)));
+      kept = max(max(0.96 * spill, thrown), mix(0.10, 0.62, smoothstep(0.38, 0.66, grain.r * 0.5 + patchy.g * 0.5)));
+      trodden = 1.0 - max(spill, 0.6 * thrown);
+      // At a corner feet have carried the snow over it, and it goes under without an edge.
+      let corner = 1.0 - smoothstep(0.30, 0.95, in.hem + 0.9 * (grain.g - 0.5) + 0.3 * (ragged - 0.5));
+      a *= 1.0 - corner * winter_at(place);
     } else if (look == KERB_FACE) {
-      kept = 0.40;
+      // On the side of the yards the snow stands against it.
+      kept = mix(0.40, 0.97, in.end);
+      a *= mix(1.0, smoothstep(0.0, 0.6, in.hem), winter_at(place));
     }
     bared = 1.0 - kept * winter_at(place);
     // Packed under tyres it goes grey, and the grit in it shows.
@@ -811,8 +822,9 @@ fn driveway(p: vec2f) -> bool {
   if (PACIFIC) { shade = mix(0.28, 1.0, shade); }
   let lit = past_hills(o, height) * shade * jet_shadow(in.p);
   let sun = open_sun_light(in.p);
+  let fill = road_light(n, select(winter_at(place), 0.0, look == BANK));
   // The first snow does not lie on a road that is driven on.
-  var color = c * (sun * lit * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n) * o.sky * mix(0.75, 1.0, shade));
+  var color = c * (sun * lit * max(dot(n, frame.sun.xyz), 0.0) + fill * o.sky * mix(0.75, 1.0, shade));
   // Refrozen drainage spans several car lengths. The same survey cells
   // control all four contacts in wheels/under.rs, even in split screen.
   let sealed = look == TWO_WAY || look == ONE_WAY || look == STREET || look == DRIVE;
@@ -823,11 +835,11 @@ fn driveway(p: vec2f) -> bool {
     // Ice fills the relief between stones. Use the road slope for the
     // broad reflection so it does not sparkle like exposed aggregate.
     let rim = 1. - saturate(-dot(normalize(in.p), normalize(base)));
-    let sheen = vec3f(0.60,0.78,1.) * sky_light(n) * o.sky * mix(0.38,0.76,rim*rim);
+    let sheen = vec3f(0.68,0.80,0.94) * fill * o.sky * mix(0.38,0.76,rim*rim);
     // Polished ruts catch more sky than granular snow. Restrict the
     // highlight to actual refrozen drainage on both quality tiers.
     let polish = select(0., tracks * rim * rim * (0.48 + 0.52 * grain.r), look == GRAVEL);
-    color = mix(color, color * vec3f(0.39,0.46,0.55) + sheen * (1. + polish), glaze);
+    color = mix(color, color * vec3f(0.44,0.46,0.48) + sheen * (1. + polish), glaze);
     ice_track = max(ice_track,ice * 0.83);
   }
   if (RICH && ICE_TRACKS && ice_track > 0.) {
@@ -974,7 +986,7 @@ struct BankPixel {
     }
   }
   // Little sky reaches the foot of it.
-  let open = o.sky * mix(0.56, 1.0, shade) * mix(0.76, 1.0, foot);
+  let open = o.sky * mix(mix(0.56, 0.86, frame.white.z), 1.0, shade) * mix(0.76, 1.0, foot);
   // Keep the road face and crest opaque. The last thrown clumps lie
   // over the already drawn verge and pick up its colour and shadow.
   let cover = select(1., smoothstep(0.12, 0.63, up + scatter * (1.0 - up)), outer);

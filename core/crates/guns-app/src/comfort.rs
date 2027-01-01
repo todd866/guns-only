@@ -3,6 +3,7 @@
 //! know.
 
 use crate::gaze::Into;
+use crate::menu::Choice;
 use crate::pads::KINDS;
 use crate::remote::End;
 use guns_core::{Device, DeviceInput, button, key};
@@ -277,10 +278,20 @@ pub enum Row {
     PutBack,
     /// Which of two flight models. Only for people who will know.
     Handling,
+    /// The part of settings for what is being played: what stood on the pause page and is not on it now.
+    Game,
+    /// One line of that part. Which one is [`Desk::kept`], by its place.
+    Trips,
+    Kept,
+    /// The last line of settings.
+    Credits,
 }
 
-/// The first page: what is used, and no more than eight lines.
+/// The first page: what is used, and no more than ten lines.
 const USED: [Row; 8] = [Row::Done, Row::View, Row::Sound, Row::Controls, Row::Coach, Row::Text, Row::Units, Row::More];
+
+/// The most lines the part for what is being played has.
+pub const MOST_KEPT: usize = 16;
 
 /// That page, while it is open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -293,6 +304,13 @@ pub struct Desk {
     pub usual: (Into, u8),
     /// The View row also selects which pilot display to use in a fight.
     pub fight: bool,
+    /// The part for what is being played is open. Its lines are `kept`: the first `lines` of them, from the pause page.
+    pub game: bool,
+    pub trips: bool,
+    pub kept: [Choice; MOST_KEPT],
+    pub lines: usize,
+    /// On the line about two players: a press changes seats (so), or the other player leaves.
+    pub players: bool,
 }
 
 /// Moving a button to another place.
@@ -313,13 +331,53 @@ impl Desk {
 
     /// The first page, with MORE lit: the way back out of the rest of it.
     pub fn shut(self) -> Desk {
-        Desk { more: false, item: USED.iter().position(|r| *r == Row::More).unwrap_or(0), ..self }
+        // MORE is a line further down when there is a part for what is being played.
+        Desk { more: false, game: false, item: USED.iter().position(|r| *r == Row::More).unwrap_or(0) + usize::from(self.has_game()), ..self }
+    }
+
+    /// Whether there is a part for what is being played.
+    pub fn has_game(&self) -> bool {
+        self.trips || self.lines > 0
+    }
+
+    /// That part, with its first line lit.
+    pub fn into_game(self) -> Desk {
+        Desk { game: true, more: false, item: 1, players: true, ..self }
+    }
+
+    /// The lines of the pause page that are in settings now.
+    pub fn keep(mut self, kept: impl IntoIterator<Item = Choice>) -> Desk {
+        self.kept = [Choice::Resume; MOST_KEPT];
+        self.lines = 0;
+        for choice in kept {
+            if self.lines < MOST_KEPT && !self.kept[..self.lines].contains(&choice) {
+                self.kept[self.lines] = choice;
+                self.lines += 1;
+            }
+        }
+        self
+    }
+
+    /// The line of that part by its place on the page, if it is one.
+    pub fn kept_at(&self, item: usize) -> Option<Choice> {
+        (self.game && item >= 1 && item <= self.lines).then(|| self.kept[item - 1])
     }
 
     /// The lines of the page that is open.
     pub fn rows(&self, comfort: &Comfort, device: Device) -> Vec<Row> {
+        if self.game {
+            let mut rows = vec![Row::Back];
+            rows.extend(std::iter::repeat_n(Row::Kept, self.lines));
+            if self.trips { rows.push(Row::Trips); }
+            return rows;
+        }
         if !self.more {
-            return USED.to_vec();
+            let mut rows = USED.to_vec();
+            if self.has_game() {
+                rows.insert(rows.len() - 1, Row::Game);
+            }
+            rows.push(Row::Credits);
+            return rows;
         }
         // The remote is always easy.
         let mut rows = vec![Row::Back, if device == Device::Remote { Row::Ring } else { Row::Easy }, Row::Climb];
@@ -426,15 +484,31 @@ mod tests {
         assert_eq!(ease.keys_pressed, key::UP);
     }
 
-    /// The first page is what is used, and eight lines. The rest is behind MORE, on every device: "I already fly" and
-    /// "marks and advice" are one line, and it is not there twice.
+    /// The first page is what is used, and the credits are its last line. The rest is behind MORE, on every
+    /// device: "I already fly" and "marks and advice" are one line, and it is not there twice. What stood on the pause page
+    /// for what is being played is behind IN THIS GAME, and only when there is some.
     #[test]
     fn what_is_used_is_on_the_first_page_and_the_rest_behind_more() {
         for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
             for reach in [Reach::Both, Reach::Left, Reach::Right] {
                 let mut comfort = Comfort { reach, ..Default::default() };
                 let desk = Desk::default();
-                assert_eq!(desk.rows(&comfort, device), USED.to_vec(), "{device:?} {reach:?}");
+                let last = [Row::Credits];
+                assert_eq!(desk.rows(&comfort, device), [USED.as_slice(), &last].concat(), "{device:?} {reach:?}");
+                // A line twice is kept once, and no more than there is room for.
+                let kept = Desk::default().keep([Choice::Radio, Choice::Radio, Choice::Else]);
+                assert_eq!(kept.lines, 2);
+                assert_eq!(kept.kept, [Choice::Radio, Choice::Else, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume, Choice::Resume]);
+                let mut in_game = USED.to_vec();
+                in_game.insert(7, Row::Game);
+                in_game.extend(last);
+                assert_eq!(kept.rows(&comfort, device), in_game, "{device:?} {reach:?}");
+                // That part opens on its first line, and back out of it lands on IN THIS GAME.
+                let game = kept.into_game();
+                assert_eq!((game.rows(&comfort, device), game.kept_at(game.item)), (vec![Row::Back, Row::Kept, Row::Kept], Some(Choice::Radio)));
+                assert_eq!(game.kept_at(0), None);
+                let shut = Desk { game: false, item: 7, ..game };
+                assert_eq!(shut.rows(&comfort, device)[shut.item], Row::Game);
                 assert!(desk.rows(&comfort, device).iter().filter(|r| **r == Row::Coach).count() == 1);
                 let rest = Desk { more: true, ..Default::default() }.rows(&comfort, device);
                 assert_eq!(rest[0], Row::Back, "{device:?}");

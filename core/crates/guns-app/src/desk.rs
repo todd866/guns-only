@@ -1,5 +1,7 @@
-//! Draws the page of settings: what is used on the first page, and the rest of it behind MORE.
+//! Draws the page of settings: what is used on the first page, the rest of it behind MORE, and the part for what is
+//! being played behind IN THIS GAME. The credits are the last line.
 
+use crate::menu::Choice;
 use crate::sheet;
 use crate::camera::View;
 use crate::comfort::{Desk, Moving, Reach, Row};
@@ -135,6 +137,10 @@ pub fn lines(desk: &Desk, settings: &Settings, device: Device) -> Vec<(&'static 
                 "THE TWO CHANGE PLACES",
             ),
             Row::PutBack => ("BUTTONS", "PUT THEM ALL BACK".to_owned(), ""),
+            Row::Trips => ("ALL TRIPS", String::new(), ""),
+            Row::Game => ("IN THIS GAME", String::new(), "WHAT WAS ON THE PAUSE MENU FOR IT"),
+            Row::Credits => ("CREDITS", String::new(), "WHOSE IT IS, AND WHAT WAS USED TO MAKE IT"),
+            Row::Kept => ("", String::new(), ""),
             Row::Handling => (
                 "FLIGHT MODEL",
                 on(settings.handling == Handling::Corrected, "CORRECTED", "ORIGINAL").to_owned(),
@@ -144,45 +150,72 @@ pub fn lines(desk: &Desk, settings: &Settings, device: Device) -> Vec<(&'static 
         .collect()
 }
 
-pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, device: Device) {
-    let rows = lines(desk, settings, device);
+/// The lines of the page that is open: what each is called, and what it is set to. `named` says what a line of the part
+/// for what is being played is called: it is a line of the pause page, and knows what is flown or driven.
+pub fn page(desk: &Desk, settings: &Settings, device: Device, named: &dyn Fn(Choice) -> String) -> Vec<(String, String)> {
+    if desk.game {
+        let mut rows = vec![("BACK TO THE SETTINGS".to_owned(), String::new())];
+        rows.extend((0..desk.lines).map(|i| (named(desk.kept[i]), String::new())));
+        if desk.trips { rows.push(("ALL TRIPS".into(), String::new())); }
+        return rows;
+    }
+    lines(desk, settings, device).into_iter().map(|(name, value, _)| (name.to_owned(), value)).collect()
+}
+
+/// A word about the line that is lit, if it has one.
+pub fn hint(desk: &Desk, settings: &Settings, device: Device) -> &'static str {
+    if desk.game { return ""; }
+    lines(desk, settings, device).get(desk.item).map_or("", |(_, _, about)| *about)
+}
+
+pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, device: Device, named: &dyn Fn(Choice) -> String) {
+    let rows = page(desk, settings, device, named);
     let centre = o.width * 0.5;
-    let wide = 1_060.0;
+    // As wide as a television's page, and no wider than a narrow window less its margins: everything across scales with it.
+    let k = ((o.width - 48.0) / 1_160.0).min(1.0);
+    let wide = 1_060.0 * k;
     let step = STEP.min((HEIGHT - TOP - 140.0) / rows.len() as f32);
-    sheet::card(o, [centre - wide * 0.5, TOP - 70.0], [wide, step * rows.len() as f32 + 190.0]);
-    let mut hint = "";
-    for (i, (name, value, about)) in rows.iter().enumerate() {
+    // The card ends a little under the line of the hint, and no further.
+    sheet::card(o, [centre - wide * 0.5, TOP - 70.0], [wide, step * rows.len() as f32 + 150.0]);
+    for (i, (name, value)) in rows.iter().enumerate() {
         let y = TOP + i as f32 * step + 12.0;
         // The row that is lit is gold, as on every page, with dark words on it.
-        let area = [centre - 520.0, y - 30.0, centre + 520.0, y + 26.0];
+        let area = [centre - 520.0 * k, y - step * 0.5 + 4.0, centre + 520.0 * k, y + step * 0.5 - 4.0];
         let ink = sheet::row(o, area, i == desk.item);
-        if i == desk.item {
-            hint = about;
-        }
         let ink = if i == desk.item { ink } else { QUIET };
-        let stand = sheet::middle(area, 26.0);
-        o.text(name, [centre - 462.0, stand], Align::Left, 26.0, ink);
-        o.text(value, [centre + 490.0, stand], Align::Right, 26.0, ink);
+        let stand = sheet::middle(area, 26.0 * k);
+        // A long name is made smaller to leave the room its value takes; never larger than the page's words.
+        let room = 940.0 * k - Overlay::text_width(value, 26.0 * k);
+        let size = 26.0 * k * (room / Overlay::text_width(name, 26.0 * k).max(1.0)).min(1.0);
+        o.text(name, [centre - 462.0 * k, stand], Align::Left, size, ink);
+        o.text(value, [centre + 490.0 * k, stand], Align::Right, 26.0 * k, ink);
     }
-    let foot = TOP + rows.len() as f32 * step + 40.0;
     // On its own line under the list, whatever the length of it.
-    let size = 22.0f32.min((wide - 80.0) / Overlay::text_width(hint, 1.0).max(1.0));
+    let hint = hint(desk, settings, device);
+    let foot = TOP + rows.len() as f32 * step + 40.0;
+    let size = (22.0 * k).min((wide - 80.0 * k) / Overlay::text_width(hint, 1.0).max(1.0));
     o.text(hint, [centre, foot.min(HEIGHT - 60.0)], Align::Middle, size, WHITE);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::comfort::Comfort;
+    use crate::comfort::{Comfort, MOST_KEPT};
 
-    /// The first page says what is used, in eight lines; the rest is behind MORE.
+    const KEEP: [Choice; 8] = [Choice::Radio, Choice::Else, Choice::Steer, Choice::View, Choice::Players, Choice::KnockItOff, Choice::HudScales, Choice::Mail];
+
+    /// The first page says what is used, in nine lines; the rest is behind MORE.
     #[test]
     fn the_first_page_is_what_is_used() {
         for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
             let settings = Settings::default();
             let first: Vec<_> = lines(&Desk::default(), &settings, device).into_iter().map(|(name, _, _)| name).collect();
-            let used = ["BACK TO THE MENU", "VIEW", "SOUND", "WHAT EVERYTHING DOES", "COACHING", "TEXT", "UNITS", "MORE"];
+            // The credits are the last line, and there is no part for a game when nothing is being played.
+            let used = ["BACK TO THE MENU", "VIEW", "SOUND", "WHAT EVERYTHING DOES", "COACHING", "TEXT", "UNITS", "MORE", "CREDITS"];
             assert_eq!(first, used, "{device:?}");
+            let in_game = lines(&Desk::default().keep([Choice::Radio]), &settings, device);
+            assert_eq!(in_game[7].0, "IN THIS GAME", "{device:?}");
+            assert_eq!((in_game[..7].iter().map(|l| l.0).collect::<Vec<_>>(), in_game[8..].iter().map(|l| l.0).collect::<Vec<_>>()), (used[..7].to_vec(), used[7..].to_vec()), "{device:?}");
             let rest: Vec<_> = lines(&Desk { more: true, ..Default::default() }, &settings, device).into_iter().map(|(name, _, _)| name).collect();
             assert_eq!(rest[0], "BACK", "{device:?}");
             for name in [if device == Device::Remote { "REMOTE, WHILE YOU PLAY" } else { "EASY FLYING" }, "LOOK INTO TURNS", "GROUND PULL-UP", "FLIGHT MODEL", "G DIMS YOUR SIGHT"] {
@@ -201,7 +234,7 @@ mod tests {
             for more in [false, true] {
                 for (name, value, _) in lines(&Desk { more, ..Default::default() }, &Settings::default(), device) {
                     // What is a press and not a setting, and the two whose setting is that they are large or not.
-                    let plain = ["BACK TO THE MENU", "BACK", "MORE", "WHAT EVERYTHING DOES", "TEXT", "MOVE A BUTTON"];
+                    let plain = ["BACK TO THE MENU", "BACK", "MORE", "WHAT EVERYTHING DOES", "TEXT", "MOVE A BUTTON", "IN THIS GAME", "MAIN MENU", "CREDITS", "END FLIGHT"];
                     assert!(plain.contains(&name) || !value.is_empty(), "{device:?} {name}");
                 }
             }
@@ -215,20 +248,28 @@ mod tests {
 
     #[test]
     fn every_line_of_the_page_fits() {
-        for display in [(1280, 960), (1920, 1080)] {
+        // A television's page, and a window narrower than some phones are tall.
+        for display in [(1280, 960), (1920, 1080), (390, 844), (320, 568)] {
             for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
                 for reach in [Reach::Both, Reach::Left, Reach::Right] {
                     let mut comfort = Comfort { reach, metric: true, ..Default::default() };
                     comfort.swap(crate::comfort::Kind::Key, 1, 2);
                     let settings = Settings { comfort, help: false, ..Default::default() };
-                    for more in [false, true] {
-                        let rows = Desk { more, ..Default::default() }.rows(&settings.comfort, device).len();
-                        for item in 0..rows {
-                            let mut o = Overlay::new(display);
-                            let desk = Desk { item, more, moving: Moving::Where(crate::comfort::Kind::Key, 1), ..Default::default() };
-                            draw(&mut o, &desk, &settings, device);
-                            let [l, t, r, b] = o.bounds();
-                            assert!(l >= 0.0 && t >= 0.0 && r <= display.0 as f32 && b <= display.1 as f32, "{display:?} {device:?} {item}");
+                    let named = |c: Choice| format!("{c:?} A LINE LONG ENOUGH TO HAVE TO BE MADE SMALLER TO FIT");
+                    // With nothing behind IN THIS GAME, with one line behind it, and with as many as there can be.
+                    for kept in [0, 1, MOST_KEPT] {
+                        let kept = (0..kept).map(|i| KEEP[i % KEEP.len()]);
+                        let first = Desk { moving: Moving::Where(crate::comfort::Kind::Key, 1), ..Default::default() }.keep(kept);
+                        assert_eq!(first.rows(&settings.comfort, device).len(), 9 + usize::from(first.has_game()), "{display:?}");
+                        for (page, open) in [("used", first), ("more", Desk { more: true, ..first }), ("game", first.into_game())] {
+                            let how_many = open.rows(&settings.comfort, device).len();
+                            assert!(how_many >= 9 || page == "game", "{display:?} {page}");
+                            for item in 0..how_many {
+                                let mut o = Overlay::new(display);
+                                draw(&mut o, &Desk { item, ..open }, &settings, device, &named);
+                                let [l, t, r, b] = o.bounds();
+                                assert!(l >= 0.0 && t >= 0.0 && r <= o.width && b <= HEIGHT, "{display:?} {device:?} {page} {item}: {:?}", o.bounds());
+                            }
                         }
                     }
                 }

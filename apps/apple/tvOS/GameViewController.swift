@@ -88,7 +88,7 @@ final class GameViewController: GCEventViewController {
         if first { FrameHistory.event(.returned) }
 
         let systemBack = feedback.flags & GUNS_FEEDBACK_SYSTEM_BACK != 0
-        if Game.checkingBase {
+        if Game.tellsState {
             var phase = systemBack ? "front" : (feedback.flags & GUNS_FEEDBACK_QUIET != 0 ? "paused" : "playing")
             #if targetEnvironment(simulator)
                 if let trace = game.couchTrace { phase = trace.result }

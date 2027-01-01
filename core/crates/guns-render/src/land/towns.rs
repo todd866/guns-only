@@ -11,7 +11,9 @@ use guns_world::towns::{Build, Building, Lot, Towns};
 use super::bake::{chance, hash};
 use super::grid::{COUNT, REACH, SQUARE, fine, square_of};
 use super::laid::{Laid, Laying};
+use super::parked::Parked;
 use super::patches::View;
+use super::roofs::Roofs;
 use super::{Budget, Gpu, filled};
 
 /// One building, as buildings.wgsl reads it.
@@ -29,6 +31,22 @@ pub struct Block {
     build: u8,
     /// Low ten bits select a square. The upper six hold foundation eighths of a metre.
     square: u16,
+}
+
+impl Block {
+    pub(super) fn square(&self) -> usize {
+        usize::from(self.square & 1023)
+    }
+
+    /// From the middle of its square, metres.
+    pub(super) fn place(&self) -> [f64; 3] {
+        [0, 1, 2].map(|k| f64::from(self.at[k]) / 16.0)
+    }
+
+    #[cfg(test)]
+    pub(super) fn house(east: f64, square: u16) -> Block {
+        Block { at: [fine(east), 0, 0, 0], length: 160, width: 128, height: 12, build: 0, square }
+    }
 }
 
 /// Metres off within which a building is drawn whole.
@@ -67,6 +85,8 @@ pub struct Buildings {
     /// About how wide each looks, metres.
     sizes: Vec<f32>,
     squares: Vec<Square>,
+    pub(super) parked: Vec<Parked>,
+    pub(super) roofs: Roofs,
     /// Whole boxes, and those so far off that only what faces the eye is drawn.
     draws: [Vec<Range<u32>>; 2],
 }
@@ -231,6 +251,7 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
         CAR | CABIN => 1.5,
         _ => b.length.max(b.height * 1.5).min(4.0 * b.width.max(b.height)),
     };
+    let snowy = *ground.map() == guns_world::maps::ALASKA;
     for (k, mut list) in squares.into_iter().enumerate().filter(|(_, l)| !l.is_empty()) {
         let middle = middles[k];
         let small = |p: &Placement| size(&p.1, p.2) < SMALL;
@@ -256,14 +277,21 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
         for (at, b, build,base) in &list {
             let p = *at - middle;
             laid.sizes.push(size(b, *build));
-            laid.rows.push(Block {
+            if *build == CAR {
+                laid.parked.push(Parked::new(ground, *at, f64::from(b.heading), [fine(p.x), fine(p.z)]));
+            }
+            let row = Block {
                 at: [fine(p.x), fine(p.y), fine(p.z), (b.heading / core::f32::consts::PI * 32768.0) as i32 as i16],
                 length: (b.length * 16.0) as u16,
                 width: (b.width * 16.0) as u16,
                 height: (b.height * 2.0).clamp(1.0, 255.0) as u8,
                 build: *build,
                 square: k as u16 | (*base << 10),
-            });
+            };
+            laid.rows.push(row);
+            if snowy && super::roofs::holds(*build) {
+                laid.roofs.push(row);
+            }
         }
     }
 }
@@ -280,6 +308,8 @@ impl Buildings {
             indices: filled(gpu, "building corners", wgpu::BufferUsages::INDEX, &indices()),
             sizes: std::mem::take(&mut laid.sizes),
             squares: std::mem::take(&mut laid.groups),
+            parked: std::mem::take(&mut laid.parked),
+            roofs: Roofs::new(std::mem::take(&mut laid.roofs)),
             draws: Default::default(),
         })
     }
@@ -477,8 +507,8 @@ fn cars(ground: &Ground, roads: &Roads, lot: &Lot, put: Put<'_>) {
         return;
     }
     for t in lot.corners.as_chunks::<3>().0 {
-        parked_cars(t, roads, |at| {
-            let part = |length: f32, width: f32, height: f32| Building { at: at.map(|v| v as f32), heading: PARKED_CAR[2] as f32, length, width, height, build: Build::Trailer };
+        parked_cars(t, roads, |at, heading| {
+            let part = |length: f32, width: f32, height: f32| Building { at: at.map(|v| v as f32), heading: heading as f32, length, width, height, build: Build::Trailer };
             let foot = ground.height(at[0], at[1]);
             put(V3 { x: at[0], y: foot, z: at[1] }, part(PARKED_CAR[1] as f32, PARKED_CAR[0] as f32, 1.0), CAR);
             put(V3 { x: at[0], y: foot + 1.0, z: at[1] }, part(3.4, 1.65, 0.5), CABIN);
@@ -492,8 +522,9 @@ pub fn has_cars(lot: &Lot) -> bool {
 }
 /// How wide each of them is, how long, and its heading.
 pub const PARKED_CAR: [f64; 3] = [1.85, 4.7, 0.012];
-/// The middles of those that stand in one triangle of a car park. Nobody leaves one on the way through.
-pub fn parked_cars(t: &[[f64; 2]; 3], roads: &Roads, mut car: impl FnMut([f64; 2])) {
+/// The middles and headings of those that stand in one triangle of a car park. Nobody leaves one on the way through. Most have
+/// driven straight in, so that two rows stand nose to nose.
+pub fn parked_cars(t: &[[f64; 2]; 3], roads: &Roads, mut car: impl FnMut([f64; 2], f64)) {
     let middle = [0, 1].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
     let reach = t.iter().map(|p| (p[0] - middle[0]).hypot(p[1] - middle[1])).fold(0.0, f64::max);
     let ways = roads.near(middle, reach + 8.0);
@@ -515,7 +546,8 @@ pub fn parked_cars(t: &[[f64; 2]; 3], roads: &Roads, mut car: impl FnMut([f64; 2
                     let whole = TURN[0] * TURN[0] + TURN[1] * TURN[1];
                     let at = [(p[0] * TURN[0] + p[1] * TURN[1]) / whole, (p[1] * TURN[0] - p[0] * TURN[1]) / whole];
                     if free(at) {
-                        car(at);
+                        let backed = chance(hash(bay, line * 2 + row, 79)) < 0.18;
+                        car(at, PARKED_CAR[2] + if (row == 1) != backed { core::f64::consts::PI } else { 0.0 });
                     }
                 }
             }

@@ -142,6 +142,36 @@ fn he_walks_into_nothing() {
     assert!(far > 12.0 * 25.0, "{far:.0} m in all");
 }
 
+/// Whoever only follows the mark gets to the ladder, from every side of the jet: its wings and its tail are in the way of most.
+#[test]
+fn the_mark_leads_round_the_jet() {
+    use guns_core::math::{cos, sin};
+    let mut errand = errand::find("to-the-jet").unwrap();
+    errand.legs.remove(0);
+    let jet = errand.legs[0].1.clone();
+    let stands = guns_app::wheels::aircraft(guns_core::JetKind::default(), guns_core::v3(jet.at[0], 0.0, jet.at[1]), guns_core::units::deg(jet.heading_deg), guns_core::V3::ZERO, 8_900);
+    assert_eq!(stands.len(), 3, "a body, its wings and its tail");
+    for far in [14.0, 40.0] {
+        for turn in 0..36 {
+            let way = guns_core::units::deg(10.0 * f64::from(turn));
+            errand.from = errand::all_places().iter().find(|p| p.name == "ramp-road").unwrap().clone();
+            (errand.from.at, errand.from.heading_deg) = ([jet.at[0] + far * sin(way), jet.at[1] + far * cos(way)], 10.0 * f64::from(turn) + 180.0);
+            let mut f = Foot::new(errand.clone(), Vec::new(), &*LAND);
+            f.stand_among(stands.clone());
+            let (mut time, from) = (0.0, f.here());
+            while f.point().is_none_or(|p| p.outcome != Outcome::Arrive) {
+                assert!(time < 40.0, "{far} m off at {turn}0 degrees he stays at {:?}, {:.1} m from the ladder", f.here() - from, f.left());
+                let to = f.aside();
+                f.read(&DeviceInput { left: [sin(to) as f32, cos(to) as f32], ..none(Device::Pad) }, 1_920.0, None, &*LAND, 1.0 / 60.0);
+                f.tick(&*LAND, None, &[]);
+                f.tick(&*LAND, None, &[]);
+                f.follow(1.0, 1.0 / 60.0);
+                time += 1.0 / 60.0;
+            }
+        }
+    }
+}
+
 #[test]
 fn in_and_out_of_the_truck() {
     use guns_render::guns_life::Shape;

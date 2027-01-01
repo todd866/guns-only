@@ -346,7 +346,7 @@ impl Near {
                 if near {
                     self.lots.push(*t);
                     if has_cars(lot) {
-                        parked_cars(t, net, |at| {
+                        parked_cars(t, net, |at, _| {
                             if apart(at, here) < ROUND {
                                 self.solids.push(Solid { at, heading: PARKED_CAR[2], half: [0.5 * PARKED_CAR[0], 0.5 * PARKED_CAR[1]], top: land.height(at[0], at[1]) + 1.5, vel: V3::ZERO, who: 2 });
                             }

@@ -1,7 +1,7 @@
 //! A thumb on a phone, with no display.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Buttons, Glass, Land, Go, Page, Plain, Told};
+use guns_app::{App, Buttons, Glass, Land, Go, Page, Plain};
 use guns_core::frame::Leg;
 use guns_core::units::deg;
 use guns_core::{Device, DeviceInput, button, v3};
@@ -144,8 +144,10 @@ impl Menus for Phone {
         &self.app
     }
     fn line(&mut self, name: &str) {
-        let [x, y] = Told::middle(&self.app.told(), name, 1080.0 * WIDE / TALL);
-        self.tap((x + 1.0) * 0.5 * WIDE, (1.0 - y) * 0.5 * TALL);
+        // A tap on each page on the way: in settings too.
+        for [x, y] in self.app.taps(name) {
+            self.tap((x + 1.0) * 0.5 * WIDE, (1.0 - y) * 0.5 * TALL);
+        }
     }
 }
 

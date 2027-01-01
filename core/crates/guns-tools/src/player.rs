@@ -1,11 +1,11 @@
-//! `guns player FOLDER [WIDTHxHEIGHT] [mac|tv] [N/M]`: one sheet of what the player sees. Every activity there is, taken from the game's
+//! `guns player FOLDER [WIDTHxHEIGHT] [mac|tv] [N/M|NAME,NAME] [two]`: one sheet of what the player sees. Every activity there is, taken from the game's
 //! own list, gone to in the way the apps go, with somebody's hands on it: soon after it begins, half a minute in, and paused.
 //! With N/M only every M-th activity, from the N-th, for M of these side by side. To be looked at, all of it, before anything
-//! is installed or put on the website.
+//! is installed or put on the website. With names only those activities, and with `two` somebody has the second controller.
 use crate::offscreen::Stage;
 use crate::picture::Picture;
 use guns_app::{App, Assets, CraftAssets, Go, Traveller};
-use guns_core::{Device, DeviceInput, button};
+use guns_core::{Device, DeviceInput, Held, button};
 use guns_render::Quality;
 
 /// Turns, pulls, gives it some power and lets go, over and over.
@@ -52,8 +52,14 @@ pub fn run(args: &[String]) {
     app.advance(time, &hands(8.0));
     let mut sheet = Vec::new();
     let (part, of) = args.get(3).and_then(|s| s.split_once('/')).map_or((1, 1), |(n, m)| (n.parse().unwrap(), m.parse().unwrap()));
-    for go in Go::all().filter(|go| *go != Go::Day).skip(part - 1).step_by(of) {
+    // Or only those named, as their pictures are: "mars,venus".
+    let named: Vec<&str> = args.get(3).filter(|s| !s.contains('/')).map_or(Vec::new(), |s| s.split(',').collect());
+    let wanted = |go: &Go| *go != Go::Day && (named.is_empty() || named.contains(&go.word().unwrap_or("unnamed").replace(' ', "-").as_str()));
+    let two = args.get(4).is_some_and(|s| s == "two");
+    for go in Go::all().filter(wanted).skip(part - 1).step_by(of) {
         let word = go.word().unwrap_or("unnamed").replace(' ', "-");
+        // As the apps open it, so that the pause page is the one a player gets.
+        app.open_front();
         app.fly_to(go, &hands(8.0));
         let began = std::time::Instant::now();
         loop {
@@ -73,7 +79,15 @@ pub fn run(args: &[String]) {
             let t = f64::from(tick) / 60.0;
             let paused = tick > 60 * 30;
             let press = if tick == 60 * 30 + 1 { button::MENU } else { 0 };
-            app.advance(time, &DeviceInput { pressed: press, buttons: press, ..hands(if paused { 8.0 } else { t }) });
+            let first = DeviceInput { pressed: press, buttons: press, ..hands(if paused { 8.0 } else { t }) };
+            if two {
+                // Somebody else takes the second controller in the fourth second.
+                let joins = if tick == 60 * 4 { button::A } else { 0 };
+                let other = DeviceInput { pressed: joins, buttons: joins, ..hands(if tick < 60 * 5 { 8.0 } else { t }) };
+                app.advance_all(time, &[Held { id: 1, model: 1, input: first }, Held { id: 2, model: 2, input: other }]);
+            } else {
+                app.advance(time, &first);
+            }
             if [60 * 5, 60 * 30, 60 * 30 + 6].contains(&tick) {
                 stage.clouds(&app.scene().weather);
                 let picture = stage.picture_of(&mut app);

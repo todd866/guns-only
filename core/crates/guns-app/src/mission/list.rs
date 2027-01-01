@@ -245,7 +245,7 @@ impl Mission {
                 Conditions::north(self.map, day, hour, weather)
             }
             None => {
-                let usual = When::default().conditions(self.map);
+                let usual = When::September.conditions(self.map);
                 self.sky.as_ref().map_or(usual, |sky| usual.under(sky))
             }
         }

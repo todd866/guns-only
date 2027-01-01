@@ -813,7 +813,8 @@ fn knock_it_off_from_the_menu_and_the_run_can_be_begun_again() {
         let mut f = straight("easy");
         // With no fight on there is no line for it.
         f.app.pause();
-        assert!(!f.app.told().iter().any(|t| t.name == "knockitoff"), "{hand:?}");
+        // The fight can be knocked off from settings, in the part for it: only while there is a fight.
+        assert!(!f.app.menu_kept().iter().any(|n| n == "knockitoff"), "{hand:?}");
         f.app.resume();
         f.app.fight_at(0);
         let mut pilot = scripted::Player::new(match hand { Hand::Remote => Device::Remote, Hand::Pad => Device::Pad, Hand::Keys => Device::Keyboard }, scripted::Skill::Regular);
@@ -822,7 +823,7 @@ fn knock_it_off_from_the_menu_and_the_run_can_be_begun_again() {
             f.step_input(input);
         }
         f.app.pause();
-        assert!(f.app.told().iter().any(|t| t.name == "knockitoff"), "{hand:?}: {:?}", f.app.told().iter().map(|t| &t.name).collect::<Vec<_>>());
+        assert!(f.app.menu_kept().iter().any(|n| n == "knockitoff"), "{hand:?}: {:?}", f.app.menu_kept());
         let (was, him, rounds) = (f.jet(), f.app.dogfight().other().unwrap().jet().pos, f.app.frame().player.ammo);
         f.app.knock_it_off();
         let now = f.jet();

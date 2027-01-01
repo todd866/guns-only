@@ -32,6 +32,39 @@ fn light([r, g, b, _]: Ink) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+/// The round instrument at the foot of the picture for whoever drives anything: how fast, on glass that shows the road.
+pub struct Dial<'a> {
+    pub number: &'a str,
+    pub unit: &'a str,
+    /// How tall the unit is.
+    pub small: f32,
+    /// Over the number, in gold: how high, or which way.
+    pub above: Option<&'a str>,
+    /// How much of the rim is lit, 0..1.
+    pub share: f64,
+}
+
+/// Draws it round `middle`, 206 across at a scale of one.
+pub fn dial(o: &mut Overlay, [x, y]: [f32; 2], k: f32, d: &Dial) {
+    const AMBER: Ink = [0.96, 0.62, 0.18, 0.95];
+    o.lens([x - 103.0 * k, y - 103.0 * k], [206.0 * k; 2], 103.0 * k, [0.008, 0.018, 0.033, 0.56]);
+    let share = d.share.clamp(0.0, 1.0);
+    let rim = |a: f64| {
+        let (s, c) = sin_cos(a);
+        [x + 96.0 * k * c as f32, y + 96.0 * k * s as f32]
+    };
+    for i in 0..39 {
+        let a = 2.38 + f64::from(i) * 0.119;
+        let ink = if f64::from(i) / 39.0 >= share { [0.85, 0.9, 0.93, 0.36] } else if i > 31 { AMBER } else { WHITE };
+        o.line(rim(a), rim(a + 0.098), 5.0 * k, ink);
+    }
+    o.figures(d.number, [x, y + 18.0 * k], Align::Middle, 54.0 * k, WHITE);
+    o.figures(d.unit, [x, y + 48.0 * k], Align::Middle, d.small, WHITE);
+    if let Some(above) = d.above {
+        o.figures(above, [x, y - 48.0 * k], Align::Middle, 17.0 * k, GOLD);
+    }
+}
+
 /// What the card lets through where words stand, as brightness, over a picture whose brightness is `behind`: it is
 /// what the glass's shader draws away from its hairline.
 pub fn through(behind: f32) -> f32 {
@@ -112,7 +145,7 @@ fn row_of(o: &Overlay, [l, t, r, b]: [f32; 4]) -> Option<[f32; 4]> {
     for ([a, c, p, d], _) in o.panels() {
         let small = (p - a) * (d - c);
         if d - c <= A_ROW && a < x && p > x && c < y && d > y && // Of two the same size, the one drawn last is on top: a cap over its own shadow.
-            best.is_none_or(|q| small <= (q[2] - q[0]) * (q[3] - q[1])) {
+            best.is_none_or(|q| small <= (q[2] - q[0]) * (q[3] - q[1]) * 1.001) {
             best = Some([a, c, p, d]);
         }
     }
@@ -194,6 +227,8 @@ pub enum Icon {
     Picture,
     Eye,
     Wheel,
+    City,
+    Lake,
 }
 
 /// The smallest an icon is, in the units of the page.
@@ -261,10 +296,15 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
             shape(o, &[[0.3, 0.1], [0.9, 0.1], [0.76, 0.32], [0.9, 0.54], [0.3, 0.54]]);
         }
         Icon::Skis => {
-            bar(o, [0.28, 0.12], [0.2, 0.94], thick);
-            bar(o, [0.74, 0.12], [0.66, 0.94], thick);
-            disc(o, p([0.29, 0.1]), size * 0.08, ink);
-            disc(o, p([0.75, 0.1]), size * 0.08, ink);
+            // Somebody going down a slope: the ski, the legs bent over it, the back, and the pole behind.
+            disc(o, p([0.68, 0.17]), size * 0.11, ink);
+            bar(o, [0.58, 0.36], [0.38, 0.55], 0.17);
+            bar(o, [0.38, 0.57], [0.62, 0.65], 0.13);
+            bar(o, [0.62, 0.65], [0.5, 0.82], 0.11);
+            bar(o, [0.6, 0.38], [0.84, 0.48], 0.09);
+            bar(o, [0.84, 0.48], [0.1, 0.5], 0.045);
+            bar(o, [0.1, 0.72], [0.84, 0.95], 0.08);
+            bar(o, [0.84, 0.95], [0.95, 0.89], 0.08);
         }
         Icon::Boat => {
             shape(o, &[[0.06, 0.66], [0.94, 0.66], [0.78, 0.9], [0.22, 0.9]]);
@@ -342,6 +382,21 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
             shape(o, &lid);
             disc(o, p([0.5, 0.5]), size * 0.16, DARK);
         }
+        Icon::City => {
+            for (u,top) in [(0.23,0.42),(0.5,0.12),(0.77,0.29)] {
+                bar(o,[u,top],[u,0.79],0.19);
+            }
+            bar(o,[0.09,0.82],[0.91,0.82],thin);
+        }
+        Icon::Lake => {
+            shape(o,&[[0.05,0.54],[0.34,0.12],[0.55,0.42],[0.7,0.24],[0.95,0.54]]);
+            for v in [0.66,0.84] {
+                for u in [0.12,0.5] {
+                    bar(o,[u,v],[u+0.19,v+0.05],thin);
+                    bar(o,[u+0.19,v+0.05],[u+0.38,v],thin);
+                }
+            }
+        }
         Icon::Wheel => {
             arc(o, [x, y], size, [0.36, thick], 0.0, 360.0, ink);
             for deg in [0.0, 120.0, 240.0] {
@@ -407,7 +462,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_at_least_24_and_draws_something() {
-        for which in [Icon::Resume, Icon::Restart, Icon::MapPin, Icon::Jet, Icon::Helicopter, Icon::Car, Icon::Flag, Icon::Skis, Icon::Boat, Icon::Rocket, Icon::People, Icon::Settings, Icon::Speaker, Icon::Sun, Icon::Snow, Icon::Back, Icon::Mail, Icon::Picture, Icon::Eye, Icon::Wheel] {
+        for which in [Icon::Resume, Icon::Restart, Icon::MapPin, Icon::Jet, Icon::Helicopter, Icon::Car, Icon::Flag, Icon::Skis, Icon::Boat, Icon::Rocket, Icon::People, Icon::Settings, Icon::Speaker, Icon::Sun, Icon::Snow, Icon::Back, Icon::Mail, Icon::Picture, Icon::Eye, Icon::Wheel, Icon::City, Icon::Lake] {
             let mut o = Overlay::new((1920, 1080));
             let side = icon(&mut o, which, [100.0, 100.0], 10.0, WHITE);
             assert_eq!(side, LEAST, "{which:?}");

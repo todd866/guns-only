@@ -20,9 +20,11 @@ mod made;
 mod neighbourhood;
 mod porches;
 mod paint;
+mod parked;
 mod patches;
 mod places;
 mod plants;
+mod roofs;
 mod ski;
 pub(crate) mod skyline;
 mod towns;
@@ -178,17 +180,21 @@ struct Budget {
     street_ceiling: f32,
     street_chunks: usize,
     street_max: usize,
+    /// Within how many metres the cars in a car park are drawn as cars, and at most how many.
+    parked: [f64; 2],
+    /// The same for roofs whose snow has a depth.
+    roofs: [f64; 2],
 }
 
-const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: [(84, 0.72), (110, 2.1)], seracs: 72, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022, street_sight: 420.0, street_ceiling: 420.0, street_chunks: 1, street_max: 450 };
-const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: [(132, 0.56), (180, 1.7)], seracs: 104, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016, street_sight: 680.0, street_ceiling: 650.0, street_chunks: 2, street_max: 1_200 };
+const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: [(84, 0.72), (110, 2.1)], seracs: 72, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022, street_sight: 420.0, street_ceiling: 420.0, street_chunks: 1, street_max: 450, parked: [45.0, 14.0], roofs: [75.0, 14.0] };
+const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: [(132, 0.56), (180, 1.7)], seracs: 104, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016, street_sight: 680.0, street_ceiling: 650.0, street_chunks: 2, street_max: 1_200, parked: [80.0, 40.0], roofs: [160.0, 60.0] };
 
 // Preserve plant locations and increase the radius of both ground layers.
 const ULTRA: Budget = Budget {
     sight: 3300., full: 300., simple: 900., fineness: 192.,
     grass: [(192, 0.56), (256, 1.7)], seracs: 144,
     street_sight: 1000., street_chunks: 4, street_max: 2400,
-    buildings: 24000., least: 0.0011, ..MAC
+    buildings: 24000., least: 0.0011, roofs: [260., 150.], ..MAC
 };
 
 impl Budget {
@@ -289,6 +295,7 @@ struct Pipelines {
     runways: wgpu::RenderPipeline,
     /// Near and far: see towns.rs.
     buildings: [wgpu::RenderPipeline; 2],
+    roof_snow: wgpu::RenderPipeline,
 }
 
 /// Air blown down on the ground by a helicopter: where, and how fast, m/s.
@@ -320,6 +327,8 @@ pub struct Land {
     /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
     pub(crate) panels: Vec<[f32;4]>,
     pub(crate) wash: Vec<(V3, f32, f32)>,
+    /// The parked cars that are near enough to be more than boxes.
+    pub(crate) parked: Vec<guns_life::Body>,
     pub hills: Hills,
     /// Where the sun may soon jump to, when that is known.
     pub next_sun: Option<V3>,
@@ -341,6 +350,9 @@ pub struct Land {
     origins: wgpu::Buffer,
     /// Where the middle of each square of the map lies from the eye: see grid.rs.
     squares: wgpu::Buffer,
+    /// Room for the roofs with snow on them, and which there are.
+    blankets: wgpu::Buffer,
+    snowed_under: Vec<roofs::Blanket>,
     loaded: Option<Loaded>,
     /// Land that is all here and not yet shown, with the shadows of its hills.
     waiting: Option<(Loaded, HillShade)>,
@@ -442,6 +454,7 @@ impl Land {
             panels: Vec::new(),
             tyres: Tyres::default(),
             wash: Vec::with_capacity(WASH),
+            parked: Vec::new(),
             hills: Hills::new(gpu),
             next_sun: None,
             at_once: true,
@@ -464,6 +477,8 @@ impl Land {
             patch_indices: filled(gpu, "patch indices", wgpu::BufferUsages::INDEX, &patches::indices()),
             patches: buffer("patches", PATCH_ROOM * size_of::<Patch>()),
             placed: buffer("trees and buildings", ROOM * size_of::<Placed>()),
+            blankets: buffer("snow on roofs", roofs::ROOM * size_of::<roofs::Blanket>()),
+            snowed_under: Vec::new(),
             origins: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("origins"),
                 size: (ORIGINS * 16) as u64,
@@ -577,6 +592,8 @@ impl Land {
         }
         if let Some(b) = &l.built {
             calls += b.made.calls() + b.buildings.calls() + usize::from(b.made.runways() > 0);
+            calls += usize::from(!self.snowed_under.is_empty());
+            triangles += self.snowed_under.len() * roofs::CORNERS as usize / 3;
             triangles += (b.made.triangles() + b.buildings.triangles() + 16 * b.made.runways()) as usize;
         }
         (triangles, calls)
@@ -712,11 +729,19 @@ impl Land {
         l.crowd.gather(gpu, &self.placed, &view, budget, full, &l.kit, &l.plants, &l.places, &l.district, self.wash.len() > 1);
         gpu.queue.write_buffer(&self.origins, 0, bytemuck::cast_slice(&l.crowd.origins));
 
+        self.parked.clear();
+        self.snowed_under.clear();
+        let mut within = 0.0;
         if let Some(b) = &mut l.built {
             let rows: Vec<[f32; 4]> = b.middles.iter().map(|m| (*m - eye).to_f32()).map(|[x, y, z]| [x, y, z, 0.0]).collect();
             gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&rows));
             b.made.choose(&view, budget, &b.middles, above_ground, self.season.winter > 0.0);
             b.buildings.choose(&view, budget, &b.middles);
+            within = parked::nearest(&b.buildings.parked, eye, budget.parked, self.season.winter > 0.5, &mut self.parked);
+            if self.season.winter > 0.05 && above_ground < budget.roofs[0] {
+                b.buildings.roofs.nearest(&b.middles, eye, budget.roofs, &mut self.snowed_under);
+                gpu.queue.write_buffer(&self.blankets, 0, bytemuck::cast_slice(&self.snowed_under));
+            }
             gpu.queue.write_buffer(&b.strips, 0, bytemuck::cast_slice(&b.made.strips(eye)));
         }
 
@@ -787,7 +812,7 @@ impl Land {
         let s = &self.season;
         let uniforms = LandUniforms {
             season: [s.snow_line, s.autumn, s.mist, s.mist_depth],
-            paint: [(middle.x - eye.x) as f32, (middle.z - eye.z) as f32, (0.5 / paint::HALF) as f32, 0.0],
+            paint: [(middle.x - eye.x) as f32, (middle.z - eye.z) as f32, (0.5 / paint::HALF) as f32, (within * within) as f32],
             runway: [(home.threshold.x - eye.x) as f32, (home.threshold.z - eye.z) as f32, sin as f32, cos as f32],
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, inner as f32, above_ground as f32],
@@ -825,6 +850,11 @@ impl Land {
         }
         if let Some(b) = &l.built {
             b.buildings.draw(pass, &self.pipelines.buildings);
+            if !self.snowed_under.is_empty() {
+                pass.set_pipeline(&self.pipelines.roof_snow);
+                pass.set_vertex_buffer(0, self.blankets.slice(..));
+                pass.draw(0..roofs::CORNERS, 0..self.snowed_under.len() as u32);
+            }
         }
         pass.set_vertex_buffer(0, self.patches.slice(..));
         pass.set_index_buffer(self.patch_indices.slice(..), wgpu::IndexFormat::Uint16);
@@ -1188,6 +1218,8 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
     let origin = wgpu::vertex_attr_array![3 => Float32x4];
     let strip = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint8x4, 3 => Uint8x4, 4 => Float32x2];
     let block = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Uint16x2, 2 => Uint8x2, 3 => Uint16];
+    let roof = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Uint16x2, 2 => Uint8x2, 3 => Uint16, 4 => Float32];
+    let roof_snow = shader("snow on roofs", &[&jet_shadow, include_str!("../shaders/land/roof_snow.wgsl")]);
     let rich = ("RICH", f64::from(gpu.quality.detail > 0));
     Pipelines {
         ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", (&ground, "fs"), &[pacific, rich, ("TIER", tier), ("NORTHERN", map.northern as u32 as f64)], &[rows(size_of::<Patch>(), each_one, &two)], Goes::Solid)),
@@ -1202,6 +1234,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
         banks: pipeline("snow beside the roads", (&made, "fs_bank"), &[pacific, rich, ("BANK_SAMPLES", f64::from(gpu.quality.samples))], &[rows(size_of::<Point>(), each_corner, &point), rows(16, each_one, &origin)], Goes::Windrow),
         runways: pipeline("runways", (&runways, "fs"), &[], &[rows(size_of::<Strip>(), each_one, &strip)], Goes::Sheet),
         buildings: [0.0, 1.0].map(|far| pipeline("buildings", (&buildings, "fs"), &[("FAR", far), rich, pacific], &[rows(size_of::<Block>(), each_one, &block)], Goes::Solid)),
+        roof_snow: pipeline("snow on roofs", (&roof_snow, "fs"), &[], &[rows(size_of::<roofs::Blanket>(), each_one, &roof)], Goes::Solid),
     }
 }
 
@@ -1310,7 +1343,7 @@ fn pass_shaders_validate_in_both_precisions() {
         let aliases = format!("{enable}\nalias half = {scalar}; alias half2 = vec2<{scalar}>; alias half3 = vec3<{scalar}>; alias half4 = vec4<{scalar}>;\n");
         // Contact shadows and tyre tracks multiply the road in their own pass.
         let shade=["diagnostic(off, derivative_uniformity);\n",&aliases,FRAME_WGSL,LIGHT_WGSL,
-            include_str!("../shaders/life/shade.wgsl"),"\nconst THICK = true;\n"].concat();
+            crate::life::STREET_WGSL,include_str!("../shaders/life/shade.wgsl"),"\nconst THICK = true;\n"].concat();
         let module=wgsl::parse_str(&shade).unwrap_or_else(|e|panic!("{}",e.emit_to_string(&shade)));
         Validator::new(ValidationFlags::all(),capabilities).validate(&module)
             .unwrap_or_else(|e|panic!("{}",e.emit_to_string(&shade)));
@@ -1320,7 +1353,7 @@ fn pass_shaders_validate_in_both_precisions() {
             include_str!("../shaders/land/pavement.wgsl")].concat();
         let body = ["diagnostic(off, derivative_uniformity);\n",&aliases,FRAME_WGSL,LIGHT_WGSL,
             &guns_world::gravel::wgsl(),include_str!("../shaders/life/pose.wgsl"),
-            include_str!("../shaders/life/body.wgsl"),"\nconst THICK = true;\n"].concat();
+            crate::life::STREET_WGSL,include_str!("../shaders/life/body.wgsl"),"\nconst THICK = true;\n"].concat();
         let land = |parts: &[&str]| format!("{common}{}\nconst THICK = true;\n",parts.concat());
         for (source, detailed, pacific) in [
             (land(&[include_str!("../shaders/land/winter.wgsl"),&guns_world::gravel::wgsl(),
@@ -1329,6 +1362,7 @@ fn pass_shaders_validate_in_both_precisions() {
             (land(&[&rc_pavement_wgsl(&guns_world::maps::ALASKA),include_str!("../shaders/land/runway.wgsl")]), false, false),
             (land(&[&rc_pavement_wgsl(&guns_world::maps::CANYON),include_str!("../shaders/land/runway.wgsl")]), false, false),
             (land(&[include_str!("../shaders/land/buildings.wgsl")]), true, false),
+            (land(&[include_str!("../shaders/land/roof_snow.wgsl")]), false, false),
             (land(&[include_str!("../shaders/land/scenery.wgsl")]), true, false),
             (body, true, false),
             (land(&[&roads,include_str!("../shaders/land/foot.wgsl"),include_str!("../shaders/land/grass.wgsl")]), false, false),

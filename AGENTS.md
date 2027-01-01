@@ -1,6 +1,6 @@
 # Guns Only: start here
 
-**Apple TV first. A children's game about exploring Alaska together.** Start on foot on the air base. Either young adult can run across the ramp, take a vehicle or go flying. Keep the same two people and their places through every activity. The wider world comes later. Keep the opening grounded and leave the story in the background.
+**Apple TV first. A children's game about exploring Alaska together.** It opens in a dogfight over the winter country: whoever is shot down comes down by parachute, is picked up and drives on, and the main menu leads to everything else. On the air base either young adult can run across the ramp, take a vehicle or go flying. Keep the same two people and their places through every activity. The wider world comes later. Keep the opening grounded and leave the story in the background.
 
 Keep one Guns Only icon on Apple TV. Use the existing tvOS bundle identity for approved installs. Keep experimental builds off the device until integrated.
 

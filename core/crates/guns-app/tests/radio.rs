@@ -83,9 +83,11 @@ fn with_a_remote_they_are_in_the_menu() {
     p.wait(1);
     assert_eq!(p.app.page(), Page::Paused);
     for (line, says) in [("radio", "dial"), ("view", "about cockpit")] {
-        for _ in 0..guns_app::Told::down_to(&p.app.told(), line).abs() {
-            let way = if guns_app::Told::down_to(&p.app.told(), line) > 0 { button::DOWN } else { button::UP };
-            p.frames(1, DeviceInput { buttons: way, ..Default::default() });
+        // The ring and the middle alone, through settings where the line is now: every press but the last is on the way.
+        let way = p.app.way(line);
+        for step in &way[..way.len() - 1] {
+            let b = if step.is_choose() { button::CLICK } else { step.button() };
+            p.frames(1, DeviceInput { buttons: b, ..Default::default() });
             p.wait(1);
         }
         p.frames(1, DeviceInput { buttons: button::CLICK, ..Default::default() });

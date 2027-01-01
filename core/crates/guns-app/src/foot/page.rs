@@ -123,8 +123,8 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
 
 /// A mark over the next bit of the way, or at the edge of the picture on the side that it is on.
 fn pointer(o: &mut Overlay, f: &Foot, v: &View, k: f32) {
-    let last = f.slipped_by().is_none() && !f.wants_the_truck() && f.left() < if f.drives { 60.0 } else { 14.0 };
-    let [x, z] = if last { f.goal_at() } else { f.ahead() };
+    let [x, z] = if f.drives && f.slipped_by().is_none() && f.left() < 60.0 { f.goal_at() } else { f.ahead() };
+    let last = [x, z] == f.goal_at();
     let up = if last && f.goal().how == How::Jet { 2.4 } else { 1.4 };
     mark(o, v.camera, V3 { x, y: v.floor + up, z }, k);
 }

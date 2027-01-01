@@ -12,6 +12,7 @@ pub mod hands;
 #[allow(clippy::disallowed_methods)] // it only draws
 pub mod page;
 pub mod person;
+mod round;
 
 use crate::glass::Glass;
 use crate::hands::Order;
@@ -230,7 +231,7 @@ impl Foot {
         self.asked.iter().map(|k| &self.gates[*k]).find(|g| !g.seen && g.place(self.here())[0] < -2.0)
     }
 
-    /// Where to go next: a little way on along the road, or straight there.
+    /// Where to go next: a little way on along the road, or on foot straight there or round what is in between.
     pub fn ahead(&self) -> [f64; 2] {
         if let Some(gate) = self.slipped_by() {
             return flat(gate.guard());
@@ -238,7 +239,12 @@ impl Foot {
         if self.wants_the_truck() {
             return flat(self.truck.car.pos);
         }
-        let far = if self.drives { 30.0 + 2.0 * self.truck.car.vel.length() } else { 12.0 };
+        if !self.drives {
+            let here = self.here();
+            let stands = self.near.solids.iter().chain(&self.parked).copied().chain(std::iter::once(self.truck_stands()));
+            return round::first(flat(here), self.goal_at(), stands.filter(|s| s.top > here.y + 0.4));
+        }
+        let far = 30.0 + 2.0 * self.truck.car.vel.length();
         let here = flat(self.here());
         let on = |p: &&[f64; 2]| apart(**p, here) > far;
         self.way[self.next.min(self.way.len() - 1)..].iter().find(on).copied().unwrap_or(self.goal_at())

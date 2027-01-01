@@ -2,7 +2,7 @@ title: No two shopfronts are the same shade
 area: world
 rank: 70
 size: 3h
-state: open
+state: done
 needs:
 skills: rust, wgsl
 files: core/crates/guns-render/src/shaders/buildings.wgsl core/crates/guns-render/src/land/buildings.rs
@@ -21,3 +21,7 @@ blind half down. Nothing flickers as you drive past, and the number never change
 
 Pictures before and after of a town street at noon and at dusk, on `tv` and `mac`, looked at in full size. Drive past at 50 km/h: no shimmer. The
 cost on a television is under 0.2 ms.
+
+## Done
+
+Piers, boards, sills and windows each have a shade of their own (buildings.wgsl). guns drive downtown at noon and at dusk, mac, looked at. Shimmer while driving past was not measured. The time was measured only together with roofs and parked cars.

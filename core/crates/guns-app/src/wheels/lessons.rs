@@ -307,34 +307,48 @@ pub fn card(device: Device) -> &'static [(&'static str, bool, &'static str)] {
     }
 }
 
-/// A pad seen from above, with its sticks, its cross and its four buttons.
+/// A pad seen from above, as most of them are laid out: a stick over the cross on the left, the four buttons over the other
+/// stick on the right.
 fn pad(o: &mut Overlay, [cx, cy]: [f32; 2], k: f32) {
-    let ink = [0.78, 0.86, 0.94, 0.6];
-    let faint = [0.78, 0.86, 0.94, 0.3];
-    o.panel([cx - 100.0 * k, cy - 44.0 * k], [200.0 * k, 88.0 * k], 40.0 * k, faint);
-    o.panel([cx - 84.0 * k, cy - 54.0 * k], [36.0 * k, 11.0 * k], 5.0 * k, ink);
-    o.panel([cx + 48.0 * k, cy - 54.0 * k], [36.0 * k, 11.0 * k], 5.0 * k, ink);
-    for x in [-64.0, 26.0] {
-        o.ring([cx + (x + 7.0) * k, cy + 14.0 * k], 13.0 * k, 2.4 * k, ink);
+    let ink = [0.78, 0.86, 0.94, 0.75];
+    let body = [0.19, 0.27, 0.36, 1.0];
+    for x in [-82.0, 46.0] {
+        o.panel([cx + x * k, cy - 53.0 * k], [36.0 * k, 9.0 * k], 4.5 * k, ink);
     }
-    o.ring([cx + 33.0 * k, cy + 14.0 * k], 4.0 * k, 2.0 * k, ink);
-    for (dx, dy) in [(0.0, -11.0), (0.0, 11.0), (-11.0, 0.0), (11.0, 0.0)] {
-        o.line([cx - 57.0 * k, cy - 8.0 * k], [cx + (-57.0 + dx) * k, cy + (-8.0 + dy) * k], 9.0 * k, ink);
+    // The body, and a grip under each hand.
+    o.panel([cx - 100.0 * k, cy - 40.0 * k], [200.0 * k, 66.0 * k], 33.0 * k, body);
+    for x in [-96.0, 56.0] {
+        o.panel([cx + x * k, cy + 4.0 * k], [40.0 * k, 44.0 * k], 20.0 * k, body);
     }
-    for (dx, dy, letter) in [(0.0, -17.0, "Y"), (-17.0, 0.0, "X"), (0.0, 17.0, "B"), (17.0, 0.0, "A")] {
-        o.ring([cx + (62.0 + dx) * k, cy + (-8.0 + dy) * k], 9.5 * k, 2.4 * k, ink);
+    for [x, y] in STICKS {
+        o.ring([cx + x * k, cy + y * k], 12.0 * k, 2.4 * k, ink);
+        o.ring([cx + x * k, cy + y * k], 5.0 * k, 2.0 * k, ink);
+    }
+    for (dx, dy) in [(0.0, -10.0), (0.0, 10.0), (-10.0, 0.0), (10.0, 0.0)] {
+        o.line([cx + CROSS[0] * k, cy + CROSS[1] * k], [cx + (CROSS[0] + dx) * k, cy + (CROSS[1] + dy) * k], 7.0 * k, ink);
+    }
+    for ([dx, dy], letter) in BUTTONS {
+        let at = [cx + (62.0 + dx) * k, cy + (-10.0 + dy) * k];
+        o.ring(at, 8.5 * k, 2.0 * k, ink);
         if !o.by_place {
-            o.text(letter, [cx + (62.0 + dx) * k, cy + (-8.0 + dy) * k + 4.5 * k], Align::Middle, 12.0 * k, WHITE);
+            crate::diagram::draw_face_letter(o, at, 7.0 * k, letter, WHITE);
         }
     }
 }
+
+const STICKS: [[f32; 2]; 2] = [[-62.0, -10.0], [30.0, 14.0]];
+const CROSS: [f32; 2] = [-30.0, 14.0];
+/// Where each button is from the middle of the four, which is how a thumb knows them.
+const BUTTONS: [([f32; 2], &str); 4] = [([0.0, -17.0], "Y"), ([-17.0, 0.0], "X"), ([17.0, 0.0], "B"), ([0.0, 17.0], "A")];
 
 /// The controls of the wheel on the pause page: a pad with words beside it, or the keys as caps, each with one word. It
 /// fills `room`, left, top, right and bottom, and is left out when there is not room for words large enough for a couch.
 pub fn controls_card(o: &mut Overlay, device: Device, [left, top, right, bottom]: [f32; 4]) -> bool {
     let rows = card(device);
-    let wide = rows.iter().map(|(on, _, word)| crate::sheet::cap_width(on, 1.0) + 14.0 + Overlay::text_width(word, 24.0)).fold(0.0f32, f32::max) + 40.0;
-    let tall = rows.len() as f32 * 46.0 + if device == Device::Pad { 134.0 } else { 20.0 };
+    // The words stand in one column beside the caps.
+    let caps = rows.iter().map(|(on, ..)| crate::sheet::cap_width(on, 1.0)).fold(0.0f32, f32::max);
+    let wide = caps + 14.0 + rows.iter().map(|(_, _, word)| Overlay::text_width(word, 24.0)).fold(0.0f32, f32::max) + 40.0;
+    let tall = rows.len() as f32 * 46.0 + if device == Device::Pad { 140.0 } else { 20.0 };
     let k = ((right - left) / wide).min((bottom - top) / tall).min(1.0);
     // Twenty-four of these units are twenty-four pixels on a television: no smaller than four fifths of that.
     if k < 0.8 {
@@ -344,13 +358,12 @@ pub fn controls_card(o: &mut Overlay, device: Device, [left, top, right, bottom]
     sheet::card(o, [x, y], [wide * k, tall * k]);
     let mut at = y + 12.0 * k;
     if device == Device::Pad {
-        pad(o, [x + wide * k * 0.5, at + 44.0 * k], k);
-        at += 120.0 * k;
+        pad(o, [x + wide * k * 0.5, at + 56.0 * k], k);
+        at += 126.0 * k;
     }
     for &(on, cross, word) in rows {
-        let cap = crate::sheet::cap_width(on, k);
         crate::sheet::cap(o, [x + 20.0 * k, at], k, on, cross);
-        o.text(word, [x + 20.0 * k + cap + 14.0 * k, at + 29.5 * k], Align::Left, 24.0 * k, WHITE);
+        o.text(word, [x + (20.0 + caps + 14.0) * k, at + 29.5 * k], Align::Left, 24.0 * k, WHITE);
         at += 46.0 * k;
     }
     true
@@ -364,6 +377,15 @@ mod tests {
         for _ in 0..(for_120th(for_)) {
             lessons.watch(doing, pressed, device, 1.0 / 120.0);
         }
+    }
+
+    /// The picture of a pad has its buttons where the other picture of one has them: A nearest the player, B to its right.
+    #[test]
+    fn the_buttons_are_where_a_thumb_finds_them() {
+        let at = |name: &str| BUTTONS.iter().find(|(_, n)| *n == name).unwrap().0;
+        assert!(at("A")[1] > 0.0 && at("Y")[1] < 0.0 && at("B")[0] > 0.0 && at("X")[0] < 0.0);
+        let apart = |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        assert!(STICKS.iter().all(|s| apart(*s, CROSS) > 24.0), "the cross stands clear of both sticks");
     }
 
     fn for_120th(for_: f64) -> usize {

@@ -11,6 +11,7 @@ mod kodiak;
 mod odyssey;
 mod marine;
 mod moraine;
+mod parked;
 mod lander;
 mod saloon;
 pub mod hangar;
@@ -57,6 +58,10 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::SaloonGlass => (saloon::glass(), Solid::default(), [NOTHING; 2]),
         Shape::SaloonWheel => (saloon::wheel(), Solid::default(), [NOTHING; 2]),
         Shape::Car => (car(true), car(false), [[0.88, 0.34, 2.2, 0.64, 1.30, 1.0], [0.70, 0.25, 1.1, 1.20, 0.95, 1.0]]),
+        Shape::Wagon => (parked::wagon(true), parked::wagon(false), [[0.91, 0.36, 2.2, 0.70, 1.30, 1.0], [0.76, 0.31, 1.52, 1.36, 0.80, 1.0]]),
+        Shape::WagonSnow => (parked::wagon_snow(true), parked::wagon_snow(false), [NOTHING; 2]),
+        Shape::CarSnow => (parked::car_snow(true), parked::car_snow(false), [NOTHING; 2]),
+        Shape::PickupSnow => (parked::pickup_snow(true), parked::pickup_snow(false), [NOTHING; 2]),
         Shape::Pickup => (pickup(true), pickup(false), [[0.98, 0.40, 2.85, 0.78, 1.65, 1.0], [0.82, 0.38, 1.0, 1.55, 2.0, 1.0]]),
         Shape::Lorry => (lorry(true), lorry(false), [[1.2, 1.30, 2.9, 2.15, 1.2, 1.0], [1.15, 1.05, 0.95, 1.75, 5.15, 1.0]]),
         Shape::Bus => (bus(true), bus(false), [[1.2, 1.15, 4.6, 1.85, 2.2, 1.0], [1.0, 0.5, 0.75, 1.1, 7.5, 1.0]]),
@@ -1016,8 +1021,8 @@ mod tests {
             } else if shape == Shape::Explorer { near <= 4_000 && far <= 440 } else if around { near <= 6_000 } else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 };
             if !fits { over.push((shape, near, far)); }
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
-            // What is driven has its wheels apart, and a pylon light sits near the top of its pylon.
-            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat | Shape::Boards | Shape::PylonLight) {
+            // What is driven has its wheels apart, a pylon light sits near the top of its pylon, and snow lies on a car.
+            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat | Shape::Boards | Shape::PylonLight | Shape::CarSnow | Shape::WagonSnow | Shape::PickupSnow) {
                 let low = m.near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
                 assert!(low.abs() < 0.3, "{shape:?} stands at {low}");
             }

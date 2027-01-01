@@ -328,6 +328,7 @@ fn device_label(device: Device) -> &'static str {
 }
 
 pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
+    if w.explore.fade_in > 0. { o.panel([0.;2],[o.width,HEIGHT],0.,[0.,0.,0.,(w.explore.fade_in/0.35) as f32]); }
     if w.pickup.is_some() {
         if w.pickup_ready() {
             crate::dogfight::page::ask(o, "GET IN", w.device);
@@ -336,6 +337,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
     }
     if let Some(m) = &w.marines { return m.hud(o,w,v.land); }
     if w.is_open_world() && w.explore.map_view == MapView::Full && !w.is_walking() {
+        if let Some(page) = &w.explore.places { return super::places::draw(o,w,page); }
         road_book(o, w);
         return;
     }
@@ -1183,23 +1185,17 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
             o.line([cx-45.*k,y],[cx+(90.*fuel-45.)*k,y],5.*k,if fuel<0.15 {FUEL_AMBER}else{FUEL_GREEN});
         }
     } else {
-    o.lens([mid-103.*k,y-103.*k],[206.*k;2],103.*k,[0.008,0.018,0.033,0.56]);
-    let fraction = (frame.vel.length()/if flying { 350.0 } else { craft.map_or(car.make.top_speed,super::Craft::top) }).clamp(0.0,1.0);
-    let arc = |a: f64, radius: f32| [mid+radius*k*a.cos() as f32, y+radius*k*a.sin() as f32];
-    for i in 0..39 {
-        let a = 2.38 + i as f64*0.119;
-        let color = if i as f64/39.0 >= fraction { [0.85,0.9,0.93,0.36] } else if i > 31 { FUEL_AMBER } else { WHITE };
-        o.line(arc(a,96.0),arc(a+0.098,96.0),5.0*k,color);
-    }
-    o.figures(&format!("{speed:.0}"),[mid,y+18.0*k],Align::Middle,54.0*k,WHITE);
-    let unit = if flying || craft.is_some() { "KT" } else if car.speed() < -0.4 { "R   MPH" } else { "MPH" };
-    o.figures(unit,[mid,y+48.0*k],Align::Middle,17.0*text_scale,WHITE);
-    if flying {
-        o.figures(&format!("{:.0} M",frame.agl),[mid,y-48.0*k],Align::Middle,17.0*k,GOLD);
+    let share = frame.vel.length()/if flying { 350.0 } else { craft.map_or(car.make.top_speed,super::Craft::top) };
+    let above = if flying {
+        Some(format!("{:.0} M",frame.agl))
     } else if craft.is_some() {
         let degrees = guns_core::units::to_deg(heading).rem_euclid(360.0).round() as u32 % 360;
-        o.figures(&format!("{degrees:03}"),[mid,y-48.0*k],Align::Middle,17.0*k,GOLD);
-    } else if pane == 0 || car.electrified() {
+        Some(format!("{degrees:03}"))
+    } else { None };
+    let unit = if flying || craft.is_some() { "KT" } else if car.speed() < -0.4 { "R   MPH" } else { "MPH" };
+    let number = format!("{speed:.0}");
+    crate::sheet::dial(o,[mid,y],k,&crate::sheet::Dial { number: &number, unit, small: 17.0*text_scale, above: above.as_deref(), share });
+    if above.is_none() && (pane == 0 || car.electrified()) {
         let fuel = energy as f32;
         o.line([mid-45.0*k,y+77.0*k],[mid+45.0*k,y+77.0*k],5.0*k,QUIET);
         o.line([mid-45.0*k,y+77.0*k],[mid+(90.0*fuel-45.0)*k,y+77.0*k],5.0*k,if fuel<0.15 {FUEL_AMBER} else {FUEL_GREEN});
@@ -1590,15 +1586,17 @@ fn road_book(o: &mut Overlay, w: &Wheels) {
     let tip = if w.explore.route_error && matches!(TRIPS[w.explore.selection].1,Trip::Flags(_) | Trip::Door(_)) && !w.can_guide_car() {
         "RETURN TO FREE DRIVE".to_string()
     } else if w.explore.route_error { "NO ROAD   /   MOVE PIN".to_string() }
-        else if w.explore.from.is_some() { format!("{pan}   /   PICK FINISH") }
-        else { format!("{pan}   /   DROP PIN") };
+        else if w.explore.from.is_some() { "PICK FINISH".into() }
+        else { "DROP PIN".into() };
     o.lens([x,y],[r-x,b-y],23.,CARD);
     if w.snow_offer.is_some() {
         o.text("P1   INVITES P2",[x+16.0,81.0],Align::Left,size,FIND_CYAN);
         o.text("RIDE TOGETHER?",[x+16.0,114.0],Align::Left,size*0.85,GOLD);
     } else {
-        o.text(&format!("{key}   {title}"),[x+16.0,81.0],Align::Left,size,FIND_CYAN);
-        o.text(&tip,[x+16.0,114.0],Align::Left,size*0.85,WHITE);
+        for (cap, words, top) in [(key,title,y+2.), (pan,tip.as_str(),y+46.)] {
+            let dx = sheet::cap(o, [x+12.,top], 1., cap, true);
+            o.text(words,[x+24.+dx,top+29.],Align::Left,size,WHITE);
+        }
     }
     let rally = w.panes() == 1 && w.explore.pin.is_none() && w.explore.from.is_none() && matches!(TRIPS[w.explore.selection].1, Trip::Rally);
     let vehicle = if rally { super::Which::Rally } else { w.which };
@@ -1690,7 +1688,10 @@ fn road_book(o: &mut Overlay, w: &Wheels) {
     }
     let keys=match w.device {Device::Pad=>"LB   /   RB",Device::Keyboard=>"K   /   J",_=>""};
     if w.snow_offer.is_none() && !keys.is_empty() && entries(group).count()<9 {
-        o.text(keys,[left+12.,858.],Align::Left,size*0.85,WHITE);
+        let mut x = left + 12.;
+        for key in keys.split_whitespace().filter(|k| *k != "/") {
+            x += sheet::cap(o,[x,828.],1.2,key,false) + 12.;
+        }
     }
     if let Some((_, device)) = w.snow_offer {
         let answer = match device {
@@ -1755,9 +1756,9 @@ fn road_book(o: &mut Overlay, w: &Wheels) {
                 glyph(o,[cx,cy],1.2,WHITE,&[[-5.*sign,-11.],[6.*sign,0.],[-5.*sign,11.]]);
             }
             1 => {
-                let label=if go.is_empty() {action.clone()} else {format!("{go}   {action}")};
-                let font=size.min((r-x-32.)/Overlay::text_width(&label,1.));
-                o.text(&label,[cx,cy+font*0.4],Align::Middle,font,dark);
+                let dx = if go.is_empty() { 0. } else { sheet::cap(o,[x+20.,cy-24.],1.2,go,false)+18. };
+                let font=size.min((r-x-42.-dx)/Overlay::text_width(&action,1.));
+                o.text(&action,[cx+dx*0.5,cy+font*0.4],Align::Middle,font,dark);
             }
             _ => {
                 let span=Overlay::text_width(back,size);

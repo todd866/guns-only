@@ -1,6 +1,6 @@
 # The mail
 
-A day of a campaign can begin at a desk. MAIL is in the pause menu once the first flight is done.
+A day of a campaign can begin at a desk. MAIL is in settings, under IN THIS GAME, once the first flight is done.
 
 ## Where the game opens
 
@@ -75,7 +75,7 @@ steps: drive gate-road desk; mail; walk own-jet; fly; drive home
 
 The places are in `places.txt` there. A day begins at `home`. After the flight he is where the truck was left. One flight to a day.
 
-THE DAY is under SOMETHING ELSE, on the ground, and begins the day or goes on with it. Once it has begun, the pause menu has it: at every step STRAIGHT TO THE FLIGHT and END THE DAY, and holding the button does the first of them. After the flight, or in the middle of it, ON WITH THE DAY is offered there, and under the results of a mission. Which step he is at is saved, and the next visit begins there. A day with steps is over when the last of them is done or somebody ends it. FLY in the mail leaves the way there out. A day without steps is mail and a flight.
+THE DAY is under FLY AND MORE, on the ground, and begins the day or goes on with it. Once it has begun, IN THIS GAME in settings has it: at every step STRAIGHT TO THE FLIGHT and END THE DAY, and holding the button does the first of them. After the flight, or in the middle of it, ON WITH THE DAY is offered there, and under the results of a mission. Which step he is at is saved, and the next visit begins there. A day with steps is over when the last of them is done or somebody ends it. FLY in the mail leaves the way there out. A day without steps is mail and a flight.
 
 ## Reading it over
 

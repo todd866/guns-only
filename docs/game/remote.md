@@ -70,7 +70,7 @@ The table that the page of controls is drawn from is `card` in `core/crates/guns
 | Backing it, on the ramp | press: a word. Rest: look at a wing | stop | |
 | No radio | press: a sign. Rest: stay on his wing | a finger; held, a fist | show me again |
 
-In the pause menu for a remote, because other hands have a button for them: the view, the radio in the truck, changing seats, and
+In settings, under IN THIS GAME, for a remote, because other hands have a button for them: the view, the radio in the truck, changing seats, and
 "go home and land". Asked to look at the photographer, the pilot looks by himself.
 
 **Where the scheme does not quite fit:** on foot nothing is faster or slower, so Play/Pause is the other view there. And where the ring says words as well

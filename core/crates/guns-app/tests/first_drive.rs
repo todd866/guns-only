@@ -528,8 +528,8 @@ fn every_car_put_down_stays_above_the_ground_and_clear_of_what_stands_there() {
 
 /// The pause page at the wheel, for whoever holds whatever, with one driver and with two.
 #[test]
-fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_two() {
-    let page = ["RESUME", "CAR", "MAP", "RALLY", "WEATHER", "RADIO", "SETTINGS", "MAIN MENU"];
+fn the_pause_page_is_five_lines_in_order_for_every_device_with_one_driver_or_two() {
+    let page = ["RESUME", "CAR", "MAP", "MAIN MENU", "SETTINGS"];
     for hand in Hand::ALL {
         let mut app = sit_down(hand);
         let mut time = 0.0;
@@ -538,17 +538,19 @@ fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_tw
         assert_eq!(app.page(), Page::Paused, "{hand:?}: Back did not stop it");
         let shown = labels(&app, hand);
         for word in page {
-            assert!(shown.iter().any(|l| l.starts_with(guns_app::words::shown(word).as_ref())), "{hand:?}: no {word} on the page: {shown:?}");
+            assert!(shown.iter().any(|l| l.starts_with(said(word).as_str())), "{hand:?}: no {word} on the page: {shown:?}");
         }
-        for gone in ["RESTART", "MAIL", "BEGIN THE DAY", "CREDITS", "END FLIGHT", "SOMETHING ELSE", "SOUND"] {
-            assert!(!shown.iter().any(|l| l.starts_with(guns_app::words::shown(gone).as_ref())), "{hand:?}: {gone} is still on the page: {shown:?}");
+        // Five lines, and what else the page held is in settings now.
+        for gone in ["RALLY", "WEATHER", "RADIO", "RESTART", "MAIL", "BEGIN THE DAY", "CREDITS", "END FLIGHT", "SOMETHING ELSE", "SOUND"] {
+            assert!(!shown.iter().any(|l| l.starts_with(said(gone).as_str())), "{hand:?}: {gone} is still on the page: {shown:?}");
         }
-        assert!(shown.iter().any(|l| l.starts_with(guns_app::words::shown(&format!("CAR: {}", cars::name(car(&app)))).as_ref())), "{hand:?}: the car is not named: {shown:?}");
+        assert_eq!(app.told().len(), 5, "{hand:?}: {:?}", app.told());
+        assert!(shown.iter().any(|l| l.starts_with(said(&format!("CAR: {}", cars::name(car(&app)))).as_str())), "{hand:?}: the car is not named: {shown:?}");
 
         // CAR: left and right change it behind the page, and the page stays. On glass a line is pressed, not turned.
         let was = car(&app);
         if hand == Hand::Phone {
-            tap_press(&mut app, hand, &choose(hand, Some(1), 8), &mut time);
+            tap_press(&mut app, hand, &choose(hand, Some(1), 5), &mut time);
             assert_eq!((app.page(), car(&app)), (Page::Paused, cars::step(was, Way::On)), "{hand:?}: a press on CAR on glass");
         } else {
             down_lines(&mut app, hand, 1, &mut time);
@@ -564,7 +566,7 @@ fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_tw
         // MAP: the map's page, and driving.
         pause_again(&mut app, hand, &mut time);
         down_lines(&mut app, hand, 2, &mut time);
-        tap_press(&mut app, hand, &choose(hand, Some(2), 8), &mut time);
+        tap_press(&mut app, hand, &choose(hand, Some(2), 5), &mut time);
         rest(&mut app, hand, 2, &mut time);
         assert!(app.page() == Page::Flying && matches!(app.driving().unwrap().explore.map_view, MapView::Full | MapView::Off | MapView::Mini), "{hand:?}: MAP");
         assert_ne!(app.driving().unwrap().explore.map_view, MapView::Mini, "{hand:?}: MAP did nothing");
@@ -574,32 +576,31 @@ fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_tw
             rest(&mut app, hand, 2, &mut time);
             assert_ne!(app.driving().unwrap().explore.map_view, MapView::Full, "{hand:?}: the map would not close");
         }
-        // RALLY: the guide line to the nearest rally start, and driving.
+        // RALLY is in settings now, behind IN THIS GAME: the guide line to the nearest rally start, and driving.
         pause_again(&mut app, hand, &mut time);
-        down_lines(&mut app, hand, 3, &mut time);
-        tap_press(&mut app, hand, &choose(hand, Some(3), 8), &mut time);
+        press_way(&mut app, hand, "rally", &mut time);
         rest(&mut app, hand, 2, &mut time);
         assert_eq!(app.page(), Page::Flying, "{hand:?}: RALLY leaves the page");
         assert!(app.driving().unwrap().guided(), "{hand:?}: RALLY laid no guide line");
-        // WEATHER and RADIO turn, and the page stays.
+        // WEATHER and RADIO are in settings now: each turns, and the page of settings stays.
         pause_again(&mut app, hand, &mut time);
-        let (sky, station) = (app.driving().unwrap().sky.phase, app.driving().unwrap().radio.id().to_owned());
-        down_lines(&mut app, hand, 4, &mut time);
-        tap_press(&mut app, hand, &choose(hand, Some(4), 8), &mut time);
+        let sky = app.driving().unwrap().sky.phase;
+        press_way(&mut app, hand, "weather", &mut time);
         rest(&mut app, hand, 2, &mut time);
         assert!((app.page(), app.driving().unwrap().sky.phase != sky) == (Page::Paused, true), "{hand:?}: WEATHER");
-        down_lines(&mut app, hand, 1, &mut time);
-        tap_press(&mut app, hand, &choose(hand, Some(5), 8), &mut time);
+        let station = app.driving().unwrap().radio.id().to_owned();
+        press_way(&mut app, hand, "radio", &mut time);
         rest(&mut app, hand, 2, &mut time);
         assert!((app.page(), app.driving().unwrap().radio.id() != station) == (Page::Paused, true), "{hand:?}: RADIO");
-        // MAIN MENU: out of the drive.
-        down_lines(&mut app, hand, 2, &mut time);
-        tap_press(&mut app, hand, &choose(hand, Some(7), 8), &mut time);
+        assert!(app.told().iter().any(|t| t.name == "radio"), "{hand:?}: {:?}", app.told());
+        // MAIN MENU is on the page, behind the settings that are open: out of the drive.
+        press_way(&mut app, hand, "end", &mut time);
         rest(&mut app, hand, 2, &mut time);
         assert!(!matches!(app.page(), Page::Paused | Page::Flying), "{hand:?}: MAIN MENU stays in the drive: {:?}", app.page());
     }
 
-    // Two pads: the same eight lines, and their seats and leaving are in the settings.
+    // Two pads: the same five lines; the way back to plain driving, the radio and their seats are in settings, on one line
+    // for the seats and leaving.
     let hand = Hand::Pad;
     let mut app = App::new(Box::new(LAND.clone()), b"begun yes\nover alaska-drive\n", false);
     app.set_shape((1920, 1080));
@@ -619,12 +620,12 @@ fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_tw
     }
     assert_eq!(app.page(), Page::Paused);
     let shown = labels(&app, hand);
-    // The same page, but for two: the way back to plain driving and their seats are always on it, and the map, the weather
-    // and the rally give way to them.
-    for word in ["RESUME", "CAR", "DRIVE TOGETHER", "RADIO", "SETTINGS", "SWAP CONTROLLERS", "PLAY SOLO", "MAIN MENU"] {
-        assert!(shown.iter().any(|l| l.starts_with(guns_app::words::shown(word).as_ref())), "two pads: no {word}: {shown:?}");
+    for word in page {
+        assert!(shown.iter().any(|l| l.starts_with(said(word).as_str())), "two pads: no {word}: {shown:?}");
     }
-    assert!(!shown.iter().any(|l| l.starts_with(guns_app::words::shown("RALLY").as_ref()) || l.starts_with(guns_app::words::shown("WEATHER").as_ref()) || l.starts_with(guns_app::words::shown("RESTART").as_ref())), "two pads: {shown:?}");
+    for gone in ["RALLY", "RADIO", "DRIVE TOGETHER", "SWAP CONTROLLERS", "PLAY SOLO"] {
+        assert!(!shown.iter().any(|l| l.starts_with(said(gone).as_str())), "two pads: {gone} is on the page: {shown:?}");
+    }
     let both = |app: &mut App, time: &mut f64, mine: DeviceInput, pictures: usize| {
         for n in 0..pictures {
             *time += 1.0 / 60.0;
@@ -638,24 +639,71 @@ fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_tw
         both(app, time, mine, 3);
         both(app, time, hand.rest(), 4);
     };
+    // In settings, behind IN THIS GAME: the way back to plain driving, the radio, and their seats and leaving on one line.
+    let way = app.way("seats");
+    for step in &way[..way.len() - 1] {
+        press(&mut app, &mut time, pad_press(*step));
+    }
+    let shown = labels(&app, hand);
+    for word in ["DRIVE TOGETHER", "RADIO", "PLAYERS: SWAP CONTROLLERS"] {
+        assert!(shown.iter().any(|l| l.starts_with(said(word).as_str())), "two pads: no {word} in settings: {shown:?}");
+    }
+    assert_eq!(app.told().iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["back to the settings", "restart", "radio", "players", "all trips"], "{:?}", app.told());
+    // The same line, turned, says that the other player leaves.
+    press(&mut app, &mut time, pad_press(guns_app::Way::Right));
+    assert!(labels(&app, hand).iter().any(|l| l.starts_with(said("PLAYERS: PLAY SOLO ON THIS CONTROLLER").as_str())), "{:?}", labels(&app, hand));
+    // Left says the other thing again.
+    press(&mut app, &mut time, DeviceInput { device: Device::Pad as u32, pads: 2, buttons: button::LEFT, pressed: button::LEFT, ..Default::default() });
+    // SWAP CONTROLLERS: each takes the other's, and both keep their cars.
+    press(&mut app, &mut time, pad_press(guns_app::Way::Choose));
+    assert_eq!((app.page(), app.panes()), (Page::Flying, 2), "swapping controllers left the road or a driver");
+    // PLAY SOLO ON THIS CONTROLLER: one picture, and the road. The line is turned to say so, then pressed.
     let back = |app: &mut App, time: &mut f64| {
         both(app, time, hand.rest(), 18);
         press(app, time, hand.press(Press::Menu));
     };
-    // SWAP CONTROLLERS: each takes the other's, and both keep their cars.
-    for _ in 0..5 {
-        press(&mut app, &mut time, down(hand));
-    }
-    press(&mut app, &mut time, choose(hand, None, 0));
-    assert_eq!((app.page(), app.panes()), (Page::Flying, 2), "swapping controllers left the road or a driver");
-    // PLAY SOLO ON THIS CONTROLLER: one picture, and the road.
     back(&mut app, &mut time);
     assert_eq!(app.page(), Page::Paused, "Back did not stop it");
-    for _ in 0..6 {
-        press(&mut app, &mut time, down(hand));
+    for step in app.way("leave") {
+        press(&mut app, &mut time, pad_press(step));
     }
-    press(&mut app, &mut time, choose(hand, None, 0));
     assert_eq!((app.page(), app.panes()), (Page::Flying, 1), "going solo");
+}
+
+/// A press of the ring and the middle for whatever is in the hand, as `App::way` says: page by page, into settings where the
+/// line is now. On glass it is a tap on each page.
+fn press_way(app: &mut App, hand: Hand, name: &str, time: &mut f64) {
+    let way = app.way(name);
+    if hand == Hand::Phone {
+        for touch in app.taps(name) {
+            tap_press(app, hand, &DeviceInput { device: Device::Touch as u32, pressed: button::A, touch, ..Default::default() }, time);
+        }
+        return;
+    }
+    for step in way {
+        match (hand, step) {
+            (Hand::Remote, guns_app::Way::Down) => slide(app, hand, [0.0, -0.8], time),
+            (Hand::Remote, guns_app::Way::Up) => slide(app, hand, [0.0, 0.8], time),
+            (Hand::Remote, guns_app::Way::Right) => turn(app, hand, false, time),
+            (Hand::Remote, guns_app::Way::Back) => back(app, hand, time),
+            (Hand::Remote, guns_app::Way::Choose) => tap_press(app, hand, &choose(hand, None, 0), time),
+            _ => tap_press(app, hand, &DeviceInput {
+                device: hand.device() as u32,
+                keys: step.key(),
+                keys_pressed: step.key(),
+                pads: 2,
+                buttons: step.button(),
+                pressed: step.button(),
+                ..Default::default()
+            }, time),
+        }
+        rest(app, hand, 2, time);
+    }
+}
+
+/// A press of a pad for one step of the way.
+fn pad_press(step: guns_app::Way) -> DeviceInput {
+    DeviceInput { device: Device::Pad as u32, pads: 2, buttons: step.button(), pressed: step.button(), ..Default::default() }
 }
 
 fn pause_again(app: &mut App, hand: Hand, time: &mut f64) {

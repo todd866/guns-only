@@ -174,7 +174,7 @@ fn runway_padlock_follows_the_perch_and_releases_for_flare_without_flying_the_je
 
 #[test]
 fn touch_can_lock_and_release_the_runway_from_pause() {
-    use guns_app::{Page, Told};
+    use guns_app::Page;
     use guns_core::button;
     let mut app = begin(Device::Touch, "flying easy");
     let idle = DeviceInput { device: Device::Touch as u32, ..Default::default() };
@@ -187,8 +187,10 @@ fn touch_can_lock_and_release_the_runway_from_pause() {
     for expected in [true, false] {
         app.pause();
         for _ in 0..10 { frame(&mut app, idle); }
-        let touch = Told::middle(&app.told(), "padlock", app.wide());
-        frame(&mut app, DeviceInput { pressed: button::A, touch, ..idle });
+        // A tap on each page on the way: the lock is in settings, behind IN THIS GAME.
+        for touch in app.taps("padlock") {
+            frame(&mut app, DeviceInput { pressed: button::A, touch, ..idle });
+        }
         for _ in 0..20 { frame(&mut app, idle); }
         assert_eq!(app.page(), Page::Flying);
         assert_eq!(app.padlocked(), expected);

@@ -131,13 +131,32 @@ impl Wheels {
     }
 }
 
+/// Where a thing with its middle, or its back axle, at `x`, `z` stands, and how: a vehicle on its four wheels, whichever way
+/// the ground slopes, and all else upright.
+pub(super) fn stood(shape: Shape, x: f64, z: f64, heading: f64, land: &dyn Land) -> (V3, Quat) {
+    // From axle to axle, and from the middle to a wheel. See guns-models.
+    let (base, half) = match shape {
+        Shape::Car => (2.54, 0.75),
+        Shape::Pickup => (3.2, 0.80),
+        Shape::Bus => (6.0, 1.0),
+        Shape::FuelTruck => (5.0, 1.0),
+        _ => return (v3(x, land.height(x, z), z), Quat::from_heading_pitch_bank(heading, 0.0, 0.0)),
+    };
+    let (s, c) = sin_cos(heading);
+    let under = |ahead: f64, right: f64| land.height(x + s * ahead + c * right, z + c * ahead - s * right);
+    let [back_left, back_right, left, right] = [under(0.0, -half), under(0.0, half), under(base, -half), under(base, half)];
+    let (back, front) = ((back_left + back_right) * 0.5, (left + right) * 0.5);
+    let bank = guns_core::math::atan2((back_left + left - back_right - right) * 0.5, 2.0 * half);
+    (v3(x, back, z), Quat::from_heading_pitch_bank(heading, guns_core::math::atan2(front - back, base), bank))
+}
+
 /// What stands in the car parks near an eye.
 pub(super) fn bodies(eye: V3, land: &dyn Land) -> impl Iterator<Item = Body> {
     DOORS.iter().filter(move |door| away(door, eye) < 450.0).flat_map(move |door| door.props.iter().map(|&(shape, [right, ahead], heading, tint)| {
         let (x, z) = (door.at[0] + right, door.at[1] + ahead);
+        let (at, turn) = stood(shape, x, z, deg(heading), land);
         Body {
-            shape, at: v3(x, land.height(x, z), z), turn: Quat::from_heading_pitch_bank(deg(heading), 0.0, 0.0),
-            scale: 1.0, tint, pose: [0.0; 4], vel: V3::ZERO,
+            shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: V3::ZERO,
         }
     }))
 }
@@ -145,6 +164,27 @@ pub(super) fn bodies(eye: V3, land: &dyn Land) -> impl Iterator<Item = Body> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hillside that falls to the west and rises to the north.
+    struct Hill;
+    impl Land for Hill {
+        fn height(&self, x: f64, z: f64) -> f64 { 0.09 * x + 0.05 * z }
+        fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 { 1e4 }
+    }
+
+    #[test]
+    fn a_vehicle_stands_on_all_its_wheels_on_a_slope() {
+        for (shape, base) in [(Shape::Car, 2.54), (Shape::Pickup, 3.2), (Shape::Bus, 6.0)] {
+            for heading in [0.0, 1.0, 2.5, 4.4] {
+                let (at, turn) = stood(shape, 40.0, -30.0, heading, &Hill);
+                for wheel in [v3(-0.8, 0.0, 0.0), v3(0.8, 0.0, 0.0), v3(-0.8, 0.0, base), v3(0.8, 0.0, base)] {
+                    let foot = at + turn.rotate(wheel);
+                    assert!((foot.y - Hill.height(foot.x, foot.z)).abs() < 0.02, "{shape:?} at {heading}: {foot:?}");
+                }
+            }
+        }
+        assert_eq!(stood(Shape::Person, 0.0, 0.0, 1.0, &Hill).1.up(), Quat::from_heading_pitch_bank(1.0, 0.0, 0.0).up());
+    }
 
     #[test]
     fn a_door_opens_for_a_car_that_has_stopped_and_shuts_in_a_race() {

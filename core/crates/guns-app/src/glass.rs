@@ -101,12 +101,12 @@ impl Glass {
         ((left+68.0)*self.unit(), wide-(right+68.0)*self.unit())
     }
 
-    /// The lines of a menu, down one column, or two when the phone lies on its side.
+    /// The lines of a menu, down one column, or two when the phone lies on its side and they are too many for one.
     pub fn lines(&self, wide: f32, count: usize) -> Vec<Area> {
         let [left, top, right, bottom] = self.clear(wide);
-        let columns = if wide > HEIGHT { 2 } else { 1 };
-        let (down, gaps) = (count.div_ceil(columns), (columns - 1) as f32);
         let u = self.unit();
+        let columns = if wide > HEIGHT && count as f32 * LINE * u > bottom - top { 2 } else { 1 };
+        let (down, gaps) = (count.div_ceil(columns), (columns - 1) as f32);
         let tall = (LINE * u).min((bottom - top) / down as f32);
         let across = ((right - left - GAP * u * gaps) / columns as f32).min(320.0 * u);
         let start = (left + right - across * columns as f32 - GAP * u * gaps) * 0.5;
@@ -366,11 +366,11 @@ pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink, hands: bool) {
 fn note_at(o: &mut Overlay, g: &Glass, words: &str, centre: f32, foot: f32, half: f32, ink: Ink) {
     let u = g.unit();
     let pad = 10.0 * u;
-    let size = (11.0 * u).min(2.0 * (half - pad) / Overlay::figures_width(words, 1.0));
-    let half = Overlay::figures_width(words, size) * 0.5 + pad;
+    let size = (11.0 * u).min(2.0 * (half - pad) / Overlay::text_width(words, 1.0));
+    let half = Overlay::text_width(words, size) * 0.5 + pad;
     // The sky behind it may be white, and there is sun on the glass as well.
     o.panel([centre - half, foot - size - 7.0 * u], [2.0 * half, size + 14.0 * u], 8.0 * u, UNDER);
-    o.figures(words, [centre, foot], Align::Middle, size, ink);
+    o.text(words, [centre, foot], Align::Middle, size, ink);
 }
 
 pub fn title(o: &mut Overlay, s: &Shown, g: &Glass) {

@@ -396,8 +396,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             choose::draw(&mut o, s, at);
         }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
-            let lines = desk::lines(d, s.settings, s.device);
-            let rows: Vec<_> = lines.iter().map(|(a, b, _)| (*a, b.as_str())).collect();
+            let rows = desk::page(d, s.settings, s.device, &|c| words::choice(c, s));
+            let named: Vec<(String, String)> = rows.iter().map(|(a, b)| (a.to_owned(), b.to_owned())).collect();
+            let rows: Vec<(&str, &str)> = named.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
             glass::desk(&mut o, s, g, &rows, d.item);
         }
         (Page::Paused, Some(g)) if s.card.is_none() => glass::pause(&mut o, s, g),
@@ -412,15 +413,16 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             controls(&mut o, words::controls(s.device, s.settings.easy), centre, 560.0);
         }
         (Page::Paused, None) if let Some(d) = &s.learn.desk => {
-            desk::draw(&mut o, d, s.settings, s.device);
+            desk::draw(&mut o, d, s.settings, s.device, &|c| words::choice(c, s));
         }
         (Page::Paused, None) if s.card.is_none() => {
             pause(&mut o, s);
             // At the wheel the controls stand beside the page, in words large enough for a couch.
-            if s.menu.driving && matches!(s.device, Device::Pad | Device::Keyboard) {
-                let wide = o.width;
-                // Beside the card of the pause page, to its right.
-                let (left, across) = pause_card(wide);
+            // Where there is room for it: a television, and not a narrow window. On a phone it is a line of settings.
+            let (left, across) = pause_card(o.width);
+            let wide = o.width;
+            let room = wide - SAFE - (left + across + 40.0);
+            if s.menu.driving && matches!(s.device, Device::Pad | Device::Keyboard) && room >= 520.0 {
                 crate::wheels::lessons::controls_card(&mut o, s.device, [left + across + 40.0, 130.0, wide - SAFE, HEIGHT - 130.0]);
             }
         }
@@ -579,8 +581,8 @@ fn circuit_action(f: &Frame) -> Option<&'static str> {
     if !j.alive { return None; }
     let gear = j.surfaces.gear_indication;
     Some(match a.leg {
-        Leg::Initial => "INITIAL 06   HOLD 300 KT",
-        Leg::Break => "BREAK LEFT   REDUCE POWER",
+        Leg::Initial => "INITIAL 06: HOLD 300 KT",
+        Leg::Break => "BREAK LEFT: REDUCE POWER",
         Leg::Downwind | Leg::Base | Leg::Final if gear != Some(GearIndication::Down) => {
             if gear == Some(GearIndication::Lowering) { "CHECK GEAR LOCKS" }
             else if j.cas >= GEAR_LIMIT { "SLOW BELOW 250 KT" }
@@ -593,7 +595,7 @@ fn circuit_action(f: &Frame) -> Option<&'static str> {
         Leg::Final if a.vertical.abs() > 20. => "CHECK GLIDE PATH",
         Leg::Final => "HOLD APPROACH",
         Leg::RollOut if a.grade.is_some() => "CIRCUIT COMPLETE",
-        Leg::RollOut => "IDLE   BRAKE",
+        Leg::RollOut => "IDLE AND BRAKE",
         _ => return None,
     })
 }
@@ -604,13 +606,12 @@ fn circuit_strip(o: &mut Overlay, s: &Shown, guided: bool) {
     let Some(action) = circuit_action(s.frame) else { return };
     let [left,top,right,_] = s.glass.map_or([0.,0.,o.width,HEIGHT],|g| g.clear(o.width));
     let size = if s.glass.is_some() { 29. } else { 23. };
-    let width = Overlay::figures_width(action,size);
-    let at = [right-width-24.,top+size+24.];
-    if at[0] > left+16. {
+    let (width, pad) = (Overlay::text_width(action,size), size * 0.7);
+    let at = [right-width-24.-pad,top+size+24.];
+    if at[0] > left+16.+pad {
         o.where_clear(|o| {
-            let from = o.mark();
-            o.figures(action,at,Align::Left,size,WHITE);
-            o.outline_since(from,[0.,0.012,0.018,0.95],o.edge_width(4.));
+            sheet::card(o,[at[0]-pad,at[1]-size-pad*0.8],[width+2.*pad,size+pad*1.6]);
+            o.text(action,at,Align::Left,size,WHITE);
         });
     }
 }
@@ -1262,7 +1263,7 @@ pub fn icon(choice: Choice) -> sheet::Icon {
     use sheet::Icon;
     match choice {
         Choice::Resume => Icon::Resume,
-        Choice::Restart => Icon::Restart,
+        Choice::Restart | Choice::NewFight => Icon::Restart,
         Choice::SavedDrive | Choice::Car => Icon::Car,
         Choice::Map => Icon::MapPin,
         Choice::Rally | Choice::KnockItOff | Choice::Day | Choice::EndDay => Icon::Flag,
@@ -1274,7 +1275,7 @@ pub fn icon(choice: Choice) -> sheet::Icon {
         Choice::Comfort => Icon::Settings,
         Choice::Skip | Choice::Leave | Choice::End => Icon::Back,
         Choice::HelicopterHelp | Choice::HelicopterControls => Icon::Helicopter,
-        Choice::Seats | Choice::Credits => Icon::People,
+        Choice::Seats | Choice::Credits | Choice::Players => Icon::People,
         Choice::Sound | Choice::Radio => Icon::Speaker,
         Choice::Steer => Icon::Wheel,
         Choice::Classic => Icon::Rocket,
@@ -1288,13 +1289,13 @@ fn pause(o: &mut Overlay, s: &Shown) {
     // One card at the left third of the picture: nothing of what is behind it is needed, and nothing covers it.
     let (left, wide) = pause_card(o.width);
     let centre = left + wide * 0.5;
-    // Long lists stand closer together, and as near the middle.
+    // At most five lines, as tall as a thumb likes, and the card the same way round them all.
     let row = ((HEIGHT - 200.0) / all.len().max(1) as f32).min(66.0);
-    let top = ((HEIGHT - row * all.len() as f32) * 0.5 + 10.0).min(320.0);
-    let fit = ((o.width - 32.) / 640.).clamp(0.1,1.);
+    let top = (HEIGHT - row * all.len() as f32) * 0.5;
     // With two people the blank top of the pause card names their seats, so that changing hands never moves the rows.
     let together = s.menu.rover_pair || s.recovery.iter().any(Option::is_some) || s.menu.driving && s.wheels.as_ref().is_some_and(|(w, _)| w.panes() == 2);
-    backdrop(o, centre, top - if together { 70.0 } else { 16.0 }, wide, row * all.len() as f32 + if together { 90.0 } else { 36.0 });
+    let above = if together { 70.0 } else { 16.0 };
+    backdrop(o, centre, top - above, wide, row * all.len() as f32 + above + 16.0);
     if together {
         let labels = if o.width >= HEIGHT { ["P1 LEFT", "P2 RIGHT"] } else { ["P1 TOP", "P2 BOTTOM"] };
         for (i, label) in labels.iter().enumerate() {
@@ -1302,34 +1303,35 @@ fn pause(o: &mut Overlay, s: &Shown) {
             let ink = crate::crew::page::COLOURS[i];
             let label = s.recovery[i].unwrap_or(label);
             let size = 24.0 * (wide * 0.42 / Overlay::text_width(label, 24.0)).min(1.0);
-            o.text(label, [x, top - 22.0], Align::Middle, size, ink);
+            o.text(label, [x, top - above + 48.0], Align::Middle, size, ink);
             if s.chooser == i && s.recovery[i].is_none() {
                 let half = Overlay::text_width(label, size) * 0.5;
-                o.line([x - half, top - 12.0], [x + half, top - 12.0], 4.0, ink);
+                o.line([x - half, top - above + 58.0], [x + half, top - above + 58.0], 4.0, ink);
             }
         }
     }
-    // Each row has its picture at the left, and its words after it.
+    // Each row has its picture at the left, standing in the middle of the row, and its words after it.
     let (pad, side, gap) = (16.0, 30.0, 14.0);
     let turning = s.menu.driving && choices.contains(&Choice::Car) && s.device != Device::Touch;
     for (i, words) in all.iter().enumerate() {
         // The row, and the words standing in the middle of it.
-        let area = [left + pad, top + 30.0 + 4.0*fit + (i as f32 - 0.5) * row, left + wide - pad, top + 30.0 + 4.0*fit + (i as f32 + 0.5) * row];
-        let (y, lit) = (sheet::middle(area, 26.0), i == lit);
+        let area = [left + pad, top + i as f32 * row, left + wide - pad, top + (i as f32 + 1.0) * row];
+        let lit = i == lit;
         // The row that is lit is gold, with dark words on it; the others are plain on the card.
         let ink = sheet::row(o, area, lit);
-        sheet::icon(o, icon(choices[i]), [area[0] + 14.0, y - side * 0.5], side, ink);
+        sheet::icon(o, icon(choices[i]), [area[0] + 14.0, (area[1] + area[3]) * 0.5 - side * 0.5], side, ink);
         // A row that turns leaves room for its two arrows.
         let arrows = if turning && choices[i] == Choice::Car { 56.0 } else { 0.0 };
         let size = 26.0 * ((area[2] - area[0] - 2.0 * pad - side - gap - arrows) / Overlay::text_width(words, 26.0).max(1.0)).min(1.0);
-        o.text(words, [area[0] + pad + side + gap, y], Align::Left, size, ink);
+        o.text(words, [area[0] + pad + side + gap, sheet::middle(area, size)], Align::Left, size, ink);
         if arrows > 0.0 {
             // Which way it changes: a small triangle at each side of the row's end.
+            let y = (area[1] + area[3]) * 0.5;
             for (x, way) in [(area[2] - 46.0, -1.0), (area[2] - 20.0, 1.0)] {
                 let (tip, back) = ([x + way * 8.0, y], [x, y - 8.0]);
-                o.line(back, tip, 2.5, AMBER);
-                o.line([x, y + 8.0], tip, 2.5, AMBER);
-                o.line([x, y - 8.0], [x, y + 8.0], 2.5, AMBER);
+                o.line(back, tip, 2.5, ink);
+                o.line([x, y + 8.0], tip, 2.5, ink);
+                o.line([x, y - 8.0], [x, y + 8.0], 2.5, ink);
             }
         }
     }
@@ -1518,12 +1520,21 @@ pub mod words {
 
     pub fn choice(choice: Choice, s: &Shown) -> String {
         match choice {
-            Choice::SavedDrive => "BACK TO YOUR CAR".into(),
+            // To the road, in the car that was last driven, where it was left.
+            Choice::SavedDrive if s.menu.fight => "DRIVE".into(),
+            Choice::SavedDrive => "BACK TO THE CAR".into(),
             Choice::Resume => "RESUME".into(),
+            Choice::NewFight => "NEW FIGHT".into(),
+            // Two players: a press does what the line says. Left and right, or the ends of the line, say which.
+            Choice::Players if s.learn.desk.is_none_or(|d| d.players) => {
+                format!("PLAYERS: {}", if s.menu.driving { "SWAP CONTROLLERS" } else { "CHANGE SEATS" })
+            }
+            Choice::Players if s.menu.driving || s.menu.rover_pair => "PLAYERS: PLAY SOLO ON THIS CONTROLLER".into(),
+            Choice::Players => format!("PLAYERS: PLAYER {} LEAVES", s.chooser + 1),
             Choice::Restart if s.wheels.as_ref().is_some_and(|(w, _)| w.winter.is_some()) => "LEAVE ALYESKA".into(),
             Choice::Restart if s.menu.driving && s.menu.several => "DRIVE TOGETHER".into(),
             Choice::Restart if s.menu.driving => "DRIVE".into(),
-            Choice::Restart => "RESTART".into(),
+            Choice::Restart => "START AGAIN".into(),
             // At the wheel. The car in hand is named, and left and right change it.
             Choice::Car => {
                 let car = s.wheels.as_ref().filter(|_| s.menu.driving).map_or("", |(w, _)| {
@@ -1544,7 +1555,7 @@ pub mod words {
             Choice::Flight => "STRAIGHT TO THE FLIGHT".into(),
             Choice::EndDay => "END THE DAY".into(),
             Choice::Mail => "MAIL".into(),
-            Choice::Else => "SOMETHING ELSE".into(),
+            Choice::Else => "FLY AND MORE".into(),
             Choice::Album if s.north => "ALBUM: IN THE VALLEY".into(),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
             Choice::Seats if s.menu.driving => "SWAP CONTROLLERS".into(),

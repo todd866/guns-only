@@ -2,7 +2,7 @@ title: Snow lies on roofs instead of painting them white
 area: world
 rank: 60
 size: 3h
-state: open
+state: done
 needs:
 skills: rust, wgsl
 files: core/crates/guns-render/src/land/buildings.rs core/crates/guns-render/src/shaders/buildings.wgsl
@@ -25,3 +25,7 @@ gables, and 0.10 m of sag past the eaves. The idea is from an open project that 
 
 Pictures before and after of a street in Girdwood and the resort, near and at 200 m, by day and at dusk, on `tv` and `mac`; look at each at full
 size. The Apple TV budget in budgets.md holds, measured with `guns time`. No gap between snow and roof from below, none through a wall.
+
+## Done
+
+Snow with rounded eaves on the nearest roofs (land/roofs.rs, roof_snow.wgsl). guns drive at town and at the resort, tv and mac, looked at. Lint clean, tests pass. Television frame +0.3 to +0.6 ms of 13 in town, with the parked cars, by paired runs.

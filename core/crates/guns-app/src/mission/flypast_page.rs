@@ -86,14 +86,19 @@ fn ribbon(o: &mut Overlay, v: &View, f: &Flypast) {
         }
     }
     let (words, done) = singing(f.song());
+    // The whole line is set in small letters before it is cut in two, or the second half would begin like a sentence.
+    let line = crate::words::shown(words);
+    let words: &str = &line;
     let size = 24.0;
     let wide = Overlay::text_width(words, size);
     let begin = (at(sung) - wide * done as f32).clamp(left, at(1.0) - wide - 50.0);
     let cut = (words.len() as f64 * done).round() as usize;
     let cut = (cut..=words.len()).find(|i| words.is_char_boundary(*i)).unwrap_or(words.len());
     o.text(&words[..cut], [begin, y - 24.0 - if f.over.is_none() { 22.0 } else { 0.0 }], Align::Left, size, DOT);
-    let gone = Overlay::text_width(&words[..cut], size);
-    o.text(&words[cut..], [begin + gone, y - 24.0 - if f.over.is_none() { 22.0 } else { 0.0 }], Align::Left, size, faded(WHITE, 0.7));
+    // From the far end, because a space at a cut has no width of its own.
+    let rest = words[cut..].trim_start();
+    let gone = wide - Overlay::text_width(rest, size);
+    o.text(rest, [begin + gone, y - 24.0 - if f.over.is_none() { 22.0 } else { 0.0 }], Align::Left, size, faded(WHITE, 0.7));
     o.shade_since(from, EDGE);
 }
 

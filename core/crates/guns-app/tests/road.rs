@@ -507,11 +507,11 @@ fn drive_each_sprint_from_start_to_finish() {
 #[test]
 fn touch_can_pick_a_destination_without_working_the_pedals() {
     let mut w = Wheels::free_drive(&*LAND, None);
+    w.all_trips(&*LAND);
     let mut tap = |x: f32, y: f32| {
         w.read(&DeviceInput { device: Device::Touch as u32, pressed: button::A,
             touch: [x / 960.0 - 1.0, 1.0 - y / 540.0], ..Default::default() }, &*LAND);
     };
-    tap(1600.0, 370.0);
     tap(1330.0, 90.0);
     tap(500.0, 180.0); // Roam
     tap(500.0, 328.0); // Palmer
@@ -551,13 +551,15 @@ fn keyboard_and_remote_choose_a_car_and_close_the_book() {
             pressed: if device == Device::Remote { b } else { 0 },
             ..Default::default()
         };
-        w.read(&input(key::TAB, button::RIGHT), &*LAND);
+        w.read(&input(0, 0), &*LAND);
+        w.all_trips(&*LAND);
         assert_eq!(w.explore.map_view, MapView::Full);
         w.read(&input(key::X, button::DOWN), &*LAND);
         assert_eq!(w.which, Which::Tourer);
         w.read(&input(key::ESCAPE, button::PLAY_PAUSE), &*LAND);
         assert_eq!(w.explore.map_view, MapView::Mini);
-        w.read(&input(key::TAB, button::RIGHT), &*LAND);
+        w.read(&input(0, 0), &*LAND);
+        w.all_trips(&*LAND);
         for _ in 0..12 { w.read(&input(key::RIGHT, button::RIGHT), &*LAND); }
         w.read(&input(key::ENTER, button::CLICK), &*LAND);
         assert_eq!(w.explore.map_view, MapView::Mini);
@@ -835,6 +837,7 @@ fn hatcher_lays_the_way_in_split_screen_and_keeps_old_times() {
 #[test]
 fn touch_drive_between_two_arbitrary_map_pins() {
     let mut w = Wheels::free_drive(&*LAND, None);
+    w.all_trips(&*LAND);
     let mut tap = |x: f32, y: f32| {
         w.read_with(&DeviceInput {
             device: Device::Touch as u32, pressed: button::A, touch: [x / 960.0 - 1.0, 1.0 - y / 540.0],
@@ -842,7 +845,7 @@ fn touch_drive_between_two_arbitrary_map_pins() {
         }, 1920.0, None, &*LAND, DT);
     };
     let point = |[x,z]: [f64;2]| (957.3 + (x as f32 + 48000.0)*649.3/72000.0, 183.4 + (10000.0-z as f32)*649.3/72000.0);
-    tap(1600.0, 360.0);
+
     let (x,y) = point(highway::SPINE[4].0);
     tap(x,y);
     tap(500.0, 88.0);

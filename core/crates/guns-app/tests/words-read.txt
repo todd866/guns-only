@@ -583,6 +583,7 @@ handling
 hands
 hangar
 harbor
+harbour
 hard
 harder
 has
@@ -1433,6 +1434,7 @@ trigger
 triggers
 trim
 trio
+trips
 trout
 truck
 try

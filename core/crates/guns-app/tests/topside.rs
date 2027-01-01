@@ -144,8 +144,10 @@ fn what_was_done_is_there_next_time_and_the_album_opens() {
     assert!(p.app.career.best("topside", 0).unwrap() > 70.0 && p.app.career.best("topside", 1).is_none());
     p.frames(5, 0);
     p.tap(key::ESCAPE);
-    (0..guns_app::Told::down_to(&p.app.told(), "album")).for_each(|_| p.tap(key::DOWN));
-    p.tap(key::ENTER);
+    // The ring and the middle alone: the album is in settings, behind IN THIS GAME.
+    for step in p.app.way("album") {
+        p.tap(if step.is_choose() { key::ENTER } else { step.key() });
+    }
     assert_eq!(p.app.page(), Page::Album);
     let first = p.app.exposing((1280, 720)).expect("a photograph");
     p.tap(key::RIGHT);

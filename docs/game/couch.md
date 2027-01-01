@@ -358,7 +358,7 @@ On foot together at the base, press X for Games. Choose **Moon Rocks**,
 **Mars Expedition**, **Venus Cloud Base** or **Astronaut Training**,
 then press A to invite. The other walker presses A to join.
 A parked driver can open Games or accept with Down. For a solo flight,
-choose **Something Else → Fly → Space Flight**.
+choose **Main menu → Fly and more → Fly → Space flight**.
 
 Training starts on an Alaska range. Pick up the three practice kits.
 On Venus collect instruments at three cloud stations. On the Moon or Mars

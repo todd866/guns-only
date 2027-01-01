@@ -38,6 +38,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("FRIDAY", "Friday"),
     ("GIRDWOOD", "Girdwood"),
     ("GRANT", "Grant"),
+    ("GUNS ONLY", "Guns Only"),
     ("HALO", "Halo"),
     ("HATCHER", "Hatcher"),
     ("HATCHER PASS", "Hatcher Pass"),
@@ -70,6 +71,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("SEPTEMBER", "September"),
     ("SEWARD", "Seward"),
     ("SEWARD HWY", "Seward Hwy"),
+    ("SPACE FLIGHT", "Space flight"), // and not the key
     ("TANAKA", "Tanaka"),
     ("TED'S", "Ted's"),
     ("TIDELINE", "Tideline"),
@@ -249,6 +251,7 @@ mod tests {
             ("HOLD RT, TAP LB", "Hold RT, tap LB"),
             ("RT GO   LT BRAKE", "RT go   LT brake"),
             ("HUD SCALES OFF", "HUD scales off"),
+            ("WASD   /   DROP PIN", "WASD   /   drop pin"),
             ("AWD  205 KW", "AWD  205 kW"),
             ("SWAP A AND B, X AND Y", "Swap A and B, X and Y"),
             ("TRAIN IN ALASKA OR CHOOSE A WORLD TO VISIT", "Train in Alaska or choose a world to visit"),
