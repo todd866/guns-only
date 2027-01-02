@@ -55,8 +55,12 @@ const STEEL: [f32; 3] = [0.09, 0.12, 0.15];
 const RED: [f32; 3] = [0.82, 0.045, 0.012];
 
 pub(super) fn lifts(kit: &mut Kit, places: &mut Places, ground: &Ground) -> Result<(), LandError> {
-    for hill in HILLS {
+    for (hill,base) in HILLS.into_iter().zip(guns_models::skibase::BASES) {
         let [x, z] = hill.bottom;
+        debug_assert_eq!(hill.bottom,base.tower);
+        // Turn the common crossarm to meet the loading line. Keep each strand on
+        // its own side as the next span turns onto the upper run.
+        let approach = base.axis().cross(V3::UP);
         let origin = v3(x, ground.height(x, z), z);
         let first = kit.indices.len() as u32;
         let mut m = Making { kit };
@@ -72,13 +76,14 @@ pub(super) fn lifts(kit: &mut Kit, places: &mut Places, ground: &Ground) -> Resu
                 let base = foot - V3::UP * 2.;
                 m.sheet([base - w, base + w, head + w, head - w].map(V3::to_f32), STEEL, METAL);
             }
-            let arm = side * 4.;
+            let arm = if i==0 { approach } else { side } * 4.;
             let low = head - V3::UP * 0.8;
             m.sheet([low - arm, low + arm, head + arm, head - arm].map(V3::to_f32), RED, METAL);
             if i > 0 {
                 for sign in [-1., 1.] {
                     let offset = side * (sign * 3.5);
-                    let (a, b) = (previous + offset, head + offset);
+                    let start = if i==1 { approach * (sign * 3.5) } else { offset };
+                    let (a, b) = (previous + start, head + offset);
                     let edge = V3::UP * 0.16;
                     m.sheet([a - edge, b - edge, b + edge, a + edge].map(V3::to_f32), STEEL, METAL);
                     let grip = a + (b - a) * if sign < 0. { 0.35 } else { 0.65 };
@@ -98,6 +103,7 @@ pub(super) fn lifts(kit: &mut Kit, places: &mut Places, ground: &Ground) -> Resu
         kit.file(hill.name, (first, count));
         places.stand_at(kit, hill.name, origin, 0.)?;
     }
+    super::skibase::lay(kit,places,ground)?;
     places.settle();
     Ok(())
 }

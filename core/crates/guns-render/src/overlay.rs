@@ -136,11 +136,17 @@ impl Overlay {
 
     /// Draw this if the room that its words take together is free, and leave all of it out if anything is written there.
     pub fn where_clear(&mut self, draw: impl FnOnce(&mut Overlay)) -> bool {
+        self.where_clear_by(0.0, draw)
+    }
+
+    /// The same, with so much room left around it.
+    pub fn where_clear_by(&mut self, apart: f32, draw: impl FnOnce(&mut Overlay)) -> bool {
         let (strokes, labels, smallest, words) = (self.strokes.len(), self.labels.len(), self.smallest, self.words);
         draw(self);
         let new = self.labels.split_off(labels);
         let around = |[l, t, r, b]: [f32; 4], (_, at): &(String, [f32; 4])| [l.min(at[0]), t.min(at[1]), r.max(at[2]), b.max(at[3])];
-        let clear = new.is_empty() || self.is_clear(new.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], around));
+        let [l, t, r, b] = new.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], around);
+        let clear = new.is_empty() || self.is_clear([l - apart, t - apart, r + apart, b + apart]);
         if clear {
             self.labels.extend(new);
         } else {
@@ -538,6 +544,13 @@ impl Overlay {
     /// Where the next thing drawn will be, for [`Overlay::shade_since`].
     pub fn mark(&self) -> usize {
         self.strokes.len()
+    }
+
+    /// Everything drawn since `from`, at `alpha` of its strength: for what is coming or going away.
+    pub fn fade_since(&mut self, from: usize, alpha: f32) {
+        for stroke in &mut self.strokes[from..] {
+            stroke.color[3] *= alpha;
+        }
     }
 }
 

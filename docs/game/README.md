@@ -11,6 +11,8 @@ Read the [flight scope](flight-scope.md) for the F-16, the limits of the current
 ## Three things it must be, in this order
 
 1. **Easy to walk into.** Playing within seconds, nothing to read first, one instruction at a time, said by a person. You cannot fail out of it.
+   **A control is taught once.** One small line, when the player seems to need it, and never again: the save remembers. Every control is
+   on the pause page. A button may stand beside what it does here and now, such as a door. Nothing else about the controls stays in the picture.
 2. **True to form.** See below.
 3. **Funny, dry and kind.** Cynical about systems, never about people. Say less.
 
@@ -36,5 +38,6 @@ Read the [flight scope](flight-scope.md) for the F-16, the limits of the current
 | [inbox.md](inbox.md) | you write a day of a campaign's mail, or change the page it is read on |
 | [radio.md](radio.md) | you write what a radio or a television says |
 | [remote.md](remote.md) | you make anything that is played with the television remote, in this game or another |
+| [later.md](later.md) | you are asked to build something big that is not on the board: fire fighting, the rocket, the stops along the coast |
 | [budgets.md](budgets.md) | you add a file, or anything drawn or run every frame |
 | [terms.txt](terms.txt) | the gate says you spelled something wrongly |

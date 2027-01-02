@@ -20,6 +20,7 @@ pub struct DriveSave {
     pub snow_cuts: Vec<[[u64;16];2]>,
     pub stamps: u16,
     pub roadside: [u32;8],
+    pub jumps: [u32;4],
     pub manifest: super::supplies::Manifest,
     pub has_saved: bool,
     pub pacific: bool,
@@ -39,6 +40,8 @@ pub struct DriveSave {
     pub finds: u32,
     /// What has been learned at the wheel: one bit for each lesson. See `wheels::lessons`.
     pub lessons: u8,
+    /// The same for whoever has the second car.
+    pub second_lessons: u8,
     pub map: DiscoveryMap,
     /// The rally stages' best times, for each kind of car, and the runs that are played again.
     pub stages: super::stages::Records,
@@ -49,7 +52,7 @@ impl Default for DriveSave {
         DriveSave {
             best: [0; 4],
             plough:false,plough_star:false,sled_stars:[false;2],snow_cuts:Vec::new(),
-            stamps:0,event_times:[0;4],roadside:[0;8],
+            stamps:0,event_times:[0;4],roadside:[0;8],jumps:[0;4],
             manifest: Default::default(),
             has_saved: false,
             pacific: false,
@@ -67,6 +70,7 @@ impl Default for DriveSave {
             fuel_stops: 0,
             finds: 0,
             lessons: 0,
+            second_lessons: 0,
             map: DiscoveryMap::default(),
             stages: Default::default(),
         }
@@ -86,7 +90,7 @@ impl DriveSave {
         DriveSave {
             best: explore.best,
             plough:false,plough_star:false,sled_stars:[false;2],snow_cuts:Vec::new(),
-            stamps:explore.events.stamps.bits, event_times:explore.events.times,roadside:explore.events.records,
+            stamps:explore.events.stamps.bits, event_times:explore.events.times,roadside:explore.events.records,jumps:[0;4],
             manifest: explore.manifest,
             has_saved: true,
             pacific: *explore.region == guns_render::guns_world::maps::PACIFIC,
@@ -104,6 +108,7 @@ impl DriveSave {
             fuel_stops: explore.fuel_stops,
             finds: explore.finds,
             lessons: 0,
+            second_lessons: 0,
             map: explore.map.clone(),
             stages: Default::default(),
         }
@@ -170,6 +175,7 @@ impl DriveSave {
             "drive-lessons" => {
                 // A bit for a lesson there is not is dropped, so that nothing is claimed that was never done.
                 self.lessons = super::lessons::kept(words.next()?.parse::<u8>().ok()?);
+                self.second_lessons = words.next().and_then(|w| w.parse::<u8>().ok()).map_or(0, super::lessons::kept);
             }
             "drive-sled" => {
                 let stars=words.next()?.parse::<u8>().ok().filter(|&n|n<4)?;
@@ -185,6 +191,11 @@ impl DriveSave {
                 for v in &mut values { *v=words.next()?.parse().ok()?; }
                 self.event_times.copy_from_slice(&values[..4]);
                 self.roadside.copy_from_slice(&values[4..]);
+            }
+            "drive-jumps" => {
+                let mut values = [0u32; 4];
+                for v in &mut values { *v = words.next()?.parse().ok()?; }
+                self.jumps = values;
             }
             "drive-times" => {
                 self.best = [words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?.parse().ok()?,
@@ -227,7 +238,8 @@ impl DriveSave {
             self.finds,
         );
         if self.charge < 1. { out.push_str(&format!("drive-charge {:.6}\n",self.charge)); }
-        if self.lessons!=0 { out+=&format!("drive-lessons {}\n",self.lessons); }
+        if self.second_lessons!=0 { out+=&format!("drive-lessons {} {}\n",self.lessons,self.second_lessons); }
+        else if self.lessons!=0 { out+=&format!("drive-lessons {}\n",self.lessons); }
         let stars=u8::from(self.sled_stars[0])+2*u8::from(self.sled_stars[1]);
         if stars!=0 {out+=&format!("drive-sled {stars}\n");}
         if self.plough { out+=if self.plough_star { "drive-plough star\n" } else { "drive-plough\n" }; }
@@ -235,6 +247,11 @@ impl DriveSave {
         if self.event_times!=[0;4] || self.roadside!=[0;8] {
             out.push_str("drive-events");
             for v in self.event_times.into_iter().chain(self.roadside) { out+=&format!(" {v}"); }
+            out.push('\n');
+        }
+        if self.jumps != [0; 4] {
+            out.push_str("drive-jumps");
+            for v in self.jumps { out += &format!(" {v}"); }
             out.push('\n');
         }
         let [a, b, c, gravel] = self.best;

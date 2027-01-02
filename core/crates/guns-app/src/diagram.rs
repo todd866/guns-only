@@ -2,9 +2,10 @@
 //! with a few words on each control that does something in the current mode.
 //!
 //! It reads the same control-word tables the game reads (`hud::words::card`, which delegates to `remote::card`),
-//! never a second hand-written list. It shows for the first part of each session, fades once the mode's core
-//! controls have been used, and comes back with one button (`L3`, or `OPTIONS` / `SELECT` via the controls card)
-//! or whenever the player pauses. Driving starts with the diagram put away.
+//! never a second hand-written list. It shows the first time a mode is ever used with that controller, fades once
+//! its core controls have been used, and is not shown again by itself: which modes are known is kept in the career.
+//! It comes back with one button (`L3`, or `OPTIONS` / `SELECT` via the controls card) or whenever the player pauses.
+//! Driving starts with the diagram put away.
 
 use crate::hud::{self, Shown};
 use guns_core::frame::Leg;
@@ -23,9 +24,14 @@ const MIN_SHOW: f64 = 4.0;
 /// Seconds it lingers after every core control of the mode has been tried.
 const HOLD_AFTER_USED: f64 = 2.5;
 /// Seconds of active play after which it fades even if one control has not been tried.
-const MAX_SHOW: f64 = 25.0;
+const MAX_SHOW: f64 = 15.0;
 /// Seconds over which it fades out.
 const FADE_OUT: f64 = 2.0;
+/// How many controls somebody new is told, one after another. The others are on the pause page.
+pub const TOLD: usize = 3;
+/// Seconds one of them is there if nobody does it, counted from the first thing done, and seconds it has to be done for.
+const EACH: f64 = 5.0;
+const DONE: f64 = 0.5;
 
 /// Physical controls on a twin-stick controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -228,6 +234,8 @@ fn short_key(key: &str) -> &str {
         "D-PAD DOWN" => "DOWN",
         "D-PAD LEFT" => "LEFT",
         "D-PAD RIGHT" => "RIGHT",
+        "RIGHT STICK UP / DOWN" | "RIGHT STICK LEFT / RIGHT" => "R STICK",
+        "A / D OR Q / E" => "A / D",
         _ => key,
     }
 }
@@ -255,7 +263,7 @@ fn four<'a>(rows: &[(&'a str, &'a str)], role: Role) -> Vec<(&'a str, &'a str)> 
         if key == "MENU" || key == "BACK" || key.starts_with("THE ") || key.contains(',') || what.is_empty() || !applies(role, section, key, raw_what) {
             continue;
         }
-        out.push((short_key(key), what));
+        out.push((key, what));
         if out.len() == 4 {
             break;
         }
@@ -263,11 +271,26 @@ fn four<'a>(rows: &[(&'a str, &'a str)], role: Role) -> Vec<(&'a str, &'a str)> 
     out
 }
 
-/// The corner of a lesson: the card with four caps and a word each, in place of the small crowded picture of the pad.
-/// The whole picture is kept for the pause page, where there is room for it.
-fn caps(o: &mut Overlay, rows: &[(&str, &str)], role: Role, k: f32, top: f32, alpha: f32) {
+/// Which controls do each of the first few lines, for `Tracker::tell`. Nothing is there for a line that is not.
+pub fn told(device: Device, rows: &[(&str, &str)], role: Role) -> [u32; TOLD] {
+    let mut out = [0; TOLD];
+    for (mask, (key, what)) in out.iter_mut().zip(four(rows, role)) {
+        let one = map_rows(device, &[(key, what)], Role::All);
+        *mask = if device == Device::Keyboard { keys(key) } else { one.pad_mask() | one.remote_mask() };
+    }
+    out
+}
+
+/// The corner of a lesson: a cap and a word, in place of the small crowded picture of the pad. `one` is the line that is being
+/// told; somebody who asked has four of them. The whole picture is kept for the pause page, where there is room for it.
+fn caps(o: &mut Overlay, rows: &[(&str, &str)], role: Role, one: Option<usize>, k: f32, top: f32, alpha: f32) {
     use crate::sheet;
-    let lines = four(rows, role);
+    let mut lines = four(rows, role);
+    for line in &mut lines { line.0 = short_key(line.0); }
+    if let Some(one) = one {
+        let last = lines.len().min(TOLD).saturating_sub(1);
+        lines = lines.get(one.min(last)).copied().into_iter().collect();
+    }
     if lines.is_empty() {
         return;
     }
@@ -512,8 +535,44 @@ pub fn live_mask(device: Device, input: &DeviceInput) -> u32 {
             if (input.buttons | input.pressed) & button::MENU != 0 { m |= RemoteSlot::Back.bit(); }
             m
         }
+        Device::Keyboard => input.keys | input.keys_pressed,
         _ => 0,
     }
+}
+
+/// The keys that a line names, such as `W / S`, `ARROWS` or `A / D OR Q / E`.
+fn keys(named: &str) -> u32 {
+    use guns_core::key;
+    named.split([' ', '/']).fold(0, |all, word| all | match word {
+        "ARROWS" => key::UP | key::DOWN | key::LEFT | key::RIGHT,
+        "WASD" => key::W | key::A | key::S | key::D,
+        "UP" => key::UP,
+        "DOWN" => key::DOWN,
+        "LEFT" => key::LEFT,
+        "RIGHT" => key::RIGHT,
+        "SPACE" => key::SPACE,
+        "SHIFT" => key::SHIFT,
+        "ENTER" => key::ENTER,
+        "A" => key::A,
+        "B" => key::B,
+        "C" => key::C,
+        "D" => key::D,
+        "G" => key::G,
+        "H" => key::H,
+        "I" => key::I,
+        "J" => key::J,
+        "K" => key::K,
+        "L" => key::L,
+        "P" => key::P,
+        "R" => key::R,
+        "S" => key::S,
+        "T" => key::T,
+        "V" => key::V,
+        "W" => key::W,
+        "X" => key::X,
+        "Z" => key::Z,
+        _ => 0,
+    })
 }
 
 /// Snapshot passed to `hud::Shown` each frame.
@@ -527,11 +586,13 @@ pub struct DiagramView {
     pub ring: Option<[f32; 2]>,
     /// True when the active controller uses positional face buttons (e.g. 8BitDo / Switch layout).
     pub by_place: bool,
+    /// The one line that somebody new is being told, or the whole card for whoever asked for it.
+    pub one: Option<usize>,
 }
 
 impl Default for DiagramView {
     fn default() -> DiagramView {
-        DiagramView { alpha: 1.0, live: 0, ring: None, by_place: false }
+        DiagramView { alpha: 1.0, live: 0, ring: None, by_place: false, one: None }
     }
 }
 
@@ -545,13 +606,20 @@ pub struct Tracker {
     done_for: f64,
     pinned: bool,
     pub(crate) on_request: bool,
+    /// Which modes have been shown to the end, one bit for each tag: with a pad, with a pad whose letters lie elsewhere,
+    /// and with the remote.
+    pub(crate) known: [u32; 4],
     live: u32,
     ring: Option<[f32; 2]>,
+    /// The line being told, seconds since anything was done with it there, and seconds it has been done for.
+    line: usize,
+    there: f64,
+    held: f64,
 }
 
 impl Default for Tracker {
     fn default() -> Tracker {
-        Tracker { key: (0, Device::None, false), age: 0.0, used: 0, done_for: 0.0, pinned: false, on_request: false, live: 0, ring: None }
+        Tracker { key: (0, Device::None, false), age: 0.0, used: 0, done_for: 0.0, pinned: false, on_request: false, known: [0; 4], live: 0, ring: None, line: 0, there: 0.0, held: 0.0 }
     }
 }
 
@@ -560,18 +628,59 @@ impl Tracker {
     pub fn step(&mut self, key: (u8, Device, bool), core_mask: u32, input: &DeviceInput, playing: bool, dt: f64) {
         if key != self.key {
             self.key = key;
-            (self.age, self.used, self.done_for, self.pinned) = (0.0, 0, 0.0, false);
+            self.refresh();
         }
         self.live = live_mask(key.1, input);
         self.ring = (key.1 == Device::Remote && (input.left != [0.0; 2])).then_some(input.left);
         if !playing {
             return;
         }
-        self.age += dt;
         self.used |= self.live;
+        // Time begins with the first thing done: somebody who only looks has not been told yet.
+        self.age += if self.used != 0 { dt } else { 0.0 };
         if core_mask != 0 && (self.used & core_mask) == core_mask && self.age >= MIN_SHOW {
             self.done_for += dt;
         }
+        // Watched until it went: this one need not come by itself again.
+        if !self.pinned && !self.on_request && self.alpha(false) == 0.0 {
+            self.known[self.hand()] |= 1 << key.0;
+        }
+    }
+
+    /// One control after another, each until it has been done. Whatever was done already is not told at all, and somebody who
+    /// has done nothing yet keeps the first.
+    pub fn tell(&mut self, told: [u32; TOLD], dt: f64) {
+        if self.pinned || self.on_request || self.alpha(false) == 0.0 {
+            return;
+        }
+        if let Some(&mask) = told.get(self.line) {
+            self.there += if self.used != 0 { dt } else { 0.0 };
+            self.held += if self.live & mask != 0 { dt } else { 0.0 };
+            if mask == 0 || self.held >= DONE || self.there >= EACH {
+                (self.line, self.there, self.held) = (self.line + 1, 0.0, 0.0);
+                while told.get(self.line).is_some_and(|&next| next == 0 || self.used & next != 0) {
+                    self.line += 1;
+                }
+            }
+        } else {
+            self.done_for = self.done_for.max(HOLD_AFTER_USED) + dt;
+        }
+    }
+
+    fn hand(&self) -> usize {
+        match self.key.1 {
+            Device::Remote => 2,
+            Device::Keyboard => 3,
+            _ => usize::from(self.key.2),
+        }
+    }
+
+    pub(crate) fn knows(&self) -> bool {
+        self.known[self.hand()] & 1 << self.key.0 != 0
+    }
+
+    fn put_away(&mut self) {
+        (self.age, self.used, self.done_for, self.pinned) = (MAX_SHOW + FADE_OUT, u32::MAX, HOLD_AFTER_USED + FADE_OUT, false);
     }
 
     /// Bring the picture back or put it away with one press.
@@ -581,10 +690,7 @@ impl Tracker {
 
     pub(crate) fn toggle_visible(&mut self, automatic: bool) {
         if self.pinned || (automatic && self.alpha(false) > 0.1) {
-            self.pinned = false;
-            self.age = MAX_SHOW + FADE_OUT;
-            self.used = u32::MAX;
-            self.done_for = HOLD_AFTER_USED + FADE_OUT;
+            self.put_away();
         } else {
             self.pinned = true;
             self.age = 0.0;
@@ -594,9 +700,14 @@ impl Tracker {
 
     pub(crate) fn pinned(&self) -> bool { self.pinned }
 
-    /// Show freshly for a new session or after peeking at the controls card.
+    /// For a new session, or after peeking at the controls card: shown from the start, unless it is known.
     pub fn refresh(&mut self) {
-        (self.age, self.used, self.done_for, self.pinned) = (0.0, 0, 0.0, false);
+        if self.knows() {
+            self.put_away();
+        } else {
+            (self.age, self.used, self.done_for, self.pinned) = (0.0, 0, 0.0, false);
+            (self.line, self.there, self.held) = (0, 0.0, 0.0);
+        }
     }
 
     /// Current visibility, 0..=1. Always 1 when paused or pinned.
@@ -615,7 +726,7 @@ impl Tracker {
     }
 
     pub fn view(&self, paused: bool, by_place: bool) -> DiagramView {
-        DiagramView { alpha: self.alpha(paused), live: self.live, ring: self.ring, by_place }
+        DiagramView { alpha: self.alpha(paused), live: self.live, ring: self.ring, by_place, one: (!paused && !self.pinned).then_some(self.line) }
     }
 }
 
@@ -625,10 +736,11 @@ pub fn draw(o: &mut Overlay, s: &Shown) {
     if s.glass.is_some() {
         return;
     }
-    if !matches!(s.device, Device::Pad | Device::Remote) {
+    let paused = s.menu.page == crate::menu::Page::Paused;
+    // The keys are on a card of their own there.
+    if !matches!(s.device, Device::Pad | Device::Remote) && (paused || s.device != Device::Keyboard) {
         return;
     }
-    let paused = s.menu.page == crate::menu::Page::Paused;
     // At the wheel the pause page has the controls in words beside it, not the small signs of the corner.
     if paused && s.menu.driving && s.card.is_none() {
         return;
@@ -645,9 +757,8 @@ pub fn draw(o: &mut Overlay, s: &Shown) {
     if paused && s.space_rows.is_some() && o.width < 1680. { return; }
     let rows = hud::words::card(s);
     let mapped = map_rows(s.device, rows, active_role(s));
-    // At the wheel a pad is shown in road signs while driving, which say it without words, and with every word on the
-    // pause page.
-    let road = s.device == Device::Pad && is_road(&mapped);
+    // At the wheel whoever asks sees the whole pad in road signs, and on the pause page with its words.
+    let road = (paused || s.diagram.one.is_none()) && s.device == Device::Pad && is_road(&mapped);
     let scale = if s.settings.comfort.large { 1.12 } else { 1.0 };
     // On narrower desktop windows (< 1560 wide at 1080 tall), shrink gracefully so nothing leaves the picture.
     let fit = ((o.width - 2.0 * PAD_RIGHT) / 560.0).clamp(0.75, 1.0);
@@ -655,17 +766,18 @@ pub fn draw(o: &mut Overlay, s: &Shown) {
     // In split flight the right-hand pane has its own clock and gate count.
     let top = if flying && s.race.as_ref().is_some_and(|(r, _)| r.racers.len() > 1) { 100.0 } else { PAD_TOP };
     if road {
-        return if paused { draw_pad(o, &mapped, s.diagram, k, alpha, Some(top)) } else { road_pad(o, &mapped, s.diagram, k, alpha, Some(top)) };
+        draw_pad(o, &mapped, s.diagram, k, alpha, Some(top));
+        return;
     }
     // On the pause page the four caps stand at the right of its card, when there is room for them.
     if paused {
         let (left, across) = hud::pause_card(o.width);
         if o.width - PAD_RIGHT - (left + across + 40.0) >= 300.0 {
-            caps(o, rows, active_role(s), 1.0, 130.0, 1.0);
+            caps(o, rows, active_role(s), None, 1.0, 130.0, 1.0);
         }
         return;
     }
-    caps(o, rows, active_role(s), k, top, alpha);
+    caps(o, rows, active_role(s), s.diagram.one, k, top, alpha);
 }
 
 fn fade(ink: Ink, alpha: f32) -> Ink {
@@ -1109,6 +1221,34 @@ mod tests {
         assert_eq!(tracker.alpha(false), 1.0, "switching to positional 8BitDo pad brings its picture back");
     }
 
+    /// Somebody new is told one control at a time, each until it has been done; what was done already is left out.
+    #[test]
+    fn a_newcomer_is_told_one_thing_at_a_time() {
+        let told = told(Device::Pad, &[("LEFT STICK", "STEER"), ("RIGHT STICK", "LOOK"), ("RT / LT", "POWER"), ("Ⓐ", "HOOK")], Role::All);
+        assert_eq!(told, [PadSlot::LeftStick.bit(), PadSlot::RightStick.bit(), PadSlot::Rt.bit() | PadSlot::Lt.bit()]);
+        let still = DeviceInput { device: Device::Pad as u32, ..Default::default() };
+        let [steer, look, power] = [DeviceInput { left: [0.9, 0.0], ..still }, DeviceInput { right: [0.9, 0.0], ..still }, DeviceInput { triggers: [0.0, 0.9], ..still }];
+        let play = |tracker: &mut Tracker, input: &DeviceInput, seconds: f64| {
+            for _ in 0..(seconds * 60.0) as u32 {
+                tracker.step((11, Device::Pad, false), u32::MAX, input, true, 1.0 / 60.0);
+                tracker.tell(told, 1.0 / 60.0);
+            }
+            (tracker.view(false, false).one, tracker.alpha(false))
+        };
+        let mut slow = Tracker::default();
+        assert_eq!(play(&mut slow, &still, 30.0), (Some(0), 1.0), "nobody has done anything yet");
+        assert_eq!(play(&mut slow, &steer, 0.7), (Some(1), 1.0));
+        assert_eq!(play(&mut slow, &still, 5.2), (Some(2), 1.0), "it has been read");
+        assert_eq!(play(&mut slow, &power, 3.0).1, 0.0);
+        assert!(slow.knows());
+        let mut quick = Tracker::default();
+        play(&mut quick, &look, 0.3);
+        play(&mut quick, &power, 0.3);
+        assert_eq!(play(&mut quick, &steer, 3.0).1, 0.0, "whoever does it is told nothing more");
+        quick.toggle();
+        assert_eq!(quick.view(false, false).one, None, "asked for, it is the whole card");
+    }
+
     /// On a 1080p television, every word drawn by the controller pictures meets the couch readability budget (>= 18 px),
     /// stays inside the screen, and the pad's picture, the positional pad's and the remote's four caps differ visibly.
     #[test]
@@ -1122,9 +1262,9 @@ mod tests {
         // The remote's corner is the same four caps: it has no picture of its own.
         let own_rem = remote::card(remote::Part::Own);
 
-        draw_pad(&mut o_pad, &own_pad, DiagramView { alpha: 1.0, live: 0, ring: None, by_place: false }, 1.0, 1.0, Some(PAD_TOP));
-        draw_pad(&mut o_8bit, &own_pad, DiagramView { alpha: 1.0, live: 0, ring: None, by_place: true }, 1.0, 1.0, Some(PAD_TOP));
-        caps(&mut o_rem, own_rem, Role::All, 1.0, PAD_TOP, 1.0);
+        draw_pad(&mut o_pad, &own_pad, DiagramView::default(), 1.0, 1.0, Some(PAD_TOP));
+        draw_pad(&mut o_8bit, &own_pad, DiagramView { by_place: true, ..DiagramView::default() }, 1.0, 1.0, Some(PAD_TOP));
+        caps(&mut o_rem, own_rem, Role::All, None, 1.0, PAD_TOP, 1.0);
 
         for (name, o) in [("pad", &o_pad), ("8bitdo", &o_8bit), ("remote", &o_rem)] {
             assert!(o.smallest_text() >= TV_TEXT_MIN, "{name} smallest text {} < {TV_TEXT_MIN}", o.smallest_text());

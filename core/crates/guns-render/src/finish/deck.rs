@@ -54,6 +54,13 @@ impl Finish {
     }
 }
 
+impl Finish {
+    /// Whether the cockpit is drawn once more after the world.
+    pub(crate) fn draws_deck(&self) -> bool {
+        self.deck.as_ref().is_some_and(|d| d.active)
+    }
+}
+
 impl Deck {
     pub(super) fn new(gpu: &Gpu, format: TextureFormat, frame: &BindGroupLayout, jets: &Jets,
                       develop: &BindGroupLayout, enlarge: &BindGroupLayout, shader: &wgpu::ShaderModule) -> Option<Self> {

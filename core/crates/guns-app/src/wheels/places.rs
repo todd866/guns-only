@@ -337,6 +337,18 @@ pub(super) fn draw(o: &mut Overlay, w: &Wheels, page: &Places) {
         let (a,b) = (view.project(wide,a),view.project(wide,b));
         if inside(a) && inside(b) { o.line(a,b,if snowy { 3.6 } else { 2.4 },road); }
     }
+    if w.strip.present() {
+        for (i, site) in super::jumps::SITES.iter().enumerate() {
+            let at = view.project(wide, site.at);
+            if inside(at) {
+                let won = w.jumps.records[i] > 0;
+                disc(o, at, 22., DARK);
+                disc(o, at, 19., if won { GOLD } else { WHITE });
+                disc(o, at, 16., DARK);
+                sheet::icon(o, Icon::Jump, [at[0] - 12., at[1] - 12.], 24., if won { GOLD } else { WHITE });
+            }
+        }
+    }
     let cars = w.map_cars(view,wide);
     let points = page.layout(wide,&cars);
     for (p,&q) in page.signs.iter().zip(&points) {

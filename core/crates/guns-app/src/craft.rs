@@ -18,6 +18,8 @@ pub enum Craft {
     /// The small aeroplane on big tyres.
     Cub,
     Gunship,
+    /// The textured inside of the pickup truck.
+    Pickup,
 }
 
 const HERON: [&str; 14] = [
@@ -50,9 +52,16 @@ const SWIFT: [&str; 8] = [
 
 const CUB: [&str; 4] = ["models/cub.glb", "models/cub_detail.webp", "models/cub_color.webp", "models/cub_cockpit.glb"];
 
+const PICKUP: [&str; 4] = [
+    "models/pickup_cab.glb",
+    "models/pickup_cab_light.glb",
+    "models/pickup_cab_color.webp",
+    "models/pickup_cab_detail.webp",
+];
+
 impl Craft {
     /// Those with files of their own.
-    pub const LATER: [Craft; 4] = [Craft::Heron, Craft::Swift, Craft::Cub, Craft::Gunship];
+    pub const LATER: [Craft; 5] = [Craft::Heron, Craft::Swift, Craft::Cub, Craft::Gunship, Craft::Pickup];
 
     /// Every file, by its place in the assets folder.
     pub fn files(self) -> &'static [&'static str] {
@@ -64,7 +73,9 @@ impl Craft {
             Craft::Gunship => &[
                 "models/gunship_lod0.glb", "models/gunship_lod1.glb", "models/gunship_lod2.glb",
                 "models/gunship_detail.webp", "models/gunship_color.webp", "models/gunship_cockpit.glb",
+                "models/gunship_cockpit_color.webp", "models/gunship_cockpit_detail.webp",
             ],
+            Craft::Pickup => &PICKUP,
         }
     }
 
@@ -75,7 +86,8 @@ impl Craft {
             Craft::Heron => &[(4, 3), (5, 3), (7, 8), (13, 12)],
             Craft::Swift => &[(4, 3), (6, 7)],
             Craft::Cub => &[(2, 1)],
-            Craft::Gunship => &[(4, 3)],
+            Craft::Gunship => &[(4, 3), (6, 7)],
+            Craft::Pickup => &[(2, 3)],
         }
     }
 
@@ -83,6 +95,7 @@ impl Craft {
         match self {
             Craft::Heron | Craft::Gunship => "THE HELICOPTER IS ON ITS WAY",
             Craft::Cub => "THE AEROPLANE IS ON ITS WAY",
+            Craft::Pickup => "THE PICKUP IS ON ITS WAY",
             _ => "THE TRAINER IS ON ITS WAY",
         }
     }
@@ -90,6 +103,7 @@ impl Craft {
         match self {
             Craft::Heron | Craft::Gunship => "THE HELICOPTER DID NOT COME",
             Craft::Cub => "THE AEROPLANE DID NOT COME",
+            Craft::Pickup => "THE PICKUP DID NOT COME",
             _ => "THE TRAINER DID NOT COME",
         }
     }
@@ -139,12 +153,12 @@ impl CraftAssets {
                 let ship = AircraftFiles { kinds: &[(JetKind::Ship, [ship0, ship1, ship2])], detail: ship_detail, colors: &[(Livery::Navy, ship_color)] };
                 renderer.jets.load(gpu, &ship).map_err(|e| format!("the ship: {e}"))
             }
-            (Craft::Gunship, [near, middle, far, detail, color, model]) => {
+            (Craft::Gunship, [near, middle, far, detail, color, model, inside_color, inside_detail]) => {
                 let files = AircraftFiles {
                     kinds: &[(JetKind::Gunship, [near, middle, far])], detail, colors: &[(Livery::Army, color)],
                 };
                 renderer.jets.load(gpu, &files).map_err(|e| format!("tandem: {e}"))?;
-                renderer.jets.load_cockpit_of(gpu, JetKind::Gunship, &CockpitFiles { model, color, detail })
+                renderer.jets.load_cockpit_of(gpu, JetKind::Gunship, &CockpitFiles { model, color: inside_color, detail: inside_detail })
                     .map_err(|e| format!("tandem cockpit: {e}"))
             }
             (Craft::Swift, [near, middle, far, detail, color, inside, inside_color, inside_detail]) => {
@@ -160,6 +174,10 @@ impl CraftAssets {
                 renderer.jets.load(gpu, &cub).map_err(|e| format!("the aeroplane: {e}"))?;
                 let cockpit = CockpitFiles { model: inside, color, detail };
                 renderer.jets.load_cockpit_of(gpu, JetKind::Cub, &cockpit).map_err(|e| format!("the aeroplane's cockpit: {e}"))
+            }
+            (Craft::Pickup, [full, light, color, detail]) => {
+                let model = if gpu.quality.detail > 0 { full } else { light };
+                renderer.jets.load_cab(gpu, &CockpitFiles { model, color, detail }).map_err(|e| format!("the pickup cab: {e}"))
             }
             (of, files) => Err(format!("{} files for the {of:?}", files.len())),
         }

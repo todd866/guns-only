@@ -5,6 +5,7 @@
 //! [`Jets::before_scene`] draws the shadow maps and the little pictures of far jets. Then
 //! [`Jets::draw_solid`] goes into the scene before the sky, and [`Jets::draw_clear`] after it.
 
+mod cab;
 mod cockpit;
 mod dials;
 mod draw;
@@ -26,6 +27,7 @@ mod sunmap;
 mod sunview;
 mod vapour;
 
+pub use cab::CabPose;
 pub use cockpit::CockpitFiles;
 #[cfg(not(target_arch = "wasm32"))]
 pub use cockpit::instrument_sheet;
@@ -123,6 +125,9 @@ pub struct Jets {
     pub ground: GroundShadows,
     /// One for each kind of aircraft the player can sit in.
     cockpits: Vec<(JetKind, Cockpit)>,
+    cab: Option<cab::Cab>,
+    cab_pose: Option<CabPose>,
+    seated_cab: Option<cab::SeatedCab>,
     edge: wgpu::Sampler,
     near: Vec<Draw>,
     /// Small jets, each with the little picture it goes into.
@@ -205,6 +210,9 @@ impl Jets {
             slices,
             ground,
             cockpits: Vec::new(),
+            cab: None,
+            cab_pose: None,
+            seated_cab: None,
             edge,
             near: Vec::new(),
             far: Vec::new(),
@@ -219,6 +227,15 @@ impl Jets {
     /// See [`crate::gpu::InAir`].
     pub(crate) fn suit(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, thick: bool) {
         self.pipelines.suit(gpu, frame, &self.ground.layout, thick);
+        for (kind, cockpit) in &mut self.cockpits {
+            cockpit.solid.suit(thick, |thick| self.pipelines.cockpit(gpu, *kind, thick));
+            if let Some(under) = &mut cockpit.under {
+                under.suit(thick, |thick| self.pipelines.cockpit_under(gpu, *kind, thick));
+            }
+        }
+        if let Some(cab) = &mut self.cab {
+            cab.cockpit.solid.suit(thick, |thick| self.pipelines.cockpit(gpu, JetKind::Car, thick));
+        }
     }
 
     pub fn load(&mut self, gpu: &Gpu, files: &AircraftFiles<'_>) -> Result<(), ModelError> {
@@ -236,7 +253,7 @@ impl Jets {
 
     /// The inside of another aircraft that the player can fly.
     pub fn load_cockpit_of(&mut self, gpu: &Gpu, kind: JetKind, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
-        let cockpit = Cockpit::load(gpu, &self.pipelines.skin_layout, &self.sheen, kind, files)?;
+        let cockpit = Cockpit::load(gpu, &self.pipelines, &self.sheen, kind, files)?;
         self.cockpits.retain(|c| c.0 != kind);
         self.cockpits.push((kind, cockpit));
         Ok(())
@@ -269,6 +286,10 @@ impl Jets {
         self.ground.clear();
         self.low.clear();
         self.inside = None;
+        self.seated_cab = None;
+        if let Some(cab) = &mut self.cab {
+            cab.dirty = false;
+        }
         if let Some(m) = &mut self.motion {
             m.movers.clear();
         }
@@ -304,6 +325,9 @@ impl Jets {
         self.ranks.update(&others);
         order.sort_by_key(|(jet, _, _)| (jet.id != player.id, self.ranks.of(jet.id)));
         let inside = scene.seat == Seat::Cockpit && self.place_cockpit(&view, scene.frame, variation);
+        if !inside && let Some(pose) = self.cab_pose {
+            self.place_cab(gpu, &view, &pose);
+        }
         for (jet, aircraft, seen) in &order {
             let own = scene.seat != Seat::Outside && jet.id == player.id;
             if own && !inside {

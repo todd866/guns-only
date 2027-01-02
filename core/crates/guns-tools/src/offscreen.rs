@@ -100,6 +100,11 @@ impl Stage {
         self.renderer.jets.eye(kind)
     }
 
+    /// Let the cockpit displays show what they show in the game.
+    pub fn show_own_displays(&mut self) {
+        self.show_on_displays(&Picture::blank((1, 1)));
+    }
+
     /// Put a picture on the cockpit displays.
     pub fn show_on_displays(&mut self, picture: &Picture) {
         let gpu = &self.renderer.gpu;
@@ -132,6 +137,10 @@ impl Stage {
 
     pub fn land(&mut self) -> &mut Land {
         &mut self.renderer.land
+    }
+
+    pub fn ensure_coast(&mut self) {
+        self.renderer.land.ensure_coast(&self.renderer.gpu);
     }
 
     /// What [`guns_app::Screen`] does when the player has chosen an aircraft that is not here.

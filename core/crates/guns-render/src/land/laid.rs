@@ -5,9 +5,11 @@ use guns_world::roads::Roads;
 use guns_world::towns::Towns;
 use guns_world::Ground;
 
+use super::driveways;
 use super::grid;
 use super::made::{self, Point};
 use super::parked::Parked;
+use super::plants::Soil;
 use super::towns::{self, Block};
 use crate::gpu::Gpu;
 
@@ -28,10 +30,15 @@ pub struct Laid {
 
 impl Laid {
     pub fn new(ground: &Ground, roads: &Roads, towns: &Towns) -> Laid {
+        Self::new_with_soil(ground, None, roads, towns)
+    }
+
+    pub(super) fn new_with_soil(ground: &Ground, soil: Option<&Soil>, roads: &Roads, towns: &Towns) -> Laid {
         let middles = grid::middles(ground);
+        let drives = driveways::all(ground, soil, roads, towns);
         let mut laid = Laid::default();
-        made::lay(&mut laid, ground, &middles, roads, towns);
-        towns::raise(&mut laid, ground, &middles, roads, towns);
+        made::lay(&mut laid, ground, &middles, roads, towns, &drives);
+        towns::raise(&mut laid, ground, &middles, roads, towns, &drives);
         laid
     }
 

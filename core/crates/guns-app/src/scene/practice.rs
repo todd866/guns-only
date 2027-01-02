@@ -150,8 +150,8 @@ impl Practice {
             return Some("I HAVE IT");
         }
         Some(match self.lesson {
-            LEVER => "I HAVE THE CYCLIC AND THE PEDALS",
-            PEDALS => "I HAVE THE CYCLIC AND THE LEVER",
+            LEVER => "I HAVE THE STICK AND THE PEDALS",
+            PEDALS => "I HAVE THE STICK AND THE LEVER",
             CYCLIC => "I HAVE THE LEVER AND THE PEDALS",
             _ => return None,
         })

@@ -1,40 +1,39 @@
 use super::shape::{Solid, Stuff, ink};
 use super::aircraft::Made;
 
+/// A round canopy over his shoulders: orange and white cloth between twenty-four seams, a hole at the top, and a line from
+/// every seam down to one of two straps.
 pub(super) fn canopy() -> Made {
-    let make = |sides: u32| {
+    use guns_core::math::{cos, sin};
+    let make = |gores: u32, [across, up]: [u32; 2]| {
         let mut s = Solid::at([0.0, -1.4, 0.0]);
         let cord = ink([0.72; 3], Stuff::Dull);
-        for i in 0..sides {
-            let rim = |j: u32, radius: f32, height: f32| {
-                let a = f64::from(j) * std::f64::consts::TAU / f64::from(sides);
-                [radius * guns_core::math::cos(a) as f32, height, radius * guns_core::math::sin(a) as f32]
+        for i in 0..gores {
+            let at = |x: f64, y: f64| {
+                // A flat dome, drawn in a little at the hem. The air bellies every gore out between its seams, and between
+                // two lines the hem rides up.
+                let rise = -0.45 + 1.95 * y;
+                let belly = 4.0 * x * (1.0 - x);
+                let r = 2.92 * cos(rise).max(0.0) * (1.0 + 0.05 * belly) + 0.04;
+                let around = (f64::from(i) + x) * std::f64::consts::TAU / f64::from(gores);
+                let hem = 0.17 * belly * (1.0 - 5.0 * y).max(0.0);
+                [(r * cos(around)) as f32, (4.66 + 1.5 * sin(rise) + hem) as f32, (r * sin(around)) as f32]
             };
-            let cloth = ink(if i % 4 < 2 { [0.85, 0.13, 0.025] } else { [0.86; 3] }, Stuff::Dull);
-            let bottom = rim(i, 2.8, 4.0);
-            if i % 2 == 0 {
-                s.limb([bottom[0].signum() * 0.22, 1.4, 0.0], bottom, [0.013; 2], &cord);
+            if across > 1 || i % 2 == 0 {
+                // A strip that faces whoever looks from behind, as everybody does, is enough of a line.
+                let (strap, seam) = ([at(0.0, 0.0)[0].signum() * 0.22, 1.4, 0.0], at(0.0, 0.0));
+                let [x, y] = [seam[1] - strap[1], strap[0] - seam[0]];
+                let side = 0.011 / (x * x + y * y).sqrt();
+                let edge = |p: [f32; 3], hand: f32| [p[0] + hand * side * x, p[1] + hand * side * y, p[2]];
+                s.sheet(&[edge(strap, -1.0), edge(strap, 1.0), edge(seam, 1.0), edge(seam, -1.0)], &cord);
             }
-            // The air bellies each gore out between its two seams, and lifts the hem in the middle of it.
-            let across = if sides > 8 { 2 } else { 1 };
-            let seam = |r: f32, y: f32, k: u32| {
-                let t = k as f32 / across as f32;
-                let belly = 4.0 * t * (1.0 - t);
-                let (a, b) = (rim(i, r, y), rim(i + 1, r, y));
-                let out = 1.0 + 0.055 * belly * (r / 2.8).min(1.0);
-                [(a[0] + (b[0] - a[0]) * t) * out, y + if y < 4.1 { 0.16 * belly } else { 0.03 * belly }, (a[2] + (b[2] - a[2]) * t) * out]
-            };
-            let rows = [(2.8, 4.0), (2.92, 4.45), (2.78, 5.0), (2.36, 5.52), (1.62, 5.93), (0.85, 6.12), (0.22, 6.18)];
-            for pair in rows.windows(2) {
-                for k in 0..across {
-                    let [(r, y), (r2, y2)] = [pair[0], pair[1]];
-                    s.sheet(&[seam(r, y, k), seam(r, y, k + 1), seam(r2, y2, k + 1), seam(r2, y2, k)], &cloth);
-                }
-            }
+            // Thin cloth: the sun shines through it, and the far side is seen from within.
+            let cloth = ink(if i % 4 < 2 { [0.85, 0.13, 0.025] } else { [0.86; 3] }, Stuff::Feather);
+            s.skin([across, up], |x, y| at(f64::from(x) / f64::from(across), f64::from(y) / f64::from(up)), [0.0, 4.2, 0.0], &cloth);
         }
         s
     };
-    (make(24), make(8), [[0.0; 6]; 2])
+    (make(24, [2, 6]), make(8, [1, 5]), [[0.0; 6]; 2])
 }
 
 /// Eight points round `at`, square to the axis `along` (0 across, 1 up).

@@ -257,6 +257,10 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
             if (from[0]-middle.x).abs().max((from[1]-middle.z).abs()) > STRAY+140. {continue;}
             out.push(Stroke {ends:ends(from,to),size:[scaled(1.28),0.,0.,0.],kind:WALK});
         }
+        for &(from, to, half) in &chunk.drives {
+            if (from[0]-middle.x).abs().max((from[1]-middle.z).abs()) > STRAY+220. {continue;}
+            out.push(Stroke {ends:ends(from,to),size:[scaled(half+0.4),0.,0.,0.],kind:KEPT});
+        }
         for s in &chunk.standing {
             let item = &ink.kit.items[s.item];
             if item.spread() < 0.75 || !near([s.at.x, s.at.z], 40.0) {

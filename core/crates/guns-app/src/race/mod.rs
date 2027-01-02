@@ -561,6 +561,7 @@ pub fn cub_frame(c: &Cub, land: &dyn Land, time: f64, id: u32) -> Frame {
         agl,
         throttle: c.throttle,
         power: c.throttle,
+        running: if c.spin > 10.0 { 1.0 } else { 0.0 },
         on_ground: c.on_ground(),
         surfaces: Surfaces {
             flaperon: [0.0; 2],
@@ -579,6 +580,7 @@ pub fn cub_frame(c: &Cub, land: &dyn Land, time: f64, id: u32) -> Frame {
         },
         dials: Dials {
             rpm: [(c.spin / c.specs().prop_full) as f32, 0.0],
+            fuel: 0.75,
             flaps: 0.0,
             levers: [c.throttle as f32, 0.0],
             stick: [s.ailerons as f32, s.elevator as f32],

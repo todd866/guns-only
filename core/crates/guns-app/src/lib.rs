@@ -7,6 +7,7 @@
 mod app;
 mod assets;
 pub mod back;
+pub mod blaze;
 pub mod bush;
 mod body;
 mod camera;

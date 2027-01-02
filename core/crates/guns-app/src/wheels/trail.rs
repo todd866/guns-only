@@ -125,6 +125,44 @@ impl Trail {
         self.thrown = [0.; 4];
     }
 
+    /// Burst of snow or dust from the wheels at a jump lip (`landing = false`) or on touchdown (`landing = true`).
+    pub(super) fn jump_puff(&mut self, car: &Car, time: f64, snow: f64, wind: V3, landing: bool) {
+        let scale = if std::ptr::eq(car.make, &guns_flight::car::makes::ODYSSEY) { 0.42 } else { 1.0 };
+        let powder = snow > 0.25;
+        let color = if powder { [0.84, 0.90, 0.98] } else { [0.36, 0.29, 0.20] };
+        let up = car.att.up().unit_or(V3::UP);
+        let forward = car.att.forward();
+        let right = car.att.right();
+        let copies = if landing { 2 } else { 1 };
+        for (i, w) in car.wheels.iter().enumerate() {
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            for _ in 0..copies {
+                let any = [(); 4].map(|()| self.luck.unit());
+                let out = right * (side * (if landing { 1.6 + 1.8 * any[0] } else { 0.8 + 0.9 * any[0] }));
+                let lift = up * (if landing { 0.8 + 1.2 * any[1] } else { 0.6 + 0.9 * any[1] });
+                let drag = forward * (if landing { (any[2] - 0.5) * 1.5 } else { -1.8 - 1.4 * any[2] });
+                let vel = car.vel * (if landing { 0.14 } else { 0.22 }) + out + lift + drag;
+                self.clouds.push_back(Cloud {
+                    at: w.at,
+                    up,
+                    air: wind.reject(up) * (0.32 + 0.16 * any[3]),
+                    spray: false,
+                    powder,
+                    vel,
+                    born: time,
+                    big: (scale * if landing { 0.34 + 0.14 * any[1] } else { 0.28 + 0.10 * any[1] }) as f32,
+                    thick: (scale * if landing { 0.32 } else { 0.24 }) as f32,
+                    color,
+                    lasts: if powder { 1.15 + 0.40 * any[2] } else { 1.9 + 0.5 * any[2] },
+                    seed: any[3] as f32,
+                });
+            }
+        }
+        while self.clouds.len() > CLOUDS {
+            self.clouds.pop_front();
+        }
+    }
+
     /// One tick. `loose` is what each wheel is on: 0 for concrete, 1 for gravel or grass.
     pub fn tick(&mut self, car: &Car, loose: [f64; 4], time: f64, wet: f64) {
         self.raise(car,loose,time,wet,0.,V3::ZERO);

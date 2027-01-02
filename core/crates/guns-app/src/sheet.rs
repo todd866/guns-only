@@ -323,6 +323,7 @@ pub enum Icon {
     Lake,
     Lights,
     Rocks,
+    Jump,
 }
 
 /// The smallest an icon is, in the units of the page.
@@ -533,6 +534,14 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
             for u in [0.23,0.77] { disc(o,p([u,0.58]),size*0.13,ink); }
             for u in [0.17,0.5,0.83] { shape(o,&[[u-0.16,0.95],[u,0.75],[u+0.16,0.95]]); }
         }
+        Icon::Jump => {
+            // A small car soaring off a ramp wedge.
+            shape(o, &[[0.06, 0.90], [0.56, 0.90], [0.56, 0.62], [0.42, 0.62]]);
+            shape(o, &[[0.30, 0.50], [0.90, 0.32], [0.94, 0.44], [0.34, 0.62]]);
+            shape(o, &[[0.44, 0.46], [0.54, 0.26], [0.76, 0.20], [0.84, 0.34]]);
+            disc(o, p([0.46, 0.60]), size * 0.085, ink);
+            disc(o, p([0.82, 0.49]), size * 0.085, ink);
+        }
         Icon::Kart => {
             for a in [0.21,0.79] { disc(o,p([a,0.68]),size*0.145,ink); }
             bar(o,[0.09,0.56],[0.92,0.56],thick);
@@ -661,7 +670,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_at_least_24_and_draws_something() {
-        for which in [Icon::Resume, Icon::Restart, Icon::MapPin, Icon::Jet, Icon::Helicopter, Icon::Car, Icon::Flag, Icon::Skis, Icon::Boat, Icon::Rocket, Icon::People, Icon::Settings, Icon::Speaker, Icon::Sun, Icon::Snow, Icon::Back, Icon::Mail, Icon::Picture, Icon::Eye, Icon::Wheel, Icon::City, Icon::Lake, Icon::Lights, Icon::Rocks] {
+        for which in [Icon::Resume, Icon::Restart, Icon::MapPin, Icon::Jet, Icon::Helicopter, Icon::Car, Icon::Flag, Icon::Skis, Icon::Boat, Icon::Rocket, Icon::People, Icon::Settings, Icon::Speaker, Icon::Sun, Icon::Snow, Icon::Back, Icon::Mail, Icon::Picture, Icon::Eye, Icon::Wheel, Icon::City, Icon::Lake, Icon::Lights, Icon::Rocks, Icon::Jump] {
             let mut o = Overlay::new((1920, 1080));
             let side = icon(&mut o, which, [100.0, 100.0], 10.0, WHITE);
             assert_eq!(side, LEAST, "{which:?}");

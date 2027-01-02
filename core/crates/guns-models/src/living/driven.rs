@@ -587,7 +587,6 @@ fn trim(s: &mut Solid) {
 // Aim the convex insert at the following lane from the pickup driver's
 // eye. The housing sits inboard so both ends fit a vertical split pane.
 fn pickup_mirror(s: &mut Solid) {
-    use super::shape::{sub,unit};
     let back = [-0.21,1.605,0.52];
     let face = |u:f32,v:f32,d:f32| {
         [-0.21+0.102*u,1.605+0.029*v,0.434-0.016*u-0.004*v+0.005*u*u+d]
@@ -604,6 +603,12 @@ fn pickup_mirror(s: &mut Solid) {
         let (u,v) = (i as f32/2.5-1.,j as f32-1.);
         face(u*(1.-0.036*v.powi(4)),v*(1.-0.12*u.powi(4)),0.)
     },back,&ink([1.;3],Stuff::Silvered));
+    look_back(s,start);
+}
+
+/// Turns a mirror's corners so that the pickup's driver sees the lane behind.
+fn look_back(s: &mut Solid, start: usize) {
+    use super::shape::{sub,unit};
     for c in &mut s.corners[start..] {
         let eye = unit(sub([-0.40,1.46,-0.22],c.at));
         let rear = unit([0.55*(c.at[0]+0.21)/0.102,0.20*(c.at[1]-1.605)/0.029-0.045,-1.]);
@@ -628,6 +633,19 @@ fn pickup_mirror_spans_the_horizon_from_the_drivers_seat() {
         corners+=1;
     }
     assert_eq!(corners,18);
+}
+
+/// The silver of the rear mirror alone, for the cab that comes with its own frame. The frame stands as the workshop's
+/// layout has it: turned 8 degrees to the driver and 5 down.
+pub fn mirror_glass() -> Solid {
+    let mut s = Solid::default();
+    let ([down,level],[aside,ahead]) = ([0.0872_f32,0.9962],[0.1392_f32,0.9903]);
+    let out = [-aside*level,-down,-ahead*level];
+    let up = [0,1,2].map(|k| ([0.,1.,0.][k]+down*out[k])/level);
+    let at = |x: f32,y: f32,z: f32| [-0.21+x*ahead+y*up[0]+z*out[0], 1.605+y*up[1]+z*out[1], 0.434-x*aside+y*up[2]+z*out[2]];
+    s.skin([5,2],|i,j| at(0.0945*(i as f32/2.5-1.),0.0252*(j as f32-1.),0.005),at(0.,0.,-0.09),&ink([1.;3],Stuff::Silvered));
+    look_back(&mut s,0);
+    s
 }
 
 /// What somebody in the truck sees of it.

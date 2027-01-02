@@ -77,12 +77,11 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
     }
     let hints: &[&str] = match p.device {
         _ if own.run.next > 0 || own.run.clock() > 6.0 => &[],
+        // Going about is taught with the rest, one thing at a time: see diagram.rs. By hand it is another machine.
         Device::Pad if own.by_hand => &["LEFT STICK: LEAN. RIGHT TRIGGER: LIFT", "HALF WAY HOLDS IT UP"],
-        Device::Pad => &["LEFT STICK: GO. LET GO: STOP", "RIGHT STICK: TURN, UP AND DOWN"],
-        Device::Remote => &["RING: GO THAT WAY. LET GO: STOP", "MIDDLE: UP. PLAY / PAUSE: DOWN"],
         Device::Touch => &["SLIDE AND HOLD: GO THAT WAY. LIFT: STOP"],
-        _ if own.by_hand => &["ARROWS: LEAN. W S: LIFT", "HALF WAY HOLDS IT UP"],
-        _ => &["ARROWS: GO. LET GO: STOP", "A D: TURN. W S: UP AND DOWN"],
+        Device::Keyboard if own.by_hand => &["ARROWS: LEAN. W S: LIFT", "HALF WAY HOLDS IT UP"],
+        _ => &[],
     };
     if hints.is_empty() {
         return;

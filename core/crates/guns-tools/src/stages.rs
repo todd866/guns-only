@@ -40,7 +40,7 @@ fn pictures(dir: &str, size: (u32, u32), quality: Quality, tier: &str, every: f6
     let files = guns_app::Assets::read_for(&assets, b"over alaska-drive").expect("the game's files");
     let ground: Terrain = stage.load_all(&files).expect("files that load");
     let land: &dyn Land = &ground;
-    let mut app = App::new(Box::new(ground.clone()), b"begun yes\nover alaska-drive\nview chase\n", false);
+    let mut app = App::new(Box::new(ground.clone()), crate::player::known("begun yes\nover alaska-drive\nview chase\n").as_bytes(), false);
     app.set_shape(size);
     let none = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
     app.advance(0.0, &none);
@@ -221,7 +221,7 @@ pub fn rough(args:&[String]) {
                 ("split",[-44185.,-19651.],0.,5.),
             ] {
                 if args.get(3).is_some_and(|s| s!=scene) { continue }
-                let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nview chase\n",false);
+                let mut app=App::new(Box::new(land.clone()),crate::player::known("begun yes\nover alaska-drive\nview chase\n").as_bytes(),false);
                 app.set_shape(size);
                 let mut w=Wheels::free_drive(&land,None);
                 (w.sky.hour,w.sky.day,w.sky.phase)=(hour,day,phase);
@@ -252,6 +252,171 @@ pub fn rough(args:&[String]) {
     }
 }
 
+/// Roadside snow and earth jumps from the road, driver's seat, mid-air, landing, split screen, on foot, night and summer.
+pub fn jumps(args: &[String]) {
+    use guns_app::wheels::jumps::{Ramp, SITES};
+    use guns_core::{V3, math::atan2};
+    let dir = args.first().expect("guns jumps OUT [WIDTHxHEIGHT] [mac|tv]");
+    std::fs::create_dir_all(dir).expect("a folder for the pictures");
+    let size = args
+        .get(1)
+        .and_then(|s| s.split_once('x'))
+        .map_or((1280, 720), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
+    let want_tier = args.get(2).map(String::as_str);
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let files = guns_app::Assets::read_for(&assets, b"over alaska-drive").expect("the game's files");
+    for (name, tier) in [("tv", Quality::TV), ("mac", Quality::MAC)] {
+        if want_tier.is_some_and(|s| s != name) {
+            continue;
+        }
+        let mut stage = crate::offscreen::Stage::open(size, Quality { scale: 1.0, ..tier });
+        let land = stage.load_all(&files).expect("the Alaska map");
+        let ramps: Vec<Ramp> = SITES.iter().map(|s| Ramp::on_land(s.at, s.heading, &land)).collect();
+
+        let mut snap = |label: &str, app: &mut App| {
+            let path = format!("{dir}/{name}-{label}.png");
+            stage.picture_of(app).save(&path);
+            let (lt, lc) = stage.land().geometry();
+            let (bt, bc) = stage.life().body_geometry();
+            println!("{path} land=({lt},{lc}) bodies=({bt},{bc})");
+        };
+
+        let make_app = |view: &str, day: f64, hour: f64, at: [f64; 2], heading: f64| {
+            let cfg = crate::player::known(&format!("begun yes\nover alaska-drive\nview {view}\n"));
+            let mut app = App::new(Box::new(land.clone()), cfg.as_bytes(), false);
+            app.set_shape(size);
+            let mut w = Wheels::free_drive(&land, None);
+            (w.sky.day, w.sky.hour, w.sky.phase) = (day, hour, 0.0);
+            w.stand(at, heading, &land);
+            app.drive(w);
+            app
+        };
+
+        let idle = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+        let go_pad = DeviceInput { device: Device::Pad as u32, pads: 1, triggers: [0.0, 1.0], ..Default::default() };
+
+        // 1. Each of the 4 places from the road as it comes into sight (winter day).
+        for (i, (site, ramp)) in SITES.iter().zip(&ramps).enumerate() {
+            let at = ramp.world_xz(-88.0, site.road_side * site.road_dist);
+            let look_to = ramp.world_xz(-10.0, 0.0);
+            let h = atan2(look_to[0] - at[0], look_to[1] - at[1]);
+            let mut app = make_app("chase", 60.0, 13.0, at, h);
+            for f in 0..=24 {
+                app.advance(f as f64 / 60.0, &idle);
+            }
+            snap(&format!("site{i}-road"), &mut app);
+        }
+
+        // 2. Driver's seat view 40 m before the ramp (winter day, site 0).
+        {
+            let ramp = &ramps[0];
+            let at = ramp.world_xz(-42.0, 0.0);
+            let mut app = make_app("cockpit", 60.0, 13.0, at, ramp.heading);
+            app.driving_mut().unwrap().car.vel = V3::from_heading(ramp.heading, 0.0) * 18.0;
+            for f in 0..=18 {
+                let mut input = go_pad;
+                if f == 1 {
+                    input.pressed = guns_core::button::R3;
+                    input.buttons = guns_core::button::R3;
+                }
+                app.advance(f as f64 / 60.0, &input);
+            }
+            assert!(app.driving().unwrap().inside, "driver-40m must be in cockpit view");
+            snap("driver-40m", &mut app);
+        }
+
+        // 3. In the air & 4. Landing with the result on screen (site 0, winter day).
+        {
+            let ramp = &ramps[0];
+            let at = ramp.world_xz(-50.0, 0.0);
+            let mut app = make_app("chase", 60.0, 13.0, at, ramp.heading);
+            app.driving_mut().unwrap().car.vel = V3::from_heading(ramp.heading, 0.0) * 30.0;
+            let mut took_air = false;
+            let mut took_land = false;
+            for f in 0..=240 {
+                app.advance(f as f64 / 60.0, &go_pad);
+                let w = app.driving().unwrap();
+                let (al, _) = ramp.local(w.car.pos.x, w.car.pos.z);
+                let all_off = w.car.wheels.iter().all(|wh| wh.load <= 0.0);
+                if !took_air && all_off && al > 0.0 {
+                    snap("in-air", &mut app);
+                    took_air = true;
+                }
+                if !took_land && app.driving().unwrap().jumps_result(0).is_some() {
+                    // Advance a couple frames so landing puffs and HUD result are clearly visible.
+                    for k in 1..=6 {
+                        app.advance((f + k) as f64 / 60.0, &go_pad);
+                    }
+                    snap("landing-result", &mut app);
+                    println!("  result={:?}", app.driving().unwrap().jumps_result(0));
+                    took_land = true;
+                    break;
+                }
+            }
+            assert!(took_air && took_land, "failed to capture air ({took_air}) or landing ({took_land})");
+        }
+
+        // 5. Split screen (two players approaching/jumping site 0).
+        {
+            let ramp = &ramps[0];
+            let at = ramp.world_xz(-42.0, -1.6);
+            let mut app = make_app("chase", 60.0, 13.0, at, ramp.heading);
+            {
+                let w = app.driving_mut().unwrap();
+                w.car.vel = V3::from_heading(ramp.heading, 0.0) * 28.0;
+                w.add_second_player(&land);
+                w.stand_second(ramp.world_xz(-54.0, 1.8), ramp.heading, &land);
+                w.companion_mut().unwrap().car.vel = V3::from_heading(ramp.heading, 0.0) * 28.0;
+            }
+            let input = DeviceInput { device: Device::Pad as u32, pads: 2, triggers: [0.0, 1.0], ..Default::default() };
+            let mut pads = [1, 2].map(|id| guns_core::Held { id, model: id, input });
+            for f in 0..=84 {
+                let press = if f == 1 { guns_core::button::A } else { 0 };
+                pads[1].input.pressed = press;
+                pads[1].input.buttons = press;
+                app.advance_all(f as f64 / 60.0, &pads);
+            }
+            snap("split", &mut app);
+        }
+
+        // 6. On foot beside the ramp & roadside sign (site 3, open winter meadow).
+        {
+            let ramp = &ramps[3];
+            let at = ramp.world_xz(-22.0, -10.5);
+            let target = ramp.world_xz(2.0, 0.0);
+            let h = atan2(target[0] - at[0], target[1] - at[1]);
+            let mut app = make_app("chase", 60.0, 13.0, at, h);
+            app.driving_mut().unwrap().get_out(&land);
+            for f in 0..=24 {
+                app.advance(f as f64 / 60.0, &idle);
+            }
+            snap("on-foot", &mut app);
+        }
+
+        // 7. At night (site 3, winter night with headlights and glowing boards).
+        {
+            let ramp = &ramps[3];
+            let at = ramp.world_xz(-44.0, 0.0);
+            let mut app = make_app("chase", 60.0, 0.0, at, ramp.heading);
+            for f in 0..=24 {
+                app.advance(f as f64 / 60.0, &idle);
+            }
+            snap("night", &mut app);
+        }
+
+        // 8. In summer (site 2 Girdwood valley, raked earth with timber edges).
+        {
+            let ramp = &ramps[2];
+            let at = ramp.world_xz(-44.0, 0.0);
+            let mut app = make_app("chase", 180.0, 13.0, at, ramp.heading);
+            for f in 0..=24 {
+                app.advance(f as f64 / 60.0, &idle);
+            }
+            snap("summer", &mut app);
+        }
+    }
+}
+
 pub fn plough(args:&[String]) {
     use guns_core::{Quat,V3,v3,units::deg};
     let dir=args.first().expect("guns plough OUT [tv|mac] [day|dusk|night|snow] [scene]");
@@ -275,7 +440,7 @@ pub fn plough(args:&[String]) {
             ] {
                 if args.get(3).is_some_and(|s| !s.split(',').any(|v| v==scene)) { continue }
                 let save=if scene=="seat" { "about cockpit" } else { "about chase" };
-                let mut app=App::new(Box::new(land.clone()),format!("begun yes\nover alaska-drive\n{save}\n").as_bytes(),false);
+                let mut app=App::new(Box::new(land.clone()),crate::player::known(&format!("begun yes\nover alaska-drive\n{save}\n")).as_bytes(),false);
                 app.set_shape(size);
                 let mut w=Wheels::free_drive(&land,None);
                 (w.sky.hour,w.sky.day,w.sky.phase)=(hour,60.,if light=="snow" {7.5} else {0.});
@@ -341,7 +506,7 @@ pub fn sledding(args:&[String]) {
                 ("split",[-9540.,51664.],-90.),
             ] {
                 if !show(3,shot) {continue}
-                let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nabout chase\n",false);
+                let mut app=App::new(Box::new(land.clone()),crate::player::known("begun yes\nover alaska-drive\nabout chase\n").as_bytes(),false);
                 app.set_shape(size);
                 let mut w=Wheels::free_drive(&land,None);
                 (w.sky.hour,w.sky.day,w.sky.phase)=(hour,if light=="summer" {185.}else{60.},0.15);
@@ -397,7 +562,7 @@ pub fn sledding(args:&[String]) {
             }
             if light=="summer" || !show(3,"slab") {continue}
             for second in 0..=11 {
-                let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nabout chase\n",false);
+                let mut app=App::new(Box::new(land.clone()),crate::player::known("begun yes\nover alaska-drive\nabout chase\n").as_bytes(),false);
                 app.set_shape(size);
                 let mut w=Wheels::free_drive(&land,None);
                 (w.sky.hour,w.sky.day,w.sky.phase)=(hour,60.,0.15);

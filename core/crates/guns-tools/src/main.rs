@@ -15,6 +15,7 @@
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
 //! `guns inbox [FOLDER] [QUESTIONS.tsv]` checks the mail of a campaign, and `guns inbox pictures OUT` draws it; see inbox.rs.
 //! `guns day FOLDER [WIDTHxHEIGHT] [DEVICE]` goes through the first day from door to door; see day.rs.
+//! `guns dials FOLDER [WIDTHxHEIGHT] [FILTER]` draws close-up panel verification sheets for all five cockpits; see dials.rs.
 //! `guns front FOLDER [WIDTHxHEIGHT] [DEVICE]` draws where the game opens; see day.rs.
 //! `guns traffic NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws other people's aircraft over Alaska; see traffic.rs.
 //! `guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]` flies the rejoin for two on one display; see pair.rs.
@@ -40,6 +41,9 @@ mod back;
 mod cars;
 mod cub;
 mod day;
+mod dials;
+mod derby_cast;
+mod fire;
 mod fly;
 mod helo;
 mod home;
@@ -62,17 +66,20 @@ mod foot;
 mod props;
 mod quad;
 mod race;
+mod raid_cast;
 mod tow;
 mod nordo;
 mod push;
 mod offscreen;
 mod picture;
+mod shade;
 mod sky;
 mod shootout;
 mod space;
 mod timing;
 mod traffic;
 mod trainer;
+mod trees;
 mod world;
 
 use guns_core::{Frame, Quat, units::deg, v3};
@@ -112,6 +119,8 @@ fn main() {
         Some("plough") => stages::plough(&args[1..]),
         Some("sledding") => stages::sledding(&args[1..]),
         Some("rough") => stages::rough(&args[1..]),
+        Some("fire") => fire::run(&args[1..]),
+        Some("jumps") => stages::jumps(&args[1..]),
         Some("strip") => strip::run(&args[1..]),
         Some("karting") => karting::run(&args[1..]),
         Some("rally") => drive::rally(&args[1..]),
@@ -119,6 +128,7 @@ fn main() {
         Some("props") => props::run(&args[1..]),
         Some("quad") => quad::run(&args[1..]),
         Some("race") => race::run(&args[1..]),
+        Some("raid-cast") => raid_cast::run(&args[1..]),
         Some("shootout") => shootout::run(&args[1..]),
         Some("space") => space::run(&args[1..]),
         Some("errands") => foot::errands(&args[1..]),
@@ -130,6 +140,8 @@ fn main() {
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
         Some("day") => day::run(&args[1..]),
+        Some("dials") => dials::run(&args[1..]),
+        Some("derby-cast") => derby_cast::run(&args[1..]),
         Some("front") => day::front(&args[1..]),
         Some("inbox") => inbox::run(&args[1..]),
         Some("helo") => helo::run(&args[1..]),
@@ -148,6 +160,8 @@ fn main() {
         Some("metalfx") => metalfx::run(&args[1..]),
         Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
+        Some("shade") => shade::run(&args[1..]),
+        Some("trees") => trees::run(&args[1..]),
         _ => {
             eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns projector FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns wing FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);

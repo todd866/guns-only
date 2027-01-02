@@ -427,6 +427,8 @@ impl HeloFlight {
         let h = &self.helo;
         let beneath = self.beneath(land);
         let near = 1.0 - smoothstep(h.height, 4.0, 28.0);
+        let eng_on = [h.engines[0] && h.fuel > 0.0, h.engines[1] && h.fuel > 0.0];
+        let ng = (0.62 + 0.36 * h.torque().clamp(0.0, 1.1)) as f32;
         JetFrame {
             id: PLAYER,
             kind: if self.sortie.job == Job::Gunship { JetKind::Gunship } else { JetKind::Heron },
@@ -443,13 +445,21 @@ impl HeloFlight {
             // The lever in the pilot's left hand, and the torque it is taking.
             throttle: h.servos.collective,
             power: h.torque(),
+            running: if eng_on[0] || eng_on[1] { 1.0 } else { 0.0 },
             surfaces: Surfaces {
                 // The cyclic, for the hand that holds it: forward, and left against right.
                 tail: [-h.servos.pitch as f32; 2],
                 aileron: [h.servos.roll as f32, -h.servos.roll as f32],
                 rudder: [-h.servos.yaw as f32; 2],
+                brake: h.servos.brakes as f32,
                 gear: 1.0,
+                engines_out: [!eng_on[0], !eng_on[1]],
                 rotors: self.rotors(near, |at| beneath.under(at).height),
+                ..Default::default()
+            },
+            dials: guns_core::frame::Dials {
+                rpm: [if eng_on[0] { ng } else { 0.0 }, if eng_on[1] { ng } else { 0.0 }],
+                fuel: (h.fuel / guns_core::units::LB) as f32,
                 ..Default::default()
             },
             alive: self.crashed.is_none(),
@@ -488,6 +498,8 @@ impl HeloFlight {
             },
             snow_deep: f32::from(u8::from(self.sortie.deep)),
             snow_in: smoothstep(self.front, 1.0, 9.0) as f32,
+            sas: self.steadying().1,
+            hoist_armed: self.pickup.is_some() || !self.winch.stowed(),
         }
     }
 }

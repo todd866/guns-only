@@ -54,7 +54,17 @@ fn glass_mirror(nv: f32, straight_on: f32) -> f32 {
   // Shift the reflected gold toward copper as the coated canopy turns away from the eye.
   let film = jets[in.jet].coat.w * (1.0 - nv);
   let tint = mix(p.tone, vec3f(1.0, 0.54, 0.22), film);
-  var light = sky_mirror(reflect(-v, n), 0.02) * tint * pane_mirror(nv, p);
+  let back = reflect(-v, n);
+  var seen = sky_mirror(back, 0.02);
+  if (in.material == HUD_GLASS) {
+    // This pane leans toward the seat: what it throws back to the eye is the pilot and the headrest. Sky shows above them only.
+    let world = jets[in.jet].world;
+    let b = mat3x3f(world[0].xyz, world[1].xyz, world[2].xyz) * back;
+    let up = jets[in.jet].up.xyz;
+    let inside = (in.sun * saturate(dot(up, frame.sun.xyz)) + sky_light(up)) * 0.05;
+    seen = mix(inside, seen, max(smoothstep(0.35, 0.65, b.y), smoothstep(0.0, 0.3, b.z)));
+  }
+  var light = seen * tint * pane_mirror(nv, p);
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let polish = steady(0.10, dpdx(n), dpdy(n));
   light += min(shine(n, v, frame.sun.xyz, polish, p.tone * p.least), vec3f(4.0)) * in.sun * lit;
@@ -77,7 +87,7 @@ fn cockpit_seen_in(b: vec3f) -> f32 {
 @fragment fn fs_canopy(in: Lit) -> @location(0) vec4f {
   let n = glass_facing(in);
   let d = normalize(in.p);
-  let mirror = glass_mirror(saturate(-dot(n, d)), 0.06);
+  let mirror = glass_mirror(max(saturate(-dot(n, d)), 0.24), 0.055);
   let back = reflect(d, n);
   let world = jets[in.jet].world;
   let b = mat3x3f(world[0].xyz, world[1].xyz, world[2].xyz) * back;
@@ -86,9 +96,17 @@ fn cockpit_seen_in(b: vec3f) -> f32 {
   let inside = (sun * saturate(dot(up, frame.sun.xyz)) + sky_light(up)) * cockpit_seen_in(b);
   // The bright rim of the sky just above the sills is what shows best.
   let seen = mix(inside, sky_mirror(back, 0.1), smoothstep(-0.06, 0.12, b.y));
-  let streak = min(shine(n, -d, frame.sun.xyz, 0.24, vec3f(0.05)), vec3f(0.30)) * sun;
+  // A small bright sun in the glass, and round it the haze of fine scratches, which ends softly.
+  let haze = shine(n, -d, frame.sun.xyz, 0.30, vec3f(0.05)).g;
+  let spark = shine(n, -d, frame.sun.xyz, 0.11, vec3f(0.05)).g;
+  let streak = (0.13 * haze / (haze + 0.35) + 0.9 * spark / (spark + 4.0)) * sun;
   let toward = saturate(dot(d, frame.sun.xyz));
-  let dust = sun * (0.012 * pow(toward, 24.0) + 0.10 * pow(toward, 700.0));
+  // Keep the forward windscreen clear of grazing nose-tip artifacts while preserving side sill edge dust.
+  let low_nose = smoothstep(-0.01, -0.09, b.y) * smoothstep(0.42, 0.16, abs(b.x)) * smoothstep(0.55, 0.85, b.z);
+  let edge_band = smoothstep(0.24, -0.02, b.y) * smoothstep(0.32, 0.72, abs(b.x)) * smoothstep(0.90, 0.55, abs(b.z));
+  let dust = sun * (0.012 * pow(toward, 24.0) + 0.10 * pow(toward, 700.0))
+           + (sun * 0.016 + sky_light(up) * 0.014) * edge_band;
+  let fade = 1.0 - 0.85 * low_nose;
   // The eye makes more of a reflection than a screen does, so it is drawn at twice its strength.
-  return vec4f(seen * mirror * 2.0 + streak + dust, 0.05 + mirror * 0.8);
+  return vec4f((seen * mirror * 2.0 + streak + dust) * fade, (0.05 + mirror * 0.8 + edge_band * 0.018) * fade);
 }

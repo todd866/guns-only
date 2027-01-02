@@ -39,6 +39,14 @@ pub struct Scene {
     buffer_views: Vec<View>,
     #[serde(default)]
     extensions_required: Vec<String>,
+    #[serde(default)]
+    pub extras: SceneExtras,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneExtras {
+    pub shade_fingerprint: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +112,13 @@ pub struct Attributes {
     pub normal: usize,
     #[serde(rename = "TEXCOORD_0")]
     pub uv: Option<usize>,
+    #[serde(rename = "_SHADE")]
+    pub shade: Option<usize>,
+    /// Daylight: see `shade::daylight`.
+    #[serde(rename = "_SEEN")]
+    pub seen: Option<usize>,
+    #[serde(rename = "_SECOND")]
+    pub second: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -183,6 +198,19 @@ impl<'a> Glb<'a> {
 
     pub fn directions(&self, accessor: usize) -> Result<Vec<V3>, ModelError> {
         Ok(self.floats::<3>(accessor)?.into_iter().map(|[x, y, z]| v3(x as f64, y as f64, z as f64)).collect())
+    }
+
+    pub fn bytes(&self, accessor: usize) -> Result<Vec<u8>, ModelError> {
+        self.rows(accessor, U8, "SCALAR", 1, |b| b[0])
+    }
+
+    /// Four small numbers with a sign for each corner.
+    pub fn quads(&self, accessor: usize) -> Result<Vec<[i8; 4]>, ModelError> {
+        self.rows(accessor, I8, "VEC4", 4, |b| [b[0] as i8, b[1] as i8, b[2] as i8, b[3] as i8])
+    }
+
+    pub(crate) fn component_type(&self, accessor: usize) -> Option<u32> {
+        self.scene.accessors.get(accessor).map(|a| a.component_type)
     }
 
     pub fn indices(&self, accessor: usize) -> Result<Vec<u32>, ModelError> {

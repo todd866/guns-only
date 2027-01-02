@@ -32,7 +32,7 @@ impl Mesh<'_> {
                 let along = at(i,(j+1).min(rows))-at(i,j.saturating_sub(1));
                 let normal = across.cross(along).unit();
                 let uv = [ink as f32/4096.,972./4096.];
-                self.corners.push(Corner { pos:at(i,j)*0.001, normal, uv, owner:[self.part,0,0,0] });
+                self.corners.push(Corner { pos:at(i,j)*0.001, normal, uv, owner:[self.part,0,0,0], seen:[0;4], second:[0;4] });
                 if i<n && j<rows {
                     let (a,b,c,d) = (index(i,j),index(i+1,j),index(i+1,j+1),index(i,j+1));
                     self.indices.extend([a,b,c,a,c,d]);

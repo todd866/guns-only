@@ -1,6 +1,7 @@
 //! Draws what [`guns_life`] says is there: vehicles, birds, animals and people, their shadows, and
 //! dust, smoke and spray.
 
+mod blaze;
 mod coachlight;
 pub use coachlight::MirrorRoad;
 mod folds;
@@ -51,10 +52,10 @@ fn glazing(shape: Shape) -> bool {
 impl Rival {
     // Reserve visible solid parts after traffic has chosen its final models.
     // Keep glass in its normal pass so the interior shows through the windows.
-    fn separate(&self, chosen: &[u16], counts: &mut [u32; KINDS * 2]) {
+    fn separate(&self, chosen: &[u16], counts: &mut [u32; KINDS * TIERS]) {
         if self.opacity >= 1. { return; }
         for &k in &chosen[self.parts.clone()] {
-            if k != u16::MAX && !glazing(Shape::ALL[k as usize / 2]) {
+            if k != u16::MAX && !glazing(Shape::ALL[k as usize / TIERS]) {
                 counts[k as usize] -= 1;
             }
         }
@@ -67,12 +68,12 @@ impl Rival {
 
 #[test]
 fn overlap_separates_only_visible_rival_solids() {
-    let shell = Shape::RallyCar as u16 * 2;
-    let glass = Shape::RallyGlass as u16 * 2;
-    let far = shell+1;
+    let shell = Shape::RallyCar as u16 * TIERS as u16;
+    let glass = Shape::RallyGlass as u16 * TIERS as u16;
+    let far = shell + (TIERS as u16 - 1);
     // Other traffic can use the very same model on either side of the rival.
     let chosen = [shell, shell, u16::MAX, glass, far, far, glass];
-    let mut counts = [0; KINDS * 2];
+    let mut counts = [0; KINDS * TIERS];
     for &k in &chosen {
         if k != u16::MAX { counts[k as usize] += 1; }
     }
@@ -141,9 +142,12 @@ struct Span {
     count: u32,
 }
 
+const TIERS: usize = 3;
+
 struct Kind {
-    /// Near, then far.
-    spans: [Span; 2],
+    /// Near, middle, then far. Models without a separate middle form share `far`.
+    spans: [Span; TIERS],
+    has_mid: bool,
     reach: f32,
     shade: [Block; 2],
 }
@@ -206,7 +210,7 @@ pub struct Life {
     /// Those in the car parks: see land/parked.rs.
     pub(crate) parked: Vec<Body>,
     /// Rows of each model in `ones`.
-    batches: [(u32, u32); KINDS * 2],
+    batches: [(u32, u32); KINDS * TIERS],
     rows: Vec<One>,
     shade_rows: Vec<Shade>,
     ball_rows: Vec<Ball>,
@@ -227,13 +231,19 @@ impl Life {
         let kinds = Shape::ALL
             .map(|shape| {
                 let m = models::model_at(shape, gpu.quality.detail);
-                let spans = [&m.near, &m.far].map(|solid| {
+                let mut push_solid = |solid: &guns_models::living::shape::Solid| {
                     let (base, first) = (corners.len() as u32, indices.len() as u32);
                     corners.extend_from_slice(&solid.corners);
                     indices.extend(solid.indices.iter().map(|i| i + base));
                     Span { first, count: solid.indices.len() as u32 }
-                });
-                Kind { spans, reach: m.reach, shade: m.shade }
+                };
+                let near = push_solid(&m.near);
+                let far = push_solid(&m.far);
+                let (mid, has_mid) = match m.mid.as_ref() {
+                    Some(mid) => (push_solid(mid), true),
+                    None => (far, false),
+                };
+                Kind { spans: [near, mid, far], has_mid, reach: m.reach, shade: m.shade }
             })
             .into();
         let room = |label, size: usize| {
@@ -301,7 +311,7 @@ impl Life {
             chosen: Vec::with_capacity(BODIES),
             passing: passing::Traffic::default(),
             parked: Vec::new(),
-            batches: [(0, 0); KINDS * 2],
+            batches: [(0, 0); KINDS * TIERS],
             rows: Vec::with_capacity(BODIES),
             shade_rows: Vec::with_capacity(SHADES+MARKS),
             ball_rows: Vec::with_capacity(PUFFS),
@@ -416,21 +426,28 @@ impl Life {
 
         // Count the bodies of each model, then lay them out side by side.
         self.chosen.clear();
-        let mut counts = [0u32; KINDS * 2];
+        let mut counts = [0u32; KINDS * TIERS];
         for b in &self.bodies {
             let kind = &self.kinds[b.shape as usize];
-            let away = (b.at - eye).length();
-            let limit = if b.shape == Shape::TruckBed {
-                if rich { 52.0 } else { 28.0 }
-            } else if b.shape == Shape::Person && b.pose[1]<=-4. && !rich {
-                // At driving height the cuff and face are subpixel by here.
-                22.
-            } else if b.shape == Shape::Explorer {
-                explorer_distance(rich)
+            let away = (b.at - eye).length() as f32;
+            let tier = if kind.has_mid {
+                let near_limit = (kind.reach * if rich { 14.0 } else { 8.0 }).max(if rich { 55.0 } else { 32.0 }) * b.scale;
+                let mid_limit = (kind.reach * if rich { 45.0 } else { 30.0 }).max(if rich { 280.0 } else { 190.0 }) * b.scale;
+                if away <= near_limit { 0 } else if away <= mid_limit { 1 } else { 2 }
             } else {
-                kind.reach * if rich { 60.0 } else { 35.0 }
+                let limit = if b.shape == Shape::TruckBed {
+                    if rich { 52.0 } else { 28.0 }
+                } else if b.shape == Shape::Person && b.pose[1]<=-4. && !rich {
+                    // At driving height the cuff and face are subpixel by here.
+                    22.
+                } else if b.shape == Shape::Explorer {
+                    explorer_distance(rich)
+                } else {
+                    kind.reach * if rich { 60.0 } else { 35.0 }
+                };
+                if away > limit * b.scale { 2 } else { 0 }
             };
-            let which = b.shape as usize * 2 + (away as f32 > limit * b.scale) as usize;
+            let which = b.shape as usize * TIERS + tier;
             let seen = sight.shows(b.at, (kind.reach * b.scale) as f64);
             self.chosen.push(if seen { which as u16 } else { u16::MAX });
             counts[which] += seen as u32;
@@ -439,7 +456,7 @@ impl Life {
         let parked = self.parked.iter().map(|b| {
             let kind = &kinds[b.shape as usize];
             let far = (b.at - eye).length() as f32 > if rich { 45.0 } else { 20.0 };
-            (*b, if sight.shows(b.at, (kind.reach * b.scale) as f64) { b.shape as u16 * 2 + u16::from(far) } else { u16::MAX })
+            (*b, if sight.shows(b.at, (kind.reach * b.scale) as f64) { b.shape as u16 * TIERS as u16 + if far { 2 } else { 0 } } else { u16::MAX })
         });
         self.passing.prepare(&self.bodies, &mut self.chosen, &mut counts, eye, rich, parked);
         self.rival.separate(&self.chosen, &mut counts);
@@ -480,7 +497,7 @@ impl Life {
                         if opacity < 1. { opacity-1. } else { (18.0 * gap) as f32 }],
                 };
                 if opacity < 1. && !glazing(b.shape) {
-                    let span = self.kinds[*which as usize / 2].spans[*which as usize % 2];
+                    let span = self.kinds[*which as usize / TIERS].spans[*which as usize % TIERS];
                     let start = self.rows.len() as u32;
                     self.rows.push(row);
                     if let Some((last,_,end)) = self.rival_draws.last_mut()
@@ -588,7 +605,7 @@ impl Life {
             if fade > 0. && sight.shows(shell.at,3.) && self.rows.len()+self.ghost.len() <= BODIES {
                 for (b,_) in &self.ghost {
                     let kind = &self.kinds[b.shape as usize];
-                    let span = kind.spans[usize::from(distance > 60.)];
+                    let span = kind.spans[if distance > 60. { 2 } else { 0 }];
                     let row = self.rows.len() as u32;
                     let [x,y,z] = (b.at-eye).to_f32();
                     let q = b.turn;
@@ -639,7 +656,7 @@ impl Life {
         let mut cost = (0,0);
         for (k,&(first,end)) in self.batches.iter().enumerate() {
             if end > first {
-                cost.0 += self.kinds[k/2].spans[k%2].count as usize / 3 * (end-first) as usize;
+                cost.0 += self.kinds[k / TIERS].spans[k % TIERS].count as usize / 3 * (end-first) as usize;
                 cost.1 += 1;
             }
         }
@@ -650,8 +667,8 @@ impl Life {
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.set_vertex_buffer(1, self.ones.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (k, (first, end)) in self.batches.iter().enumerate().filter(|(k, _)| Shape::ALL[k / 2].is_flat() == flat && glazing(Shape::ALL[k / 2]) == glass) {
-            let span = self.kinds[k / 2].spans[k % 2];
+        for (k, (first, end)) in self.batches.iter().enumerate().filter(|(k, _)| Shape::ALL[k / TIERS].is_flat() == flat && glazing(Shape::ALL[k / TIERS]) == glass) {
+            let span = self.kinds[k / TIERS].spans[k % TIERS];
             if end > first {
                 pass.draw_indexed(span.first..span.first + span.count, 0, *first..*end);
             }
@@ -705,8 +722,8 @@ impl Life {
             }
         }
         if !self.ghost_draws.is_empty() || [Shape::PloughGlass,Shape::TruckGlass,Shape::RallyGlass,Shape::NorthGlass,Shape::SaloonGlass,Shape::TourGlass].iter().any(|shape| {
-            let start = *shape as usize * 2;
-            self.batches[start..start+2].iter().any(|(first,end)| end > first)
+            let start = *shape as usize * TIERS;
+            self.batches[start..start + TIERS].iter().any(|(first,end)| end > first)
         }) {
             pass.set_pipeline(&self.glazing);
             pass.set_bind_group(1, self.shadow_views.first().map_or(&self.reflection, |(_,group)| group), &[]);

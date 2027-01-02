@@ -434,6 +434,9 @@ pub struct Space {
     /// Whether this session was opened as couch co-op (2–4 split-screen pods).
     pub coop: bool,
     local_pad: [LocalPad; PLACES],
+    /// Whoever plays knows how a pod is flown from another day: no line says it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) taught: bool,
     pub(super) devices: [guns_core::Device; PLACES],
     pub kind: SpaceKind,
     pub contract: Option<Contract>,
@@ -729,6 +732,8 @@ impl Space {
             pods,
             coop,
             local_pad: [LocalPad::Ready; PLACES],
+            #[cfg(not(target_arch = "wasm32"))]
+            taught: false,
             devices: [guns_core::Device::Pad; PLACES],
             kind,
             contract: None,

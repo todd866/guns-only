@@ -296,14 +296,18 @@ fn street_return(p: vec3f, ray: vec3f, behind: vec3f, sun: vec3f, blur: f32) -> 
 
 fn roadside(ray: vec3f, sky: vec3f, blur: f32, distance: f32, mirror: bool) -> vec3f {
   let up = sky_light(vec3f(0.0, 1.0, 0.0));
-  let ground = mix(ambient[9].rgb, up * vec3f(0.053,0.064,0.082), 0.56 + 0.38 * frame.road.x);
+  let white = frame.white.z;
+  let ground = mix(mix(ambient[9].rgb, up * vec3f(0.053,0.064,0.082), 0.56 + 0.38 * frame.road.x), up * vec3f(0.80,0.84,0.90), 0.85 * white);
   var ridge = 0.045;
   var shoulder = 0.;
   var trees = vec2f(0.0);
   if (road_view.header.x > 0.0 && distance < 23.0 && abs(ray.y) < 0.9999) {
     let f = atan2(ray.x, ray.z) * 40.743665 + 256.0;
     let i = u32(f);
-    let line = mix(road_view.skyline[i & 255u], road_view.skyline[(i + 1u) & 255u], fract(f));
+    // Smooth over three bearings: hills have no steps in them.
+    let part = fract(f);
+    let line = mix(road_view.skyline[i & 255u], road_view.skyline[(i + 1u) & 255u], 0.25 + 0.5 * part) * 0.5
+      + mix(road_view.skyline[(i + 255u) & 255u], road_view.skyline[(i + 2u) & 255u], part) * 0.5;
     let near = 1.0 - smoothstep(14.0, 23.0, distance);
     ridge = mix(ridge, max(line.x,0.), near);
     shoulder = line.w;
@@ -327,14 +331,14 @@ fn roadside(ray: vec3f, sky: vec3f, blur: f32, distance: f32, mirror: bool) -> v
     let snow = smoothstep(band.xy-0.025,band.xy+0.025,vec2f(ray.y+breakup));
     let stone = mix(vec3f(0.14,0.149,0.17),vec3f(0.38,0.44,0.52),haze);
     let ice = vec3f(0.78,0.87,0.99)*(0.65+0.67*folds+0.14*needles);
-    let peaks = light*mix(stone*(0.72+0.54*folds),ice,snow.x);
+    let peaks = light*mix(stone*(0.72+0.54*folds),ice,max(snow.x,white*smoothstep(0.30,0.62,folds)));
     let range = mix(peaks,sky,smoothstep(ridge-soft,ridge+soft,ray.y));
     let heath = mix(vec3f(0.101,0.168,0.055),vec3f(0.364,0.182,0.042),band.z);
-    let slope = mix(heath*(0.61+0.78*folds+0.22*needles),ice,max(snow.y,band.w));
+    let slope = mix(heath*(0.61+0.78*folds+0.22*needles),ice,max(max(snow.y,band.w),0.88*white));
     let hill = mix(light*slope,range,smoothstep(shoulder-soft,shoulder+soft,ray.y));
     let tint = mix(vec3f(0.032,0.081,0.053),vec3f(0.47,0.19,0.019),saturate(trees.y));
     let leaf = tint*(0.55+folds+0.56*needles+0.48*smoothstep(0.,0.3,ray.y));
-    let forest = light*mix(leaf,ice,band.w*0.38);
+    let forest = light*mix(leaf,ice,max(band.w,white)*0.38);
     let crown = smoothstep(0.,soft,trees.x)*smoothstep(-soft,soft,trees.x+0.035*needles-ray.y);
     let valley = mix(hill,forest,crown);
     let verge = mix(ground,light*slope,0.78);
@@ -480,6 +484,9 @@ fn mirror_road(p: vec3f, ray: vec3f, behind: vec3f, sun: vec3f, blur: f32) -> ve
   if (RICH) { stones = (grit(pos*3.8)-0.5)*(1.-smoothstep(0.055,0.26,pixel)); }
   color *= 1.+select(0.15,0.41,loose)*patches+0.34*stones;
   color *= 1.-track*select(0.16,0.39,loose);
+  // A ploughed road keeps a grey film of snow, worn away where the wheels run.
+  let white = frame.white.z;
+  color = mix(color,vec3f(0.47,0.49,0.52),white*saturate(0.60-0.50*track+0.55*patches));
   if (loose) {
     let lip = smoothstep(w-0.64-pixel,w,abs(hit.x));
     color = mix(color,vec3f(0.145,0.096,0.048)*(1.+patches*0.7),lip);
@@ -513,7 +520,7 @@ fn mirror_road(p: vec3f, ray: vec3f, behind: vec3f, sun: vec3f, blur: f32) -> ve
   // Break the hard cut at the edge with a rubbed gravel shoulder.
   // Its texture follows the same plane as the actual lane.
   let gap = abs(hit.x)-w;
-  let dirt = mix(vec3f(0.113,0.089,0.061),vec3f(0.29,0.201,0.095),0.5+patches);
+  let dirt = mix(mix(vec3f(0.113,0.089,0.061),vec3f(0.29,0.201,0.095),0.5+patches),vec3f(0.74,0.77,0.81),0.9*white);
   let bank = light*dirt*(1.+0.52*stones)*(1.-0.41*rain);
   let grass = smoothstep(0.13,1.45+pixel,gap+patches*0.68);
   let edge = mix(bank,behind,grass);
@@ -967,6 +974,8 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
     let ray = select(reflect(v,n),n,towing);
     let blur = clamp(sqrt(spread),0.008,0.046);
     var view = roadside(ray,sky_mirror(ray,0.016),blur,length(in.p),true);
+    // Falling snow hides the hills and the sky behind the truck as it does those ahead.
+    if (frame.white.x > 0.) { view = through_snow(view, ray * 4000.); }
     view = street_return(in.p,ray,view,in.sun,blur);
     let twilight = mix(vec3f(0.002,0.004,0.008),vec3f(0.018,0.038,0.084),smoothstep(0.015,0.16,ray.y));
     view = max(view,twilight*driving_dark());
@@ -989,12 +998,17 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
   }
   if (in.stuff == INSIDE || in.stuff == TUBE || in.stuff == SUEDE || in.stuff == FASCIA || in.stuff == DIAL || in.stuff == SPOKE || in.stuff == GAUNTLET || in.stuff == CUFF || in.stuff == DOOR_PAD || in.stuff == LOUVRE || in.stuff == BEZEL) {
     // Under a roof neither the sun nor the sky is seen, and what light there is comes from all round.
-    // Tubes are a little warmer than the day.
+    // Deep cabin shade warms slightly and never crushes to pure black; tubes stay self-lit at night.
+    let sky_open = in.color.a;
+    let warm_shade = mix(vec3f(1.16, 1.02, 0.84), vec3f(1.0), sky_open);
+    let ao = 0.18 + 0.82 * sky_open;
+    let shade_tint = warm_shade * ao;
     let lamps = dot(sky_light(vec3f(0.0, 1.0, 0.0)), vec3f(0.30, 0.50, 0.20)) * vec3f(1.04, 1.0, 0.92);
-    let cabin = lamps + driving_dark() * vec3f(0.11,0.13,0.17);
-    var light = select(albedo * cabin * in.color.a * (0.88 + 0.12 * n.y), albedo * 6.0 * max(lamps.g, 0.15), in.stuff == TUBE);
+    let cabin = lamps + driving_dark() * vec3f(0.11, 0.125, 0.155);
+    let shaded_cabin = cabin * shade_tint;
+    var light = select(albedo * shaded_cabin * (0.88 + 0.12 * n.y), albedo * 6.0 * max(lamps.g, 0.15), in.stuff == TUBE);
     if (in.stuff == LOUVRE) {
-      light = cabin*vent(in.local,footprint,v);
+      light = shaded_cabin * vent(in.local, footprint, v);
     }
     if (in.stuff == DOOR_PAD) {
       let p = in.local;
@@ -1013,7 +1027,7 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
       let edge = 1.-saturate(abs(dot(n,v)));
       let sheen = vec3f(0.035,0.054,0.082)*(top+edge*edge)*(1.-seal);
       let stitch = vec3f(0.28,0.197,0.098)*thread*seam*detail;
-      light = cabin*(mix(pad,vec3f(0.009,0.012,0.016),seal)+sheen+stitch)
+      light = shaded_cabin*(mix(pad,vec3f(0.009,0.012,0.016),seal)+sheen+stitch)
             + in.sun*pad*backlight*0.24*(1.-seal);
     }
     if (in.stuff == CUFF) {
@@ -1027,7 +1041,9 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
       let seam = 1.-smoothstep(0.,0.009+px,abs(p.z-0.89));
       let panel = mix(mix(base,vec3f(0.80,0.068,0.009),stripe),vec3f(0.68,0.70,0.65),trim);
       let rim = 1.-saturate(abs(dot(n,v)));
-      light = cabin*(panel*(0.66+0.40*n.y)*(1.+0.20*weave-0.42*seam)+vec3f(0.052,0.069,0.093)*rim*rim);
+      light = shaded_cabin*(panel*(0.66+0.40*n.y)*(1.+0.20*weave-0.42*seam)+vec3f(0.052,0.069,0.093)*rim*rim);
+      // By night only the dials light it, so a bright sleeve is dim like the rest.
+      light *= mix(1.,0.30,driving_dark()*smoothstep(0.08,0.40,max(albedo.r,max(albedo.g,albedo.b))));
     }
     if (in.stuff == GAUNTLET) {
       // Material coordinates stay on the moving hand. Filter the tiny
@@ -1046,7 +1062,7 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
       let base = albedo*(1.+0.65*panel)+vec3f(0.15,0.18,0.21)*knuckle*pad;
       let nap = 1.+0.32*cloth*detail;
       let rim = 1.-saturate(abs(dot(n,v)));
-      light = cabin*((base*nap+piping)*(0.6+0.4*n.y)+vec3f(0.065,0.081,0.098)*rim*rim);
+      light = shaded_cabin*((base*nap+piping)*(0.6+0.4*n.y)+vec3f(0.065,0.081,0.098)*rim*rim);
     }
     if (in.stuff == INSIDE) {
       // Cool light through the screen, a fine kick from the window on
@@ -1060,10 +1076,10 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
       let window = reflect(v,n);
       let bounce = smoothstep(-0.16,0.62,window.y);
       let highlight = max(0.,dot(window,frame.sun.xyz));
-      let sheen = bounce*(0.09+0.29*graze)+0.44*pow(highlight,18.)*saturate(in.sun.g);
+      let sheen = bounce*(0.09+0.29*graze)*ao+0.44*pow(highlight,18.)*saturate(in.sun.g)*smoothstep(0.15,0.6,sky_open);
       light = light*(0.43+0.76*above)
             + daylight*sqrt(albedo)*vec3f(0.61,0.77,1.)*sheen
-            + (daylight+driving_dark()*vec3f(0.09,0.14,0.21))*sqrt(albedo)*edge*0.36;
+            + (daylight+driving_dark()*vec3f(0.09,0.14,0.21))*sqrt(albedo)*edge*0.36*ao;
     }
     if (in.stuff == SUEDE || in.stuff == FASCIA) {
       let wheel = in.stuff == SUEDE;
@@ -1079,10 +1095,10 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
         turns = atan2(p.x,p.y)*17.825354;
         let crown = smoothstep(-0.32,0.84,n.y);
         light *= 0.40+0.62*crown;
-        light += cabin*vec3f(0.024,0.028,0.035)*crown*crown*(1.+nap*detail);
+        light += shaded_cabin*vec3f(0.024,0.028,0.035)*crown*crown*(1.+nap*detail);
         let grazing = 1.-saturate(abs(dot(n,v)));
         let pile = (0.008+0.074*grazing*grazing) * (0.76+0.36*n.y);
-        light += cabin*pile*(1.+detail*nap*0.55);
+        light += shaded_cabin*pile*(1.+detail*nap*0.55);
       } else {
         // The broad curved dash roll catches the windscreen. The
         // instrument hood shades the roll directly behind it.
@@ -1094,7 +1110,7 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
         let band = 1.-smoothstep(0.759,0.844,p.y);
         let sweep = 0.5+0.5*cos(12.*p.x+5.*v.x);
         light *= 1.+weave*0.19*band*(1.-smoothstep(0.001,0.003,pixel));
-        light += cabin*vec3f(0.014,0.024,0.039)*(0.25+sweep)*band;
+        light += shaded_cabin*vec3f(0.014,0.024,0.039)*(0.25+sweep)*band;
         let top = smoothstep(0.816,0.90,p.y);
         let reflected = reflect(v,n);
         let sky = smoothstep(-0.17,0.53,reflected.y);
@@ -1102,7 +1118,7 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
         let grazing = 1.-saturate(abs(dot(v,n)));
         let window = (0.024+0.054*sky+0.052*grazing*grazing)*top;
         let sun = in.sun*saturate(dot(n,frame.sun.xyz))*top*0.014;
-        light += cabin*vec3f(0.58,0.76,1.)*(window+0.027*roll)+sun;
+        light += shaded_cabin*vec3f(0.58,0.76,1.)*(window+0.027*roll)+sun;
         light *= (1.-0.66*hood)*(1.-0.51*shade);
         if (p.z > 0.55) {
           // Broken, low-gloss flock lit through the windscreen. Occlude the
@@ -1113,8 +1129,8 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
           let seal = smoothstep(0.778,0.896,p.z+0.12*p.x*p.x);
           let shadow = (1.-0.72*seal)*(0.36+0.64*smoothstep(0.02,0.12,post));
           let crown = smoothstep(0.558,0.638,p.z);
-          let pad = light*(1.+0.52*grain*fleece)+cabin*vec3f(0.012,0.023,0.037)*sky;
-          light = mix(light,demister(p,footprint,pad,cabin)*shadow,crown);
+          let pad = light*(1.+0.52*grain*fleece)+shaded_cabin*vec3f(0.012,0.023,0.037)*sky;
+          light = mix(light,demister(p,footprint,pad,shaded_cabin)*shadow,crown);
         }
       }
       let thread = 1.-smoothstep(0.0005,0.001+pixel,abs(seam));
@@ -1126,9 +1142,9 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
         let path = abs(fract(turns)-0.5)*0.009-0.00225;
         let lace = 1.-smoothstep(0.00035,0.0009+pixel,abs(abs(seam)-abs(path)));
         let braid = mix(lace,thread*stitch,smoothstep(0.0008,0.002,pixel));
-        light += cabin*vec3f(0.245,0.162,0.072)*braid*detail;
+        light += shaded_cabin*vec3f(0.245,0.162,0.072)*braid*detail;
       } else {
-        light += cabin*vec3f(0.19,0.152,0.11)*thread*stitch*detail;
+        light += shaded_cabin*vec3f(0.19,0.152,0.11)*thread*stitch*detail;
       }
     } else if (in.stuff == SPOKE) {
       // The countersinks sit in the same plane as the stamped spokes.
@@ -1150,13 +1166,13 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
         glint = max(bevel,1.-smoothstep(0.0004,0.0015+px,abs(edge)));
         light *= 0.58+0.42*smoothstep(0.054,0.069,radius);
       }
-      light = light*(0.56+0.66*sky)+cabin*glint*vec3f(0.24,0.29,0.35);
+      light = light*(0.56+0.66*sky)+shaded_cabin*glint*vec3f(0.24,0.29,0.35);
     } else if (in.stuff == BEZEL) {
       // Broad windscreen reflection on satin metal, dark below the lip.
       let ray = reflect(v,n);
       let window = smoothstep(0.08,0.76,ray.y);
       let rim = smoothstep(0.09,0.48,ray.y)*(1.-smoothstep(0.48,0.85,ray.y));
-      light = cabin*albedo*(0.21+0.94*window+1.32*rim);
+      light = shaded_cabin*albedo*(0.21+0.94*window+1.32*rim);
     } else if (in.stuff == DIAL) {
       let q = vec2f(abs(in.local.x+0.36)-0.096,in.local.y-0.805)/0.063;
       light *= 1.-0.73*smoothstep(0.78,1.,length(q));
@@ -1165,7 +1181,8 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
       let sheen = smoothstep(0.29,0.83,q.y+0.27*q.x-0.15*q.x*q.x);
       let glass_arc = 1.-smoothstep(0.,0.078,abs(radius-0.872));
       let wash = smoothstep(0.29,0.47,q.y+0.16*q.x-0.1*v.x);
-      light += cabin*vec3f(0.038,0.059,0.086)*(sheen+arc*(0.56-0.4*q.y));
+      let dial_open = 0.45 + 0.55 * sky_open;
+      light += cabin*dial_open*vec3f(0.038,0.059,0.086)*(sheen+arc*(0.56-0.4*q.y));
       light += vec3f(0.017,0.043,0.061)*glass_arc*(0.48+0.52*wash);
       light += vec3f(0.008,0.018,0.030)*wash*(1.-smoothstep(0.52,1.,radius));
     }
@@ -1212,8 +1229,14 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
   let shade = street_shade(in.p);
   let direct = in.sun*(1.-shade);
   let facing = dot(n, frame.sun.xyz);
-  let sky = sky_light(n) * in.color.a * (1.-0.25*shade);
-  var color = albedo * (direct * max(facing, 0.0) * mix(0.5, 1.0, in.color.a) + sky);
+  let sky_open = in.color.a;
+  // Open outdoor surfaces keep full sky and full direct sunlight. Deep enclosed cavities
+  // (footwells, under dashboards, panel gaps) warm slightly and never crush to pure black.
+  let warm_crevice = mix(vec3f(1.14, 1.01, 0.85), vec3f(1.0), sky_open);
+  let sky_floor = 0.16 + 0.84 * sky_open;
+  let sky = sky_light(n) * sky_floor * warm_crevice * (1.-0.25*shade);
+  let sun_reach = smoothstep(0.0, 0.35, sky_open);
+  var color = albedo * (direct * max(facing, 0.0) * sun_reach + sky);
   if (in.stuff == ROTOR_FACE) {
     // The rotor turns in wheel space. Slots end short of the hat and
     // the outer lip. Fade fine grinding marks before they alias.
@@ -1314,7 +1337,7 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
     let thread = mix(0.65+0.35*seam,1.0+0.13*rib,knit);
     let sheen = 0.19*pow(max(dot(cloth,normalize(frame.sun.xyz-v)),0.),14.0);
     let bounce = sky * (1.0 + 0.46*(cloth.y-n.y));
-    let sunlit = direct * max(dot(cloth,frame.sun.xyz),0.) * mix(0.5,1.0,in.color.a);
+    let sunlit = direct * max(dot(cloth,frame.sun.xyz),0.) * sun_reach;
     let nylon = albedo*(bounce+sunlit)+sqrt(albedo)*sunlit*sheen*(1.0-knit);
     color = mix(color,nylon*thread,detail) + sky * 0.14 * grazing*grazing;
     // One broad band on blue, two narrow ones on orange. Measure on
@@ -1386,9 +1409,9 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
     if (coated) {
       let flake = 0.108 / (1.0 - 0.892*h*h);
       let base = 0.17 * flake * flake * max(facing,0.0);
-      let bounce = 0.10 * smoothstep(-0.5,0.5,ray.y);
+      let bounce = 0.10 * smoothstep(-0.5,0.5,ray.y) * sky_open;
       let sill = mix(0.44,0.87,smoothstep(0.16,0.81,in.local.y));
-      color = (color + sqrt(albedo) * (direct * base + environment * bounce)) * sill;
+      color = (color + sqrt(albedo) * (direct * base * sun_reach + environment * bounce)) * sill;
     }
     var fresnel = mix(mirror, 1.0, select(select(0.0,0.087,lacquer), 0.29, glass));
     if (coated || glass) {
@@ -1428,7 +1451,11 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
       color = color * (0.71 + 0.24*diffuser) + vec3f(1.28, 0.012, 0.004) * min(in.lamps, 1.08) * diffuser;
     }
   }
-  color += albedo * (headlamps(in.p) + strip_light(in.p,n));
+  let night_fill = headlamps(in.p);
+  // Keep direct headlamp beams unattenuated, while deep cabin crevices darken the dim night sky fill.
+  let night_dim = driving_dark() * vec3f(0.018, 0.032, 0.063);
+  let night_beam = max(night_fill - night_dim, vec3f(0.0));
+  color += albedo * (night_beam + night_dim * sky_floor + strip_light(in.p,n));
   if (in.stuff == STAGE_PANEL && dot(in.p,in.p) < 625.) {
     color *= mix(stage_pressing(in.local,footprint),1.,smoothstep(12.,25.,length(in.p)));
   }

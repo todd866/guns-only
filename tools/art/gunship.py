@@ -259,6 +259,7 @@ def build(name,level,draw):
 
 if __name__ == '__main__':
     paint()
-    build("cockpit",0,inside)
+    import gunship_cockpit
+    gunship_cockpit.main()
     for i in range(3):
         build(f'lod{i}',i,outside)

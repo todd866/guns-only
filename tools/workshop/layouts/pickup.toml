@@ -1,0 +1,594 @@
+# 1990s Working Pickup Truck Interior (Kodiak Pickup)
+#
+# Coordinates are in millimetres from the driver's design eye (0, 0, 0) in game-file axes:
+#   +x = left, +y = up, +z = forward.
+# Driver eye in car-floor axes (+X right, +Y up, +Z forward) is (-400, 1460, -220) mm.
+# Transformation: x_file = -X_car - 400, y_file = Y_car - 1460, z_file = Z_car + 220.
+
+[meta]
+name = "pickup_cab"
+description = "1990s working Alaska pickup cab built from the workshop shelf"
+eye_mm = [0, 0, 0]
+eye_car_mm = [-400, 1460, -220]
+camera_pitch_deg = -16.0
+camera_fov_deg = 64.0
+full_tri_budget = 90000
+light_tri_budget = 35000
+max_gap_mm = 22.0
+overlap_tol_mm = 10.0
+shell = "pickup"
+
+# ---- Locators ----
+[[locators]]
+name = "loc_eye"
+at_mm = [0, 0, 0]
+note = "Driver design eye (-0.40, 1.46, -0.22) in car-floor axes"
+
+[[locators]]
+name = "loc_passenger_eye"
+at_mm = [-800, 0, 0]
+note = "Passenger design eye (+0.40, 1.46, -0.22) in car-floor axes"
+
+[[locators]]
+name = "loc_wheel_hub"
+at_mm = [0, -338, 560]
+note = "Steering wheel hub centre, tilted 24 deg toward driver"
+
+[[locators]]
+name = "loc_mirror"
+at_mm = [-190, 145, 654]
+note = "Interior rearview mirror glass centre"
+
+# =============================================================================
+# INSTRUMENT CLUSTER (under curved padded hood, exact driven.rs / works.rs alignment)
+# =============================================================================
+
+[[parts]]
+name = "tachometer"
+part = "round_gauge"
+at_mm = [74, -332, 796]
+dir_deg = [10, 0, 0]
+mount = "shell"
+facing = "eye"
+screen_node = "screen_left"
+needle_node = "needle_rpm"
+[parts.options]
+diameter_mm = 84
+with_needle = true
+glass = true
+mounting_ears = false
+bezel_recipe = "metal_anodised:#2b3038,0.22"
+ring_recipe = "metal_chrome:#d4d8dc,0.08"
+needle_recipe = "paint_gloss:#e84c14,0.1"
+
+[[parts]]
+name = "speedometer"
+part = "round_gauge"
+at_mm = [-74, -332, 796]
+dir_deg = [10, 0, 0]
+mount = "shell"
+facing = "eye"
+screen_node = "screen_main"
+needle_node = "needle_speed"
+[parts.options]
+diameter_mm = 84
+with_needle = true
+glass = true
+mounting_ears = false
+bezel_recipe = "metal_anodised:#2b3038,0.22"
+ring_recipe = "metal_chrome:#d4d8dc,0.08"
+needle_recipe = "paint_gloss:#e84c14,0.1"
+
+[[parts]]
+name = "fuel_gauge"
+part = "round_gauge"
+at_mm = [148, -338, 796]
+dir_deg = [10, -4, 0]
+mount = "shell"
+facing = "eye"
+screen_node = "screen_right"
+needle_node = "needle_fuel"
+[parts.options]
+diameter_mm = 46
+with_needle = true
+glass = true
+mounting_ears = false
+bezel_recipe = "metal_anodised:#2b3038,0.22"
+ring_recipe = "metal_chrome:#d4d8dc,0.08"
+needle_recipe = "paint_gloss:#e84c14,0.1"
+
+[[parts]]
+name = "temp_gauge"
+part = "round_gauge"
+at_mm = [-148, -338, 796]
+dir_deg = [10, 4, 0]
+mount = "shell"
+facing = "eye"
+screen_node = "screen_lower"
+needle_node = "needle_temp"
+[parts.options]
+diameter_mm = 46
+with_needle = true
+glass = true
+mounting_ears = false
+bezel_recipe = "metal_anodised:#2b3038,0.22"
+ring_recipe = "metal_chrome:#d4d8dc,0.08"
+needle_recipe = "paint_gloss:#e84c14,0.1"
+
+[[parts]]
+name = "gear_indicator"
+part = "digital_window"
+at_mm = [0, -336, 796]
+dir_deg = [10, 0, 0]
+mount = "shell"
+facing = "eye"
+screen_node = "screen_upfront_l"
+[parts.options]
+width_mm = 50
+height_mm = 22
+glass = true
+
+[[parts]]
+name = "cluster_warnings"
+part = "warning_strip"
+at_mm = [0, -284, 794]
+dir_deg = [10, 0, 0]
+mount = "shell"
+facing = "eye"
+[parts.options]
+count = 6
+width_mm = 108
+height_mm = 14
+colors = ["#c8261e", "#d88a18", "#2d9846", "#2a7cc4", "#d88a18", "#c8261e"]
+
+# =============================================================================
+# STEERING WHEEL, COLUMN STALKS & IGNITION KEY (exact driven.rs hub & 24 deg tilt)
+# =============================================================================
+
+[[parts]]
+name = "steering_wheel"
+part = "steering_wheel"
+at_mm = [0, -338, 560]
+dir_deg = [24, 0, 0]
+mount = "column_stalks"
+facing = "eye"
+node = "wheel"
+allow_overlap = ["column_stalks"]
+[parts.options]
+style = "truck"
+radius_mm = 190
+
+[[parts]]
+name = "column_stalks"
+part = "column_stalks"
+at_mm = [0, -372, 628]
+dir_deg = [24, 0, 0]
+mount = "shell"
+facing = "eye"
+allow_overlap = ["steering_wheel", "ignition_switch"]
+stalk_left_node = "stalk_left"
+stalk_right_node = "stalk_right"
+
+[[parts]]
+name = "ignition_switch"
+part = "key_switch"
+at_mm = [-46, -386, 628]
+dir_deg = [22, -62, 0]
+mount = "column_stalks"
+facing = "any"
+allow_overlap = ["column_stalks", "steering_wheel"]
+key_node = "ignition_key"
+[parts.options]
+with_key = true
+
+# =============================================================================
+# LEFT DRIVER DASH SWITCHES & VENT
+# =============================================================================
+
+[[parts]]
+name = "vent_driver_left"
+part = "air_vent"
+at_mm = [318, -448, 782]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "eye"
+[parts.options]
+width_mm = 110
+height_mm = 74
+
+[[parts]]
+name = "driver_switch_plate"
+part = "blank_plate"
+at_mm = [292, -534, 782]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "eye"
+allow_overlap = ["headlight_switch", "dash_dimmer", "aux_beacon_switch"]
+[parts.options]
+width_mm = 156
+height_mm = 58
+recipe = "plastic_hard:#22252b,0.28"
+
+[[parts]]
+name = "headlight_switch"
+part = "rotary_selector"
+at_mm = [286, -534, 780]
+dir_deg = [0, 0, 0]
+mount = "driver_switch_plate"
+facing = "eye"
+lettering = "LIGHTS"
+lettering_offset_mm = [0, 2, 22]
+[parts.options]
+positions = 3
+diameter_mm = 28
+angle_deg = -25
+
+[[parts]]
+name = "dash_dimmer"
+part = "thumb_wheel"
+at_mm = [238, -534, 780]
+dir_deg = [0, 0, 0]
+mount = "driver_switch_plate"
+facing = "eye"
+[parts.options]
+diameter_mm = 26
+width_mm = 9
+
+[[parts]]
+name = "aux_beacon_switch"
+part = "toggle_switch"
+at_mm = [338, -534, 780]
+dir_deg = [0, 0, 0]
+mount = "driver_switch_plate"
+facing = "eye"
+lettering = "BEACON"
+lettering_offset_mm = [0, 2, 22]
+[parts.options]
+style = "guarded"
+guard_color = "#c4261e"
+state = -0.3
+
+# =============================================================================
+# CENTRE STACK: TWIN VENTS, 90s RADIO, HEATER CONTROLS, CUP HOLDER, TWO-WAY RADIO
+# =============================================================================
+
+[[parts]]
+name = "vent_center_left"
+part = "air_vent"
+at_mm = [-348, -422, 782]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "eye"
+[parts.options]
+width_mm = 104
+height_mm = 70
+
+[[parts]]
+name = "vent_center_right"
+part = "air_vent"
+at_mm = [-472, -422, 782]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "eye"
+[parts.options]
+width_mm = 104
+height_mm = 70
+
+[[parts]]
+name = "stereo_radio"
+part = "radio_unit"
+at_mm = [-410, -502, 782]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "eye"
+screen_node = "screen_upfront_r"
+[parts.options]
+width_mm = 204
+height_mm = 66
+
+[[parts]]
+name = "hvac_controls"
+part = "heater_controls"
+at_mm = [-410, -580, 782]
+dir_deg = [4, 0, 0]
+mount = "shell"
+facing = "eye"
+[parts.options]
+width_mm = 204
+height_mm = 64
+
+[[parts]]
+name = "dash_cup_holder"
+part = "cup_holder"
+at_mm = [-405, -750, 742]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "eye"
+cup_node = "cup"
+[parts.options]
+cups = 2
+with_cup = true
+
+[[parts]]
+name = "vhf_two_way"
+part = "two_way_radio"
+at_mm = [-630, -716, 775]
+dir_deg = [8, 14, 0]
+mount = "shell"
+facing = "eye"
+
+# =============================================================================
+# PASSENGER DASH: GLOVE BOX, RIGHT VENT, A-PILLAR GRAB HANDLE, GLOVES & MAP
+# =============================================================================
+
+[[parts]]
+name = "glove_box"
+part = "glove_box"
+at_mm = [-865, -552, 782]
+dir_deg = [4, 0, 0]
+mount = "shell"
+facing = "eye"
+[parts.options]
+width_mm = 420
+height_mm = 196
+recipe = "plastic_soft:#927f69,0.32"
+
+[[parts]]
+name = "vent_passenger_right"
+part = "air_vent"
+at_mm = [-1175, -450, 782]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "eye"
+[parts.options]
+width_mm = 112
+height_mm = 76
+
+[[parts]]
+name = "passenger_grab_handle"
+part = "grab_handle"
+at_mm = [-1195, -130, 992]
+dir_deg = [-44, 52, 0]
+mount = "shell"
+facing = "any"
+[parts.options]
+length_mm = 210
+
+[[parts]]
+name = "dash_work_gloves"
+part = "work_gloves"
+at_mm = [-745, -342, 955]
+dir_deg = [0, 18, 0]
+mount = "shell"
+facing = "any"
+
+[[parts]]
+name = "dash_alaska_map"
+part = "folded_map"
+at_mm = [-1020, -344, 965]
+dir_deg = [0, -14, 0]
+mount = "shell"
+facing = "any"
+
+# =============================================================================
+# FLOOR CONTROLS: PEDALS, GEAR LEVER, 4WD RANGE LEVER, HAND BRAKE, MATS, THERMOS
+# =============================================================================
+
+[[parts]]
+name = "driver_pedals"
+part = "pedals"
+at_mm = [-20, -565, 990]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "any"
+pedal_clutch_node = "pedal_clutch"
+pedal_brake_node = "pedal_brake"
+pedal_gas_node = "pedal_gas"
+[parts.options]
+style = "car"
+
+[[parts]]
+name = "floor_shifter"
+part = "gear_lever"
+at_mm = [-355, -758, 520]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "any"
+node = "gear_lever"
+[parts.options]
+style = "floor"
+
+[[parts]]
+name = "range_shifter"
+part = "gear_lever"
+at_mm = [-485, -758, 595]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "any"
+node = "range_lever"
+[parts.options]
+style = "range"
+
+[[parts]]
+name = "parking_brake"
+part = "hand_brake"
+at_mm = [-265, -762, 310]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "any"
+node = "hand_brake"
+[parts.options]
+style = "lever"
+
+[[parts]]
+name = "floor_mat_driver"
+part = "rubber_floor_mat"
+at_mm = [80, -900, 680]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "any"
+[parts.options]
+width_mm = 460
+length_mm = 520
+
+[[parts]]
+name = "floor_mat_passenger"
+part = "rubber_floor_mat"
+at_mm = [-860, -900, 680]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "any"
+[parts.options]
+width_mm = 460
+length_mm = 520
+
+[[parts]]
+name = "cab_thermos"
+part = "thermos"
+at_mm = [-630, -900, 560]
+dir_deg = [0, 28, 0]
+mount = "shell"
+facing = "any"
+allow_overlap = ["floor_mat_passenger"]
+
+# =============================================================================
+# BENCH SEAT, SEAT BELTS & DOOR CARDS
+# =============================================================================
+
+[[parts]]
+name = "bench_seat"
+part = "seat"
+at_mm = [-400, -760, -65]
+dir_deg = [0, 0, 0]
+mount = "shell"
+facing = "any"
+[parts.options]
+style = "truck_bench"
+width_mm = 1520
+
+[[parts]]
+name = "belt_driver"
+part = "seat_belt"
+at_mm = [432, 110, 200]
+dir_deg = [0, 90, 0]
+mount = "shell"
+facing = "any"
+allow_overlap = ["bench_seat", "door_left"]
+[parts.options]
+drop_mm = 780
+
+[[parts]]
+name = "belt_passenger"
+part = "seat_belt"
+at_mm = [-1232, 110, 200]
+dir_deg = [0, -90, 0]
+mount = "shell"
+facing = "any"
+allow_overlap = ["bench_seat", "door_right"]
+[parts.options]
+drop_mm = 780
+
+[[parts]]
+name = "door_left"
+part = "door_card"
+at_mm = [482, -600, 420]
+dir_deg = [0, 90, 0]
+mount = "shell"
+facing = "any"
+allow_overlap = ["belt_driver"]
+[parts.options]
+side = "left"
+length_mm = 1140
+height_mm = 560
+
+[[parts]]
+name = "door_right"
+part = "door_card"
+at_mm = [-1282, -600, 420]
+dir_deg = [0, -90, 0]
+mount = "shell"
+facing = "any"
+allow_overlap = ["belt_passenger"]
+[parts.options]
+side = "right"
+length_mm = 1140
+height_mm = 560
+
+# =============================================================================
+# UPPER CAB: MIRROR, SUN VISORS & WINDSCREEN WIPERS
+# =============================================================================
+
+[[parts]]
+name = "interior_mirror"
+part = "rearview_mirror"
+at_mm = [-190, 145, 654]
+dir_deg = [-5, -8, 0]
+mount = "shell"
+facing = "eye"
+node = "mirror"
+allow_overlap = ["mirror_hanging"]
+[parts.options]
+width_mm = 212
+height_mm = 62
+
+[[parts]]
+name = "mirror_hanging"
+part = "hanging_charm"
+at_mm = [-190, 134, 676]
+dir_deg = [0, 0, 0]
+mount = "interior_mirror"
+facing = "any"
+node = "hanging"
+allow_overlap = ["interior_mirror"]
+
+[[parts]]
+name = "visor_left"
+part = "sun_visor"
+at_mm = [20, 286, 560]
+dir_deg = [-68, 0, 0]
+mount = "shell"
+facing = "any"
+node = "visor_left"
+[parts.options]
+width_mm = 350
+height_mm = 128
+side = "left"
+recipe = "vinyl_coaming:#a49682,0.24"
+
+[[parts]]
+name = "visor_right"
+part = "sun_visor"
+at_mm = [-820, 286, 560]
+dir_deg = [-68, 0, 0]
+mount = "shell"
+facing = "any"
+node = "visor_right"
+[parts.options]
+width_mm = 350
+height_mm = 128
+side = "right"
+recipe = "vinyl_coaming:#a49682,0.24"
+
+[[parts]]
+name = "wiper_driver"
+part = "wiper_arm"
+at_mm = [20, -296, 1265]
+dir_deg = [-38, 0, 5]
+mount = "shell"
+facing = "any"
+node = "wiper_left"
+[parts.options]
+arm_mm = 310
+blade_mm = 380
+
+[[parts]]
+name = "wiper_passenger"
+part = "wiper_arm"
+at_mm = [-540, -296, 1265]
+dir_deg = [-38, 0, 5]
+mount = "shell"
+facing = "any"
+node = "wiper_right"
+[parts.options]
+arm_mm = 310
+blade_mm = 380

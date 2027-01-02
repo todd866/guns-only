@@ -32,22 +32,22 @@ pub const DOORS: [Door; 2] = [
     Door {
         name: "HILLTOP SKI BUS", at: [-32_025.0, -18_635.0], reach: 45.0, gear: 3,
         props: &[
-            (Shape::Bus, [2.0, 6.0], 30.0, CREAM),
-            (Shape::TrailKiosk, [-8.0, -40.0], 180.0, BLUE),
-            (Shape::Person, [-5.6, -37.4], 20.0, RED),
-            (Shape::Person, [-4.2, -38.2], 335.0, ORANGE),
-            (Shape::Car, [34.0, 57.0], 115.0, GREY),
-            (Shape::Pickup, [35.4, 60.0], 115.0, RED),
-            (Shape::Car, [36.8, 63.0], 115.0, BLUE),
-            (Shape::Car, [39.6, 69.0], 115.0, CREAM),
-            (Shape::Pickup, [41.0, 72.0], 115.0, GREY),
+            (Shape::Bus, [-21.0, -8.0], 12.0, CREAM),
+            (Shape::TrailKiosk, [-20.0, -32.0], 180.0, BLUE),
+            (Shape::Person, [-17.6, -29.4], 20.0, RED),
+            (Shape::Person, [-16.2, -30.2], 335.0, ORANGE),
+            (Shape::Car, [13.0, -17.0], 90.0, GREY),
+            (Shape::Pickup, [13.0, -13.8], 90.0, RED),
+            (Shape::Car, [13.0, -10.6], 90.0, BLUE),
+            (Shape::Car, [13.0, -7.4], 90.0, CREAM),
+            (Shape::Pickup, [13.0, -4.2], 90.0, GREY),
         ],
     },
     // Where the road ends, at the top of the car park by the day lodge.
     Door {
         name: "ALYESKA RESORT", at: [2_062.0, -39_140.0], reach: 45.0, gear: 0,
         props: &[
-            (Shape::Bus, [18.0, -14.0], 218.0, CREAM),
+            (Shape::Bus, [-34.0, -4.0], 12.0, CREAM),
             (Shape::TrailKiosk, [13.0, 4.0], 136.0, BLUE),
             (Shape::Person, [10.0, 5.0], 310.0, ORANGE),
             (Shape::Person, [12.4, 7.4], 250.0, BLUE),

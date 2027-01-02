@@ -472,7 +472,7 @@ impl Renderer {
             // Solid things go here, nearest first; the sky fills whatever they leave.
             // Keep the coaming in the meter and the glow threshold. The sun
             // behind the panel cannot light up the pilot's whole view.
-            self.jets.draw_solid(&mut pass);
+            self.jets.draw_solid(&mut pass, self.finish.draws_deck());
             self.life.draw_solid(&mut pass);
             if !self.life.cutaway && self.sea.level.is_none() {
                 self.land.draw_solid(&mut pass, &self.jets.ground.group);

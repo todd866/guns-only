@@ -1,6 +1,8 @@
 //! Street measurements shared with street furniture, parked traffic and the pavement mesh.
 
-use guns_world::{roads::{Kind, Roads}, towns::{Lot, Towns}};
+use guns_core::math::{sin_cos, sq};
+use guns_core::{V3, v3};
+use guns_world::{roads::{Kind, Roads, to_line}, towns::{Build, Building, Lot, Towns}};
 use crate::chance::hash;
 
 fn chance(h: u32) -> f32 { crate::chance::chance(h) as f32 }
@@ -173,4 +175,323 @@ pub fn kerb_cars(roads: &Roads, towns: &Towns, mut car: impl FnMut(usize,f64,f64
             }
         }
     }
+}
+
+/// Anchorage Bowl + Girdwood residential zones where houses get porches, flues, lamps, and yard props.
+pub fn furnished_house(b: &Building) -> bool {
+    if b.build != Build::House || b.height < 4.5 || !(5.5..=32.0).contains(&b.length) || b.width > 24.0 {
+        return false;
+    }
+    let at = b.at.map(f64::from);
+    Zone::new(-46_000.0, -31_000.0, -27_000.0, -7_700.0).holds(at)
+        || Zone::new(1_000.0, 3_200.0, -39_500.0, -37_500.0).holds(at)
+        || in_neighbourhood(at)
+}
+
+/// The bits that settle whether a house has a flue, where it stands and whether it smokes.
+pub fn flue_choice(b: &Building) -> u32 {
+    hash(b.at[0] as i32, b.at[1] as i32, 745)
+}
+
+/// Ridge position (at roof peak) and hash bits of a furnished house's chimney or stove flue.
+/// Shared by 3D flue placement and cold-day chimney smoke.
+pub fn house_flue(b: &Building, height: impl Fn(f64, f64) -> f64, roads: &Roads) -> Option<(V3, f64, u32)> {
+    if !furnished_house(b) {
+        return None;
+    }
+    let base = b.house_front(&height, roads);
+    let split = b.house_split(base.2);
+    let main = split.map_or(*b, |s| s.main);
+    let choice = flue_choice(b);
+    if main.width < 4.0 || main.length < 7.0 || choice & 3 == 0 {
+        return None;
+    }
+    let top = base.0 + f64::from((main.height * 2.0).floor().min(255.0)) * 0.5;
+    let heading = f64::from(main.heading);
+    let (s, c) = sin_cos(heading);
+    let shift = split.map_or(0.0, |sp| -0.5 * f64::from(b.length - sp.main.length) * f64::from(sp.garage_end));
+    let along = shift
+        + f64::from(main.length)
+            * (0.19 + 0.16 * f64::from(choice >> 16) / 65535.0)
+            * if choice & 4 == 0 { -1.0 } else { 1.0 };
+    Some((v3(f64::from(b.at[0]) + s * along, top, f64::from(b.at[1]) + c * along), heading, choice))
+}
+
+/// Kind of lived-in yard prop around an Alaskan house.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum YardProp {
+    Woodpile,
+    FenceRail,
+    FenceBoard,
+    Snowman,
+    Sled,
+    Shovel,
+    Birdhouse,
+}
+
+impl YardProp {
+    pub fn model_name(self) -> &'static str {
+        match self {
+            Self::Woodpile => "yard_woodpile",
+            Self::FenceRail => "yard_fence_rail",
+            Self::FenceBoard => "yard_fence_board",
+            Self::Snowman => "yard_snowman",
+            Self::Sled => "yard_sled",
+            Self::Shovel => "yard_shovel",
+            Self::Birdhouse => "yard_birdhouse",
+        }
+    }
+
+    /// Small items disappear by 120 m; larger yard structures (woodpile, fences) by 260 m.
+    pub fn small(self) -> bool {
+        matches!(self, Self::Snowman | Self::Sled | Self::Shovel | Self::Birdhouse)
+    }
+}
+
+/// One placed yard prop: shared between instanced rendering and solid car collision.
+#[derive(Clone, Copy, Debug)]
+pub struct YardItem {
+    pub prop: YardProp,
+    pub at: [f64; 2],
+    pub heading: f64,
+    /// Half-extents `(right, along)` for solid collision when a car leaves the road (`None` for light/seasonal props).
+    pub solid_half: Option<[f64; 2]>,
+    pub solid_height: f64,
+}
+
+/// Deterministic set of 0, 2, or 3 yard props for one house. Always the same house, never standing in
+/// a road, another building, a doorway, a front walk corridor, or in front of a garage door.
+pub fn house_yard_items(
+    b: &Building,
+    height: impl Fn(f64, f64) -> f64,
+    roads: &Roads,
+    towns: &Towns,
+) -> Vec<YardItem> {
+    let mut out = Vec::new();
+    if !furnished_house(b) {
+        return out;
+    }
+    let h = hash(b.at[0] as i32, b.at[1] as i32, 787);
+    // About a quarter of houses have an open bare yard so the rest feel chosen, not scattered.
+    if (h & 3) == 0 {
+        return out;
+    }
+    let (floor, _, reverse) = b.house_front(&height, roads);
+    let split = b.house_split(reverse);
+    let main = split.map_or(*b, |s| s.main);
+    let main_heading = if split.is_some() {
+        f64::from(main.heading)
+    } else if reverse {
+        f64::from(b.heading) + if b.heading > 0.0 { -core::f64::consts::PI } else { core::f64::consts::PI }
+    } else {
+        f64::from(b.heading)
+    };
+    let (ms, mc) = sin_cos(main_heading);
+    // Along main wall (+u) is (ms, mc); outward from front wall (+v) is (-mc, ms).
+    let front_dir = [-mc, ms];
+    let front_heading = main_heading - core::f64::consts::FRAC_PI_2;
+    let main_half_l = 0.5 * f64::from(main.length);
+    let main_half_w = 0.5 * f64::from(main.width);
+    let pt = |u: f64, v: f64| -> [f64; 2] {
+        [
+            f64::from(main.at[0]) + ms * u + front_dir[0] * (main_half_w + v),
+            f64::from(main.at[1]) + mc * u + front_dir[1] * (main_half_w + v),
+        ]
+    };
+
+    // Match front door bay position on `main`.
+    let gpu_len = (main.length * 16.0).floor() / 16.0;
+    let bays = (gpu_len / 3.2 + 0.5).floor().max(1.0);
+    let door_u = f64::from(((bays * 0.5).floor() + 0.5) * gpu_len / bays - 0.5 * gpu_len);
+    let door_pt = pt(door_u, 0.0);
+    let walk_far = pt(door_u, 22.0);
+
+    // Keep the garage apron clear even if a tree prevented paving a drive.
+    let garage_corridor = split.map(|sp| {
+        let g = sp.garage;
+        let (gs, gc) = sin_cos(f64::from(g.heading));
+        let gf = [-gc, gs];
+        let a = [f64::from(g.at[0]) + gf[0] * 0.5 * f64::from(g.width), f64::from(g.at[1]) + gf[1] * 0.5 * f64::from(g.width)];
+        let z = [a[0] + gf[0] * 26.0, a[1] + gf[1] * 26.0];
+        (a, z, if g.length >= 5.5 { 2.3 } else { 2.0 })
+    });
+
+    let near_ways = roads.near(b.at.map(f64::from), 32.0);
+    let clear_of_roads = |p: [f64; 2], pad: f64| -> bool {
+        near_ways.iter().all(|&w| {
+            let way = &roads.ways[w];
+            way.tunnel || roads.away(w, p) > way.width * 0.5 + pad
+        })
+    };
+    let clear_of_buildings = |p: [f64; 2], pad: f64, allow_self: bool| -> bool {
+        towns.over(p, pad).all(|other| allow_self && std::ptr::eq(other, b))
+    };
+    let clear_of_corridors = |p: [f64; 2], pad: f64| -> bool {
+        if to_line(p, door_pt, walk_far) < 1.35 + pad {
+            return false;
+        }
+        if let Some((ga, gz, gw)) = garage_corridor
+            && to_line(p, ga, gz) < gw + pad
+        {
+            return false;
+        }
+        true
+    };
+    let flat_enough = |p: [f64; 2], r: f64| -> bool {
+        let h0 = height(p[0], p[1]);
+        if h0 <= 0.3 || (h0 - floor).abs() > 1.2 {
+            return false;
+        }
+        [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)].into_iter().all(|(dx, dz)| (height(p[0] + dx, p[1] + dz) - h0).abs() < 0.42)
+    };
+    let far_from_existing = |list: &[YardItem], p: [f64; 2], min_d: f64| -> bool {
+        list.iter().all(|it| sq(it.at[0] - p[0]) + sq(it.at[1] - p[1]) > sq(min_d))
+    };
+
+    // Choose 2 or 3 props from a curated combination table keyed by house hash.
+    const SETS: [[YardProp; 3]; 8] = [
+        [YardProp::FenceRail, YardProp::Woodpile, YardProp::Snowman],
+        [YardProp::FenceBoard, YardProp::Birdhouse, YardProp::Shovel],
+        [YardProp::Woodpile, YardProp::Sled, YardProp::Snowman],
+        [YardProp::FenceRail, YardProp::Sled, YardProp::Shovel],
+        [YardProp::Woodpile, YardProp::Birdhouse, YardProp::Shovel],
+        [YardProp::FenceBoard, YardProp::Snowman, YardProp::Sled],
+        [YardProp::Snowman, YardProp::Birdhouse, YardProp::Sled],
+        [YardProp::FenceRail, YardProp::Woodpile, YardProp::Birdhouse],
+    ];
+    let set = SETS[((h >> 2) & 7) as usize];
+    let want = if (h >> 5) & 1 == 0 { 2 } else { 3 };
+    let side_pref = if (h >> 6) & 1 == 0 { -1.0_f64 } else { 1.0_f64 };
+    // Avoid putting side-yard props against the garage join end.
+    let open_end = split.map_or(side_pref, |sp| -f64::from(sp.garage_end));
+
+    let mut placed_kinds = 0usize;
+    for prop in set {
+        if placed_kinds >= want {
+            break;
+        }
+        match prop {
+            YardProp::FenceRail | YardProp::FenceBoard => {
+                // Place 1 or 2 low 3.6 m fence sections parallel to the front wall, leaving the walk and drive open.
+                let mut added_fence = false;
+                for &u_try in &[door_u + open_end * 3.8, door_u - open_end * 3.8] {
+                    if (u_try).abs() + 1.5 > main_half_l + 2.5 {
+                        continue;
+                    }
+                    let p = pt(u_try, 4.2);
+                    let ends_ok = [-1.6, 0.0, 1.6].into_iter().all(|du| {
+                        let q = [p[0] + ms * du, p[1] + mc * du];
+                        clear_of_roads(q, 1.6) && clear_of_buildings(q, 0.45, false) && clear_of_corridors(q, 0.4)
+                    });
+                    if ends_ok && flat_enough(p, 1.6) && far_from_existing(&out, p, 2.0) {
+                        out.push(YardItem {
+                            prop,
+                            at: p,
+                            heading: front_heading,
+                            solid_half: Some([1.8, 0.18]),
+                            solid_height: 1.0,
+                        });
+                        added_fence = true;
+                    }
+                }
+                if added_fence {
+                    placed_kinds += 1;
+                }
+            }
+            YardProp::Woodpile => {
+                // Stacked woodpile under a small roof, tucked beside the front/side wall away from door and garage.
+                let candidates = [
+                    (open_end * (main_half_l - 1.3).max(2.0), 1.35, front_heading),
+                    (open_end * (main_half_l + 1.2), -1.4, main_heading + if open_end > 0.0 { 0.0 } else { core::f64::consts::PI }),
+                ];
+                for (u, v, hdg) in candidates {
+                    let p = pt(u, v);
+                    if clear_of_roads(p, 2.0)
+                        && clear_of_buildings(p, 0.55, false)
+                        && clear_of_corridors(p, 0.85)
+                        && flat_enough(p, 0.9)
+                        && far_from_existing(&out, p, 1.8)
+                    {
+                        out.push(YardItem {
+                            prop,
+                            at: p,
+                            heading: hdg,
+                            solid_half: Some([0.85, 0.48]),
+                            solid_height: 1.55,
+                        });
+                        placed_kinds += 1;
+                        break;
+                    }
+                }
+            }
+            YardProp::Snowman => {
+                let u = door_u + open_end * (2.6 + 0.9 * f64::from((h >> 8) & 3) / 3.0);
+                let v = 2.6 + 1.2 * f64::from((h >> 10) & 3) / 3.0;
+                let p = pt(u.clamp(-main_half_l + 0.8, main_half_l - 0.8), v);
+                if clear_of_roads(p, 2.2)
+                    && clear_of_buildings(p, 0.7, false)
+                    && clear_of_corridors(p, 0.65)
+                    && flat_enough(p, 0.5)
+                    && far_from_existing(&out, p, 1.6)
+                {
+                    let turn = front_heading + (f64::from((h >> 12) & 7) - 3.5) * 0.14;
+                    out.push(YardItem { prop, at: p, heading: turn, solid_half: None, solid_height: 1.55 });
+                    placed_kinds += 1;
+                }
+            }
+            YardProp::Sled => {
+                // Lean neatly against the wall beside the front door (opposite the door lamp, clear of porch roof).
+                let u = door_u - 1.48;
+                if u.abs() < main_half_l - 0.55 {
+                    let p = pt(u, 0.36);
+                    if clear_of_roads(p, 1.5) && clear_of_buildings(p, 0.15, true) && flat_enough(p, 0.3) && far_from_existing(&out, p, 1.0) {
+                        out.push(YardItem { prop, at: p, heading: front_heading, solid_half: None, solid_height: 1.15 });
+                        placed_kinds += 1;
+                    }
+                }
+            }
+            YardProp::Shovel => {
+                // Stuck upright in the snowbank beside the driveway or walk.
+                let p = if let Some((ga, gz, gw)) = garage_corridor {
+                    let [dx, dz] = [gz[0] - ga[0], gz[1] - ga[1]];
+                    let long = (dx * dx + dz * dz).sqrt().max(1.0);
+                    let [ux, uz] = [dx / long, dz / long];
+                    let [rx, rz] = [uz, -ux];
+                    [ga[0] + ux * 2.8 + rx * (gw + 0.15) * open_end, ga[1] + uz * 2.8 + rz * (gw + 0.15) * open_end]
+                } else {
+                    pt(door_u + open_end * 1.45, 2.4)
+                };
+                if clear_of_roads(p, 1.8)
+                    && clear_of_buildings(p, 0.45, false)
+                    && flat_enough(p, 0.35)
+                    && far_from_existing(&out, p, 1.2)
+                {
+                    let turn = front_heading + 0.45 * open_end;
+                    out.push(YardItem { prop, at: p, heading: turn, solid_half: None, solid_height: 1.3 });
+                    placed_kinds += 1;
+                }
+            }
+            YardProp::Birdhouse => {
+                let u = door_u - open_end * (2.5 + 0.8 * f64::from((h >> 15) & 3) / 3.0);
+                let v = 2.8 + 1.0 * f64::from((h >> 17) & 3) / 3.0;
+                let p = pt(u.clamp(-main_half_l + 0.8, main_half_l - 0.8), v);
+                if clear_of_roads(p, 2.0)
+                    && clear_of_buildings(p, 0.65, false)
+                    && clear_of_corridors(p, 0.55)
+                    && flat_enough(p, 0.35)
+                    && far_from_existing(&out, p, 1.5)
+                {
+                    out.push(YardItem {
+                        prop,
+                        at: p,
+                        heading: front_heading,
+                        solid_half: Some([0.22, 0.22]),
+                        solid_height: 2.1,
+                    });
+                    placed_kinds += 1;
+                }
+            }
+        }
+    }
+    out
 }

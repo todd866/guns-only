@@ -46,7 +46,15 @@ fn open_sun_light(p: vec3f) -> vec3f {
   let h = clamp((frame.eye.w + p.y) * 0.001, 0.0, AIR_TOP);
   // Far round the curve of the world the sun stands a little higher or lower.
   let mu = frame.sun.y + dot(p.xz, frame.sun.xz) / (PLANET * 1000.0);
-  return air.sun.rgb * sun_through_air(transmittance, smooth_clamp, h, mu) * cloud_shadow(p);
+  return golden_sun(air.sun.rgb * sun_through_air(transmittance, smooth_clamp, h, mu)) * cloud_shadow(p);
+}
+
+// A low sun is so red that a green wall lit by it alone would be brown. Eyes, and film, get used to most of that: what is
+// white looks golden, and every other colour stays itself. As bright as before.
+fn golden_sun(sun: vec3f) -> vec3f {
+  let bright = dot(sun, vec3f(0.2126, 0.7152, 0.0722));
+  let red = smoothstep(1.5, 5.0, sun.r / max(sun.g, 1e-6));
+  return mix(sun, bright * vec3f(1.42, 0.93, 0.50), 0.62 * red);
 }
 
 // Share of the sun that the hills let past to p.
@@ -101,7 +109,11 @@ fn clear_sky(d: vec3f) -> vec3f {
 // The sky as seen in a reflection. rough 0 is a mirror, 1 is matt.
 fn sky_mirror(d: vec3f, rough: f32) -> vec3f {
   let dip = -horizon_dip(eye_height());
-  let sharp = clear_sky(d) + ambient[9].rgb * (1.0 - smoothstep(-0.06, 0.02, d.y - dip));
+  var sharp = clear_sky(d) + ambient[9].rgb * (1.0 - smoothstep(-0.06, 0.02, d.y - dip));
+  if (THICK && clouds.blanket.z > 0.0) {
+    // Under a blanket of cloud glass and paint mirror the cloud, not the blue behind it.
+    sharp = mix(sharp, sky_light_under(vec3f(0.0, 1.0, 0.0)), 1.0 - exp(-0.6 * BLANKET_LOSS * blanket_above(frame.eye.w)));
+  }
   return mix(sharp, sky_light(d), sqrt(clamp(rough, 0.0, 1.0)));
 }
 

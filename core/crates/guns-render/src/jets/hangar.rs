@@ -69,7 +69,7 @@ pub const PLACE: wgpu::VertexBufferLayout<'_> = wgpu::VertexBufferLayout {
 pub const LOOK: wgpu::VertexBufferLayout<'_> = wgpu::VertexBufferLayout {
     array_stride: size_of::<Look>() as u64,
     step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![2 => Snorm16x4, 3 => Snorm8x4, 4 => Unorm16x2],
+    attributes: &wgpu::vertex_attr_array![2 => Snorm16x4, 3 => Snorm8x4, 4 => Unorm16x2, 5 => Snorm8x4, 6 => Snorm8x4],
 };
 
 impl Aircraft {

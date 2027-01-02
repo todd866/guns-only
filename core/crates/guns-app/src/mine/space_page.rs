@@ -179,7 +179,7 @@ fn hands(space: &Space, i: usize) -> Vec<(&'static str, &'static str)> {
     let pod = &space.pods[i];
     let device = space.devices[i];
     if !pod.human || !pod.alive || space.pad_hint(i).is_some() { return Vec::new(); }
-    if space.time < 12. {
+    if space.time < 12. && !space.taught {
         return match device {
             Device::Keyboard => vec![("WASD", "MOVE"), ("ARROWS", "LOOK"), ("SPACE", "FIRE")],
             Device::Remote => vec![("RING", "STEER"), ("CLICK", "FIRE"), ("PLAY", "BRAKE")],
@@ -219,9 +219,12 @@ pub fn draw_panes(o: &mut Overlay, space: &Space, rects: &[Rect], facts: Facts, 
         let (mid, middle) = (px + pw * 0.5, py + ph * 0.5);
         if split {
             o.line([px + 2., py + 2.], [px + pw - 2., py + 2.], 3., pc);
-            o.line([px + pw - 2., py + 2.], [px + pw - 2., py + ph - 2.], 3., pc);
+            // The line between two upper views starts below what both are told, or it would cut the words in half.
+            let wide = o.width;
+            let top = |x: f32| if py < 1. && x > 8. && x < wide - 8. { told(space) } else { py + 2. };
+            o.line([px + pw - 2., top(px + pw)], [px + pw - 2., py + ph - 2.], 3., pc);
             o.line([px + pw - 2., py + ph - 2.], [px + 2., py + ph - 2.], 3., pc);
-            o.line([px + 2., py + ph - 2.], [px + 2., py + 2.], 3., pc);
+            o.line([px + 2., py + ph - 2.], [px + 2., top(px)], 3., pc);
             let hold = if space.is_gold_run() { format!("P{}   {} OF {} ORE", i + 1, pod.cargo_ore, super::contract::HOLD) }
                 else if pod.cargo_ore > 0 { format!("P{}   {} ORE", i + 1, pod.cargo_ore) } else { format!("P{}", i + 1) };
             let from = o.mark();
@@ -334,6 +337,26 @@ fn gold_keys(space: &Space, i: usize) -> Vec<(&'static str, &'static str)> {
     Vec::new()
 }
 
+/// What has just happened, for a moment under the goal.
+#[cfg(not(target_arch = "wasm32"))]
+fn happened(space: &Space) -> String {
+    if space.kind == SpaceKind::Deathmatch && space.time < 6. { format!("FIRST TO {}", space.target_kills) }
+    else if space.last_delivery_flash > 0. { "ORE DELIVERED. SHIELD FULL.".into() }
+    else if space.feed_timer > 0. { space.feed_text.clone() } else { String::new() }
+}
+
+/// Somebody is near enough to the reactor for both to see how much of it is left.
+#[cfg(not(target_arch = "wasm32"))]
+fn at_reactor(space: &Space) -> bool {
+    space.kind == SpaceKind::CoopRaid && space.reactor.alive && space.pods.iter().any(|p| (p.ship.pos - space.reactor.pos).length() < 340.)
+}
+
+/// How far down the middle of the picture the lines for everybody reach.
+#[cfg(not(target_arch = "wasm32"))]
+fn told(space: &Space) -> f32 {
+    if at_reactor(space) { 200. } else if happened(space).is_empty() { 88. } else { 142. }
+}
+
 /// Over the whole picture: the goal, or the score in the players' own colours, and for a moment what has just happened.
 #[cfg(not(target_arch = "wasm32"))]
 fn top(o: &mut Overlay, space: &Space) {
@@ -352,11 +375,9 @@ fn top(o: &mut Overlay, space: &Space) {
         let (words, danger) = goal(space);
         sheet::reading(o, [mid, 46.], 1.1, &words, danger);
     }
-    let news = if space.kind == SpaceKind::Deathmatch && space.time < 6. { format!("FIRST TO {}", space.target_kills) }
-        else if space.last_delivery_flash > 0. { "ORE DELIVERED. SHIELD FULL.".into() }
-        else if space.feed_timer > 0. { space.feed_text.clone() } else { String::new() };
+    let news = happened(space);
     if !news.is_empty() { sheet::reading(o, [mid, 112.], 1., &news, false); }
-    if space.kind == SpaceKind::CoopRaid && space.reactor.alive && space.pods.iter().any(|p| (p.ship.pos - space.reactor.pos).length() < 340.) {
+    if at_reactor(space) {
         let locked = !(space.has_blue_key && space.has_gold_key);
         gauge(o, [mid - 150., 148.], 300., 1., space.reactor.health / space.reactor.max_health, if locked { "REACTOR SHIELDED" } else { "REACTOR" },
             if locked { SHIELD_INK } else { ALERT_RED });
@@ -502,7 +523,7 @@ fn link_keys(space: &Space, seat: usize, device: Device) -> Vec<(&'static str, &
     if space.drill.votes[1 - seat] { return vec![(command, "JOIN")]; }
     if space.drill.votes[seat] { return vec![(command, "CANCEL")]; }
     if space.renew[1 - seat] || space.offer() { return vec![(look, "SEE THE SHIPMENT")]; }
-    if space.time < 12. {
+    if space.time < 12. && !space.taught {
         return match device {
             Device::Keyboard => vec![("WASD", "MOVE"), ("ARROWS", "LOOK"), ("SPACE", "MINE")],
             Device::Remote => vec![("RING", "STEER"), ("CLICK", "MINE"), ("PLAY", "BRAKE")],

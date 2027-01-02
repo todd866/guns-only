@@ -601,6 +601,7 @@ impl Wheels {
         self.hands.rest();
         self.explore.loading = 0.0;
         self.explore.events.drivers=Default::default();
+        self.jumps.drivers = Default::default();
         self.explore.sprint = sprint;
         self.explore.finish = [None; 2];
         self.explore.rival = None;

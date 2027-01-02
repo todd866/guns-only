@@ -52,6 +52,8 @@ enum Look {
     /// What the plough throws up beside a road in winter: the side toward the road, then the side away from it.
     Windrow = 63,
     WindrowBack = 79,
+    /// Cleared residential driveway: packed snow with two wheel tracks in winter, bare gravel in summer.
+    Driveway = 95,
     Forecourt = 127,
 }
 
@@ -86,15 +88,57 @@ pub struct Strip {
 
 /// The snow beside the roads: solid, and only there in winter.
 const BANKS: usize = 3;
+/// Residential driveways (near-only, <= 280 m).
+const DRIVES: usize = 4;
+const LAYERS: usize = 5;
+const DRIVES_SEEN: f64 = 280.0;
 
-/// The layers of one square, as ranges of indices: three of sheets, then [`BANKS`].
+/// The layers of one square, as ranges of indices: three of sheets, [`BANKS`], and [`DRIVES`].
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Square {
-    pub first: [u32; 4],
-    pub last: [u32; 4],
+    pub first: [u32; LAYERS],
+    pub last: [u32; LAYERS],
     /// How far any of it is above or below the middle, metres.
     half_height: f32,
+    // Local min and max for consecutive triangle ranges, in whole metres.
+    bounds: [[[i16;6];8];LAYERS],
+}
+
+impl Square {
+    fn chunk(&self, layer:usize) -> u32 {
+        ((self.last[layer]-self.first[layer])/3).div_ceil(8)*3
+    }
+
+    // Trim only the ends of the index range. Keep the order of every overlapping
+    // sheet, the distance test of the parent square and one call per layer.
+    fn visible(&self, layer: usize, middle: V3, view: &View, max_dist: Option<f64>) -> Range<u32> {
+        let start = self.first[layer];
+        let end = self.last[layer];
+        if start == end {
+            return start..end;
+        }
+        let step = self.chunk(layer);
+        let count = (end - start).div_ceil(step);
+        let visible = |i: &u32| {
+            let [x, y, z, u, v, w] = self.bounds[layer][*i as usize].map(f64::from);
+            let low = guns_core::v3(x, y, z);
+            let high = guns_core::v3(u, v, w);
+            let d = middle - view.eye + (low + high) * 0.5;
+            let r = (high - low) * 0.5;
+            let r_len = r.length();
+            let d_len = d.length();
+            if let Some(limit) = max_dist && d_len - r_len > limit {
+                return false;
+            }
+            let far = d_len + r_len;
+            let margin = 3. + far * 0.035 + super::fallen(far);
+            view.sides.iter().all(|n| n.dot(d) + n.x.abs() * r.x + n.y.abs() * r.y + n.z.abs() * r.z >= -margin)
+        };
+        let Some(a) = (0..count).find(visible) else { return start..start };
+        let b = (a + 1..count).rfind(visible).unwrap_or(a);
+        start + a * step..end.min(start + (b + 1) * step)
+    }
 }
 
 pub struct Made {
@@ -116,7 +160,7 @@ struct Layer {
 }
 
 /// By square, then by layer.
-type Sheets = Vec<[Layer; 4]>;
+type Sheets = Vec<[Layer; LAYERS]>;
 
 impl Layer {
     fn point(&mut self, place: [f64; 3], point: Point) {
@@ -202,14 +246,22 @@ fn layer_of(kind: Kind) -> usize {
     }
 }
 
-pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, towns: &Towns) {
+pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, towns: &Towns, drives: &[super::driveways::Driveway]) {
     let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
     let aprons: Vec<&Lot> = towns.lots.iter().filter(|l| l.apron).collect();
+    let mut drive_mouths: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
+    for d in drives {
+        drive_mouths.entry(d.way).or_default().push((d.road_along, d.road_side));
+    }
     for (w, way) in roads.ways.iter().enumerate().filter(|(_, w)| !w.tunnel) {
-        lay_way(&mut sheets, ground, roads, w, way, &aprons);
+        let mouths = drive_mouths.get(&w).map_or(&[][..], Vec::as_slice);
+        lay_way(&mut sheets, ground, roads, w, way, &aprons, mouths);
         if *ground.map() == guns_world::maps::ALASKA && !roads::PLOUGH_WAYS.contains(&w) {
-            lay_banks(&mut sheets, ground, roads, towns, w, way);
+            lay_banks(&mut sheets, ground, roads, towns, w, way, mouths);
         }
+    }
+    if *ground.map() == guns_world::maps::ALASKA {
+        lay_driveways(&mut sheets, ground, drives);
     }
     for s in &towns.strips {
         lay_strip(&mut sheets, ground, s.from, s.to, s.width * 0.5, if s.gravel { Look::GravelStrip } else { Look::GrassStrip });
@@ -251,13 +303,22 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
             }
             indices.extend(order.iter().map(|i| i + base));
             square.last[l] = indices.len() as u32;
+            for (bounds,chunk) in square.bounds[l].iter_mut().zip(order.chunks((order.len()/3).div_ceil(8).max(1)*3)) {
+                *bounds = [i16::MAX,i16::MAX,i16::MAX,i16::MIN,i16::MIN,i16::MIN];
+                for &index in chunk {
+                    let p = points[(base+index) as usize].place(V3::ZERO);
+                    for (axis,d) in [p.x,p.y,p.z].into_iter().enumerate() {
+                        bounds[axis] = bounds[axis].min(d.floor() as i16);
+                        bounds[axis+3] = bounds[axis+3].max(d.ceil() as i16);
+                    }
+                }
+            }
         }
         laid.sheets.push(square);
     }
 }
 
 impl Point {
-    #[cfg(test)]
     pub fn place(&self, middle: V3) -> V3 {
         let half = self.half_width as f64 * 0.25;
         let [dx, dz] = self.side.map(|v| v as f64 / 63.0 * half);
@@ -286,7 +347,7 @@ impl Made {
         self.draws.clear();
         self.banks.clear();
         let mut near: Vec<(f64, usize)> = Vec::new();
-        for (k, s) in self.squares.iter().enumerate().filter(|(_, s)| s.first[0] < s.last[BANKS]) {
+        for (k, s) in self.squares.iter().enumerate().filter(|(_, s)| s.first[0] < s.last[LAYERS - 1]) {
             let radius = REACH.hypot(s.half_height as f64);
             let away = ((middles[k] - view.eye).length() - radius).max(0.0);
             if away < big_roads && view.holds(middles[k] - V3::UP * super::fallen(away), radius) {
@@ -296,15 +357,21 @@ impl Made {
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (layer, reach) in [lanes, lanes, big_roads].into_iter().enumerate() {
             for (_, k) in near.iter().filter(|(away, _)| *away < reach) {
-                let range = self.squares[*k].first[layer]..self.squares[*k].last[layer];
+                let range = self.squares[*k].visible(layer, middles[*k], view, None);
                 if !range.is_empty() {
                     self.draws.push((range, *k as u32));
                 }
             }
         }
+        for (_, k) in near.iter().filter(|(away, _)| *away < DRIVES_SEEN) {
+            let range = self.squares[*k].visible(DRIVES, middles[*k], view, Some(DRIVES_SEEN));
+            if !range.is_empty() {
+                self.draws.push((range, *k as u32));
+            }
+        }
         if winter {
             for (_, k) in near.iter().filter(|(away, _)| *away < BANKS_SEEN) {
-                let range = self.squares[*k].first[BANKS]..self.squares[*k].last[BANKS];
+                let range = self.squares[*k].visible(BANKS, middles[*k], view, None);
                 if !range.is_empty() {
                     self.banks.push((range, *k as u32));
                 }
@@ -390,7 +457,7 @@ const AGAIN: f64 = 7_200.0;
 /// The same for a pavement, whose points have more to say with the same bits.
 const AGAIN_ON_FOOT: f64 = 960.0;
 
-fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &Way, aprons: &[&Lot]) {
+fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &Way, aprons: &[&Lot], mouths: &[(f64, f64)]) {
     let look = look_of(way);
     let half = way.width * 0.5;
     let [start,end] = roads.paint_limits(w);
@@ -490,7 +557,7 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
             .any(|&id| roads.ways[id as usize].kind == Kind::Street) && way.length < 150. }
             else { super::neighbourhood::in_neighbourhood(cuts[cuts.len() / 2].at) })
     {
-        lay_kerbs(sheets, roads, w, way, &cuts, &lies, half, coast);
+        lay_kerbs(sheets, roads, w, way, &cuts, &lies, half, coast, mouths);
     }
 }
 
@@ -580,7 +647,7 @@ fn pacific_kerbs_clear_both_pickups_and_meet_the_bays() {
         let bay = way.width*0.5-way.lane_spacing() >= 4.7;
         if seen[usize::from(bay)] { continue; }
         let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
-        lay_way(&mut sheets, &ground, &roads, id, way, &[]);
+        lay_way(&mut sheets, &ground, &roads, id, way, &[], &[]);
         let mut hands = [false;2];
         for layer in sheets.iter().flatten() {
             for (i,p) in layer.points.iter().enumerate() {
@@ -600,7 +667,7 @@ fn pacific_kerbs_clear_both_pickups_and_meet_the_bays() {
 /// Continuous sloped 3D concrete kerbs and sidewalks along an urban street, following the exact road height
 /// at every cut so hills and bends never stair-step.
 #[allow(clippy::too_many_arguments)]
-fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cut], lies: &[Lie], half: f64, coast: bool) {
+fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cut], lies: &[Lie], half: f64, coast: bool, mouths: &[(f64, f64)]) {
     let downtown = !coast && super::neighbourhood::DOWNTOWN_CORE.holds(cuts[cuts.len() / 2].at);
     let (mut cuts, mut highs) = (cuts.to_vec(), lies.iter().map(|l| l.high).collect::<Vec<_>>());
     let on = [way.from, way.to].map(|n| if downtown && way.from != way.to { carries_on(roads, w, n) } else { None });
@@ -617,6 +684,32 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
                 highs.push(pair(low[k - 1], low[k]));
             }
         }
+    } else if !mouths.is_empty() {
+        // Insert cuts only at driveway mouths (never subdividing the whole block), then simplify straight runs.
+        let mut marks: Vec<f64> = Vec::with_capacity(mouths.len() * 3);
+        for &(along, _) in mouths {
+            for d in [-2.2, 0.0, 2.2] {
+                let m = along + d;
+                if m > 0.2 && m < way.length - 0.2 {
+                    marks.push(m);
+                }
+            }
+        }
+        marks.sort_by(f64::total_cmp);
+        for target in marks {
+            let i = cuts.partition_point(|c| c.along < target);
+            if i == 0 || i >= cuts.len() {
+                continue;
+            }
+            let (a, b) = (cuts[i - 1], cuts[i]);
+            if (target - a.along).abs() < 0.1 || (b.along - target).abs() < 0.1 {
+                continue;
+            }
+            let t = (target - a.along) / (b.along - a.along);
+            let pair = |p: [f64; 2], q: [f64; 2]| [0, 1].map(|e| p[e] + (q[e] - p[e]) * t);
+            cuts.insert(i, Cut { at: pair(a.at, b.at), along: target, side: pair(a.side, b.side), ..a });
+            highs.insert(i, pair(highs[i - 1], highs[i]));
+        }
     }
     let (cuts, ramped) = (&cuts[..], coast || downtown);
     // Where the street carries on as another way of the same width the pavement stays level.
@@ -632,6 +725,9 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
             .iter()
             .map(|c| {
                 if c.plain && !downtown || !coast && !super::neighbourhood::in_neighbourhood(c.at) {
+                    return false;
+                }
+                if mouths.iter().any(|&(along, s)| s == hand && (c.along - along).abs() < 2.2) {
                     return false;
                 }
                 let p = [c.at[0] + c.side[0] * (inner + 0.6) * hand, c.at[1] + c.side[1] * (inner + 0.6) * hand];
@@ -674,7 +770,7 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
                     let distance = from.min(if flush[1] { f64::MAX } else { slice[slice.len()-1].along-slice[k].along });
                     if ramped { (distance/2.).clamp(0.,1.) } else { 1. }
                 };
-                let kept: Vec<usize> = if downtown {
+                let kept: Vec<usize> = if downtown || !mouths.is_empty() {
                     // Leave out what lies on a straight line between its neighbours, but for the ramps.
                     kept_of(slice, &|last, to| rise(last) == 1. && rise(to) == 1. && (last + 1..to).all(|m| {
                         let t = (slice[m].along - slice[last].along) / (slice[to].along - slice[last].along).max(1e-6);
@@ -778,7 +874,7 @@ fn windrows_run_in_drifts_and_leave_the_lane_clear() {
 /// The snow that the plough leaves along both edges of a paved road: a low ridge, open where another way, a yard or a
 /// building comes to the edge, and unbroken on the far side from a turning. It is only drawn. (judgement: the heights
 /// and widths)
-fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns, w: usize, way: &Way) {
+fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns, w: usize, way: &Way, mouths: &[(f64, f64)]) {
     if !ploughed(way) {
         return;
     }
@@ -792,7 +888,16 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
     }));
     let half = way.width * 0.5;
     let [start, end] = roads.paint_limits(w);
-    let sections = roads.way_cuts(w, &[start, end]);
+    let mut marks = vec![start, end];
+    for &(along, _) in mouths {
+        for d in [-2.3, 2.3] {
+            let m = (along + d).clamp(0.0, way.length);
+            if m > 0.2 && m < way.length - 0.2 {
+                marks.push(m);
+            }
+        }
+    }
+    let sections = roads.way_cuts(w, &marks);
     let lies = roads::way_bed(&sections.places, way, &|x, z| ground.height(x, z));
     let all = cuts(sections, way.length, start, end, 0);
     let fast = fast_kind(way);
@@ -804,6 +909,7 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
     // A cut, which way is across it, and where the snowbank of either side stands.
     type Station = (Cut, [f64; 2], [Option<[f64; 2]>; 2]);
     let mut stations: Vec<Station> = Vec::new();
+    let near_mouth = |along: f64| mouths.iter().any(|&(m, _)| (along - m).abs() < 3.0);
     for k in 1..all.len() {
         let (a, b) = (&all[k - 1], &all[k]);
         let steps = ((b.along - a.along) / every).ceil().max(1.0) as usize;
@@ -811,7 +917,7 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
             let t = i as f64 / steps as f64;
             let mix = |p: f64, q: f64| p + (q - p) * t;
             let along = mix(a.along, b.along);
-            if stations.last().is_some_and(|s| along - s.0.along < 3.0) {
+            if !near_mouth(along) && stations.last().is_some_and(|s| along - s.0.along < 3.0) {
                 // The very end stays, for the next way to begin at.
                 if k + 1 < all.len() || i < steps || stations.len() < 2 { continue; }
                 stations.pop();
@@ -828,8 +934,10 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
         let out_at = |c: &Cut, out: f64| [c.at[0] + c.side[0] * out * hand, c.at[1] + c.side[1] * out * hand];
         let open: Vec<bool> = cuts.iter().map(|c| {
             let p = out_at(c, half + 0.8);
+            // Break the road bank wherever a cleared house driveway meets this edge.
+            mouths.iter().any(|&(along, s)| s == hand && (c.along - along).abs() < 2.4)
             // Downtown it is carted away in the night, and the pavements are shovelled.
-            super::neighbourhood::DOWNTOWN_CORE.holds(c.at) || roads.near(p, 14.0).into_iter().any(|o| {
+            || super::neighbourhood::DOWNTOWN_CORE.holds(c.at) || roads.near(p, 14.0).into_iter().any(|o| {
                     let other = &roads.ways[o];
                     if o == w || other.tunnel || on.contains(&Some(o)) || roads.away(o, p) >= other.width * 0.5 + 2.2 { return false; }
                     // One that begins here and leaves on the far side does not come to this edge.
@@ -864,8 +972,22 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
                     };
                     feet.push([[foot, road - 0.04], [top, road + high], [toe, lies.min(road + high) - 0.12]]);
                 }
-                if from != 0 || !joined[0] { round_end(&mut run, &mut feet, true); }
-                if to != cuts.len() || !joined[1] { round_end(&mut run, &mut feet, false); }
+                let mouth_at = |idx: usize| mouths.iter().any(|&(along, s)| s == hand && (cuts[idx].along - along).abs() < 2.6);
+                let start_mouth = from > 0 && mouth_at(from - 1);
+                let end_mouth = to < cuts.len() && mouth_at(to);
+                if start_mouth {
+                    let road = stations[from].1[edge];
+                    feet[0][1][1] = road + 0.02;
+                } else if from != 0 || !joined[0] {
+                    round_end(&mut run, &mut feet, true);
+                }
+                if end_mouth {
+                    let last = feet.len() - 1;
+                    let road = stations[to - 1].1[edge];
+                    feet[last][1][1] = road + 0.02;
+                } else if to != cuts.len() || !joined[1] {
+                    round_end(&mut run, &mut feet, false);
+                }
                 let kept: Vec<usize> = (0..run.len()).collect();
                 let line = |k: usize, i: usize| [feet[k][i][0] * hand, feet[k][i][1]];
                 rails(sheets, &run, &kept, Look::Windrow, BANKS, |k| [line(k, 0), line(k, 1)]);
@@ -1165,6 +1287,110 @@ fn lay_forecourts(sheets: &mut Sheets, ground: &Ground) {
     }
 }
 
+/// Cleared residential driveways: gravel in summer, packed snow with two darker wheel tracks
+/// and a low soft snowbank along each side in winter. Sorted by Morton cell so near-only chunk culling is tight.
+fn lay_driveways(sheets: &mut Sheets, ground: &Ground, drives: &[super::driveways::Driveway]) {
+    let morton = |p: [f64; 2]| -> u64 {
+        let mut x = ((p[0] + 100_000.0) / 240.0).floor().max(0.0) as u64;
+        let mut z = ((p[1] + 100_000.0) / 240.0).floor().max(0.0) as u64;
+        x = (x | (x << 16)) & 0x0000_FFFF_0000_FFFF;
+        x = (x | (x << 8)) & 0x00FF_00FF_00FF_00FF;
+        x = (x | (x << 4)) & 0x0F0F_0F0F_0F0F_0F0F;
+        x = (x | (x << 2)) & 0x3333_3333_3333_3333;
+        x = (x | (x << 1)) & 0x5555_5555_5555_5555;
+        z = (z | (z << 16)) & 0x0000_FFFF_0000_FFFF;
+        z = (z | (z << 8)) & 0x00FF_00FF_00FF_00FF;
+        z = (z | (z << 4)) & 0x0F0F_0F0F_0F0F_0F0F;
+        z = (z | (z << 2)) & 0x3333_3333_3333_3333;
+        z = (z | (z << 1)) & 0x5555_5555_5555_5555;
+        x | (z << 1)
+    };
+    let mut order: Vec<usize> = (0..drives.len()).collect();
+    order.sort_unstable_by_key(|&i| morton(drives[i].from));
+    for i in order {
+        let d = &drives[i];
+        let [dx, dz] = [d.to[0] - d.from[0], d.to[1] - d.from[1]];
+        let long = d.length;
+        if long < 2.0 {
+            continue;
+        }
+        let dir = [dx / long, dz / long];
+        let side = [dir[1], -dir[0]];
+        // Extend 0.35 m into the road edge so no sliver opens between driveway and street.
+        let total = long + 0.35;
+        let steps = (total / 6.0).ceil().max(1.0) as usize;
+        let drive_cuts: Vec<Cut> = (0..=steps)
+            .map(|k| {
+                let along = total * k as f64 / steps as f64;
+                Cut {
+                    at: [d.from[0] + dir[0] * along, d.from[1] + dir[1] * along],
+                    along,
+                    side,
+                    plain: false,
+                    on_apron: false,
+                    lanes: 0,
+                }
+            })
+            .collect();
+        ribbon(
+            sheets,
+            &drive_cuts,
+            |k, hand| {
+                let c = &drive_cuts[k];
+                ground.height(c.at[0] + c.side[0] * d.half_width * hand, c.at[1] + c.side[1] * d.half_width * hand)
+            },
+            d.half_width,
+            Look::Driveway,
+            DRIVES,
+        );
+        // Lean tapered snowbanks along both edges of the drive (winter only, in near-only DRIVE_BANKS layer).
+        if long < 4.5 {
+            continue;
+        }
+        let b_start = 0.6;
+        let b_end = long - 0.5;
+        if b_end - b_start < 2.5 {
+            continue;
+        }
+        let span = b_end - b_start;
+        let fracs = [0.0, (0.9 / span).min(0.25), (1.0 - 0.9 / span).max(0.75), 1.0];
+        let kept = [0usize, 1, 2, 3];
+        for hand in [-1.0_f64, 1.0] {
+            let run: Vec<Cut> = fracs
+                .iter()
+                .map(|&f| {
+                    let along = b_start + span * f;
+                    Cut {
+                        at: [d.from[0] + dir[0] * along, d.from[1] + dir[1] * along],
+                        along,
+                        side,
+                        plain: false,
+                        on_apron: false,
+                        lanes: 0,
+                    }
+                })
+                .collect();
+            let feet: Vec<[[f64; 2]; 3]> = run
+                .iter()
+                .enumerate()
+                .map(|(k, c)| {
+                    let [h0, _, _] = windrow_profile(c.at, [side[0] * hand, side[1] * hand], false);
+                    let high = if k == 0 || k == 3 { 0.02 } else { (0.18 + 0.24 * h0).min(0.36) };
+                    let foot = d.half_width - 0.08;
+                    let top = foot + 0.36;
+                    let toe = top + 0.58;
+                    let edge_h = ground.height(c.at[0] + side[0] * foot * hand, c.at[1] + side[1] * foot * hand);
+                    let toe_h = ground.height(c.at[0] + side[0] * toe * hand, c.at[1] + side[1] * toe * hand);
+                    [[foot, edge_h - 0.04], [top, edge_h + high], [toe, toe_h.min(edge_h + high) - 0.10]]
+                })
+                .collect();
+            let line = |k: usize, e: usize| [feet[k][e][0] * hand, feet[k][e][1]];
+            rails(sheets, &run, &kept, Look::Windrow, BANKS, |k| [line(k, 0), line(k, 1)]);
+            rails(sheets, &run, &kept, Look::WindrowBack, BANKS, |k| [line(k, 1), line(k, 2)]);
+        }
+    }
+}
+
 /// Triangles already cut where the ground bends.
 fn lay_lot(sheets: &mut Sheets, ground: &Ground, corners: &[[f64; 2]], look: Look) {
     let point = Point::new(0.0, [0.0; 2], 0.0, look as u8);
@@ -1193,7 +1419,7 @@ fn south_bay_pavement_is_continuous() {
     for w in roads.near(spot.at, 30.) {
         let way = &roads.ways[w];
         if way.tunnel { continue; }
-        lay_way(&mut sheets, &ground, &roads, w, way, &[]);
+        lay_way(&mut sheets, &ground, &roads, w, way, &[], &[]);
     }
     let mut triangles = Vec::new();
     for (layers, mid) in sheets.iter().zip(middles) {

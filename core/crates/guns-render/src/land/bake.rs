@@ -413,6 +413,202 @@ pub fn patterns() -> (Copies<[u8; 2]>, Copies<[u8; 4]>) {
     (shrink(soft, n, halve), shrink(round, n, average))
 }
 
+/// Coverage-preserving mip chain for a baked tree atlas (`tree_color` or `tree_snow`).
+///
+/// The atlas is square (`side x side`) with 4x2 square bough tiles in the top half and 8x2 portrait
+/// impostor views in the bottom half. Each tile keeps its mip-0 4-sample alpha-to-coverage fraction
+/// as the texture shrinks so forests never go bald in the distance.
+pub fn tree_color_mips(mut base: Vec<[u8; 4]>, side: usize) -> Copies<[u8; 4]> {
+    // Strip lossy WebP low-alpha ringing in transparent sky pixels so coverage rescaling never creates ghost boxes.
+    for p in &mut base {
+        if p[3] < 12 { p[3] = 0; }
+    }
+    let regions = atlas_regions(side);
+    zero_region_borders(&mut base, side, 3, &regions);
+    let targets = tile_coverages(&base, side, 3, &regions);
+    // Keep a full mip chain down to 1x1 so every GPU/driver samples cleanly at any distance;
+    // scenery.wgsl clamps gradients to mip <= 5 (64x64) so cells never merge across borders.
+    let mut levels = vec![(side, base)];
+    while let Some((n, prev)) = levels.last().filter(|(n, _)| *n > 1) {
+        let n = *n;
+        let next_n = n / 2;
+        let mut next = grid(next_n, |i, j| {
+            let (x, y) = (2 * i, 2 * j);
+            let four = [prev[y * n + x], prev[y * n + x + 1], prev[(y + 1) * n + x], prev[(y + 1) * n + x + 1]];
+            let mut wsum = 0.0_f32;
+            let mut rgb = [0.0_f32; 3];
+            let mut asum = 0.0_f32;
+            for t in four {
+                let a = t[3] as f32 / 255.0;
+                asum += a;
+                let w = a.max(0.01);
+                wsum += w;
+                for k in 0..3 {
+                    let c = t[k] as f32 / 255.0;
+                    rgb[k] += c * c * w;
+                }
+            }
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            let a_out = byte(asum * 0.25);
+            [byte((rgb[0] / wsum).sqrt()), byte((rgb[1] / wsum).sqrt()), byte((rgb[2] / wsum).sqrt()), if next_n >= 32 && a_out < 10 { 0 } else { a_out }]
+        });
+        if next_n >= 16 {
+            let next_regions = atlas_regions(next_n);
+            if next_n >= 32 { zero_region_borders(&mut next, next_n, 3, &next_regions); }
+            rescale_tile_coverage(&mut next, next_n, 3, &next_regions, &targets, None);
+        }
+        levels.push((next_n, next));
+    }
+    levels
+}
+
+/// Mip chain for the baked tree detail sheet (tangent normal XY, AO, translucency).
+pub fn tree_detail_mips(base: Vec<[u8; 4]>, side: usize) -> Copies<[u8; 4]> {
+    shrink(base, side, |four, _| {
+        let (mut nx, mut ny, mut nz) = (0.0_f32, 0.0_f32, 0.0_f32);
+        let (mut ao, mut tr) = (0u32, 0u32);
+        for t in four {
+            let x = t[0] as f32 / 127.5 - 1.0;
+            let y = t[1] as f32 / 127.5 - 1.0;
+            let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+            nx += x;
+            ny += y;
+            nz += z;
+            ao += t[2] as u32;
+            tr += t[3] as u32;
+        }
+        let len = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-4);
+        let enc = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        [enc(nx / len), enc(ny / len), ((ao + 2) / 4) as u8, ((tr + 2) / 4) as u8]
+    })
+}
+
+/// Coverage-preserving mip chain for the baked tree snow cushion sheet (snow cov, snow normal XY, retention).
+pub fn tree_snow_mips(mut base: Vec<[u8; 4]>, side: usize) -> Copies<[u8; 4]> {
+    for p in &mut base {
+        if p[0] < 12 { p[0] = 0; p[3] = 0; }
+    }
+    let regions = atlas_regions(side);
+    zero_region_borders(&mut base, side, 0, &regions);
+    let targets = tile_coverages(&base, side, 0, &regions);
+    let mut levels = vec![(side, base)];
+    while let Some((n, prev)) = levels.last().filter(|(n, _)| *n > 1) {
+        let n = *n;
+        let next_n = n / 2;
+        let mut next = grid(next_n, |i, j| {
+            let (x, y) = (2 * i, 2 * j);
+            let four = [prev[y * n + x], prev[y * n + x + 1], prev[(y + 1) * n + x], prev[(y + 1) * n + x + 1]];
+            let (mut cov, mut ret) = (0u32, 0u32);
+            let (mut nx, mut ny, mut nz) = (0.0_f32, 0.0_f32, 0.0_f32);
+            for t in four {
+                cov += t[0] as u32;
+                let lx = t[1] as f32 / 127.5 - 1.0;
+                let ly = t[2] as f32 / 127.5 - 1.0;
+                let lz = (1.0 - lx * lx - ly * ly).max(0.0).sqrt();
+                let w = (t[0] as f32 / 255.0).max(0.02);
+                nx += lx * w;
+                ny += ly * w;
+                nz += lz * w;
+                ret += t[3] as u32;
+            }
+            let len = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-4);
+            let enc = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            let c_out = ((cov + 2) / 4) as u8;
+            let r_out = ((ret + 2) / 4) as u8;
+            if next_n >= 32 && c_out < 10 { [0, enc(nx / len), enc(ny / len), 0] } else { [c_out, enc(nx / len), enc(ny / len), r_out] }
+        });
+        if next_n >= 16 {
+            let next_regions = atlas_regions(next_n);
+            if next_n >= 32 { zero_region_borders(&mut next, next_n, 0, &next_regions); }
+            rescale_tile_coverage(&mut next, next_n, 0, &next_regions, &targets, Some(3));
+        }
+        levels.push((next_n, next));
+    }
+    levels
+}
+
+/// Top half: 4x2 square bough tiles. Bottom half: 8x2 portrait impostor views.
+fn atlas_regions(side: usize) -> Vec<[usize; 4]> {
+    let mut out = Vec::with_capacity(24);
+    let q = side / 4;
+    let e = side / 8;
+    for row in 0..2 {
+        for col in 0..4 {
+            out.push([col * q, row * q, (col + 1) * q, (row + 1) * q]);
+        }
+    }
+    for row in 2..4 {
+        for col in 0..8 {
+            out.push([col * e, row * q, (col + 1) * e, (row + 1) * q]);
+        }
+    }
+    out
+}
+
+fn sample4_cov(a: f32) -> f32 {
+    if a < 0.11 { 0.0 } else { ((a - 0.11) / 0.84).min(1.0) }
+}
+
+fn zero_region_borders(texels: &mut [[u8; 4]], side: usize, ch: usize, regions: &[[usize; 4]]) {
+    for &[x0, y0, x1, y1] in regions {
+        if x1 <= x0 + 2 || y1 <= y0 + 2 { continue; }
+        for x in x0..x1 {
+            texels[y0 * side + x][ch] = 0;
+            texels[(y1 - 1) * side + x][ch] = 0;
+        }
+        for y in y0..y1 {
+            texels[y * side + x0][ch] = 0;
+            texels[y * side + (x1 - 1)][ch] = 0;
+        }
+    }
+}
+
+fn tile_coverages(texels: &[[u8; 4]], side: usize, ch: usize, regions: &[[usize; 4]]) -> Vec<f32> {
+    regions.iter().map(|&[x0, y0, x1, y1]| {
+        let count = ((x1 - x0) * (y1 - y0)).max(1) as f32;
+        let mut sum = 0.0_f32;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                sum += sample4_cov(texels[y * side + x][ch] as f32 / 255.0);
+            }
+        }
+        sum / count
+    }).collect()
+}
+
+fn rescale_tile_coverage(texels: &mut [[u8; 4]], side: usize, ch: usize, regions: &[[usize; 4]], targets: &[f32], also_scale: Option<usize>) {
+    for (&[x0, y0, x1, y1], &target) in regions.iter().zip(targets) {
+        if target < 0.002 { continue; }
+        let count = ((x1 - x0) * (y1 - y0)).max(1) as f32;
+        let (mut lo, mut hi) = (0.5_f32, 4.0_f32);
+        for _ in 0..10 {
+            let mid = 0.5 * (lo + hi);
+            let mut sum = 0.0_f32;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    sum += sample4_cov((texels[y * side + x][ch] as f32 / 255.0 * mid).min(1.0));
+                }
+            }
+            if sum / count < target { lo = mid; } else { hi = mid; }
+        }
+        let scale = 0.5 * (lo + hi);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = &mut texels[y * side + x];
+                if p[ch] < 16 {
+                    p[ch] = 0;
+                    if let Some(other) = also_scale { p[other] = 0; }
+                    continue;
+                }
+                p[ch] = ((p[ch] as f32 * scale).min(255.0) + 0.5) as u8;
+                if let Some(other) = also_scale {
+                    p[other] = ((p[other] as f32 * scale.min(2.0)).min(255.0) + 0.5) as u8;
+                }
+            }
+        }
+    }
+}
+
 /// Whole-number noise, the same here and in the shaders.
 pub fn hash(x: i32, y: i32, seed: u32) -> u32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
@@ -530,5 +726,40 @@ mod tests {
         let (quick, slow) = (outlook(&h, &ALASKA), slowly(&h, &ALASKA));
         let different = quick.iter().zip(&slow).filter(|(a, b)| a != b).count();
         assert_eq!(different, 0);
+    }
+
+    #[test]
+    fn tree_color_mips_preserve_coverage_across_sizes() {
+        // Fine 1-pixel spruce needles in tile (0,0): plain averaging drops coverage sharply,
+        // while coverage-preserving rescaling keeps 4-sample pass rate steady across mips.
+        let side = 128;
+        let mut base = vec![[30, 60, 35, 0]; side * side];
+        for y in 4..28 {
+            for x in 4..28 {
+                if (x + y * 3) % 3 == 0 {
+                    base[y * side + x] = [60, 110, 65, 255];
+                }
+            }
+        }
+        let levels = tree_color_mips(base, side);
+        let t0 = tile_coverages(&levels[0].1, levels[0].0, 3, &atlas_regions(levels[0].0))[0];
+        for (n, texels) in &levels[1..=3] {
+            let tk = tile_coverages(texels, *n, 3, &atlas_regions(*n))[0];
+            assert!((tk - t0).abs() < 0.04, "mip {n}: coverage {tk:.3} drifted from {t0:.3}");
+        }
+    }
+
+    #[test]
+    fn packed_impostor_mips_keep_coverage_at_every_level() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/scenery/scenery.gws")).unwrap();
+        let kit = super::super::kit::Kit::read(&file, true).unwrap();
+        let levels = tree_color_mips(kit.sheets.color.texels, kit.sheets.color.width as usize);
+        let t0 = tile_coverages(&levels[0].1, levels[0].0, 3, &atlas_regions(levels[0].0));
+        for (lvl, (n, texels)) in levels.iter().enumerate() {
+            if *n < 32 { continue; }
+            let tk = tile_coverages(texels, *n, 3, &atlas_regions(*n));
+            assert!(tk[8] > t0[8] * 0.70, "mip {lvl} ({n}): white impostor dropped to {:.3} vs {:.3}", tk[8], t0[8]);
+            assert!(tk[16] > t0[16] * 0.70, "mip {lvl} ({n}): black impostor dropped to {:.3} vs {:.3}", tk[16], t0[16]);
+        }
     }
 }

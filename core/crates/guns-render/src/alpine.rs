@@ -187,6 +187,12 @@ impl Forest {
 pub enum Fabric { Shell=8, Gauntlet, Knuckle, Hide, Finger, Jacket, Trousers,
     SkiBase, BoardBase, SkiTop, BoardTop, Steel, Sidewall, Rubber, Palm, ToeHousing, HeelLever, HeelTower }
 
+impl guns_models::lodge::Mesh for Mesh {
+    fn tri(&mut self, a: V3, b: V3, c: V3, rgb: [f32;3]) {
+        self.tri(a,b,c,rgb);
+    }
+}
+
 impl Mesh {
     /// Attach a 1024² RGBA relief field to the static mountain mesh.
     /// Physics continues to use the surveyed height field independently.

@@ -349,6 +349,8 @@ pub struct App {
     walk_on_arrival: bool,
     foot: Option<Box<Foot>>,
     quad: Option<Box<Practice>>,
+    /// What burns somewhere, whoever fights it and with what.
+    pub blaze: Option<Box<crate::blaze::Blaze>>,
     /// While it is the game on foot in the hangar. The jet waits.
     #[cfg(not(target_arch = "wasm32"))]
     shootout: Option<Box<Shootout>>,
@@ -375,7 +377,9 @@ pub struct App {
     /// And for a jet that is towed.
     tow: Option<Box<Tow>>,
     /// By [`Craft`]. The jet's are always here.
-    files: [Files; 5],
+    files: [Files; 6],
+    /// Ask for the pickup's textured inside at most once once driving begins.
+    pickup_asked: bool,
     /// What is flown when it is not the helicopter.
     craft: Craft,
     /// The land with its lakes and rivers, once there is any.
@@ -596,8 +600,6 @@ impl App {
         crate::words::install();
         let settings = Settings::read(saved);
         let mut school = School::read(saved);
-        let since = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
-        school.teacher.known.plays_on(since.map_or(0, |t| (t.as_secs() / 86_400) as u32));
         // The demo shows an ordinary flight.
         // Lessons and missions are all over the first map.
         let pacific = *land.map() == maps::PACIFIC;
@@ -660,6 +662,7 @@ impl App {
             walk_on_arrival: false,
             foot: None,
             quad: None,
+            blaze: None,
             #[cfg(not(target_arch = "wasm32"))]
             shootout: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -679,7 +682,8 @@ impl App {
             rally: None,
             hatcher: None,
             tow: None,
-            files: [Files::Here, Files::Away, Files::Away, Files::Away, Files::Away],
+            files: [Files::Here, Files::Away, Files::Away, Files::Away, Files::Away, Files::Away],
+            pickup_asked: false,
             craft: Craft::Raptor,
             country: None,
             before: now.clone(),
@@ -1551,6 +1555,10 @@ impl App {
     /// Move on to the moment the next picture will be seen. `shown_at` is in seconds, from any start. For one person with
     /// one thing in their hands; [`App::advance_all`] is for everybody.
     pub fn advance(&mut self, shown_at: f64, input: &DeviceInput) -> Feedback {
+        if !self.pickup_asked && (self.wheels.is_some() || self.foot.is_some()) {
+            self.pickup_asked = true;
+            self.is_here(Craft::Pickup);
+        }
         let step = self.clock.advance(shown_at);
         self.head_pose.advance(step.elapsed);
         let raw = match &mut self.demo {
@@ -1587,7 +1595,7 @@ impl App {
                 || input.buttons & (button::UP | button::DOWN | button::LEFT | button::RIGHT) != 0;
 
         }
-        self.watch_hands(&input, step.elapsed);
+        self.watch_hands(&input);
         if self.menu.page == Page::Flying && self.device == Device::Pad && self.settings.comfort.reach == Reach::Both && raw.pressed & button::L3 != 0 {
             self.diagram.toggle_visible(self.auto_guide());
         }
@@ -1749,6 +1757,9 @@ impl App {
                 // A runway comes up whether anybody has touched anything or not.
                 if let Some(run) = self.run.as_mut().filter(|r| self.touched || r.closed().is_some()) {
                     run.step(&mut self.flight, &self.now, self.land.as_ref());
+                }
+                if let Some(blaze) = &mut self.blaze {
+                    blaze.step(self.land.as_ref());
                 }
                 match &self.helo {
                     Some(play) => self.sound.tick_helo(&self.now, &play.flight.helo),
@@ -2227,9 +2238,19 @@ impl App {
 
     /// The aircraft whose files the player waits for. Said once each time they are asked for.
     pub fn wants(&mut self) -> Option<Craft> {
-        let craft = Craft::LATER.into_iter().find(|c| self.files[*c as usize] == Files::Wanted)?;
+        let craft = Craft::LATER.into_iter().find(|c| *c != Craft::Pickup && self.files[*c as usize] == Files::Wanted)?;
         self.files[craft as usize] = Files::Coming;
         Some(craft)
+    }
+
+    /// A vehicle interior to fetch quietly in the background without holding up play.
+    pub fn wants_cab(&mut self) -> Option<Craft> {
+        if self.files[Craft::Pickup as usize] == Files::Wanted {
+            self.files[Craft::Pickup as usize] = Files::Coming;
+            Some(Craft::Pickup)
+        } else {
+            None
+        }
     }
 
     /// The flight is to begin as soon as they are here, and is over a land that is.
@@ -3009,6 +3030,7 @@ impl App {
 
     /// Hand the renderer what lives in view of a display of this size.
     pub fn show_life(&mut self, display: (u32, u32), renderer: &mut Renderer) {
+        renderer.jets.set_cab(None);
         self.prepare_life();
         let camera = self.camera().0;
         if self.at_sea() {
@@ -3060,7 +3082,11 @@ impl App {
             }
         }
         if let Some(foot) = &self.foot {
-            renderer.life.show_also(foot.bodies(), foot.puffs(camera.eye, self.land.as_ref()));
+            let cab = if renderer.jets.has_cab() {
+                foot.truck.cab_pose(0, !foot.drives, 985.0, 0.0, self.conditions.white > 0.0)
+            } else { None };
+            renderer.jets.set_cab(cab);
+            renderer.life.show_also(foot.bodies_with_cab(cab.is_some()), foot.puffs(camera.eye, self.land.as_ref()));
         }
         if let Some(wheels) = &self.wheels {
             if let Some(life) = &mut self.life && wheels.is_open_world() {
@@ -3069,7 +3095,13 @@ impl App {
             if let Some((ghost, fade)) = wheels.stage_ghost(0) {
                 renderer.life.show_ghost(ghost, fade);
             }
-            let mut bodies = wheels.bodies();
+            let rain = if wheels.is_open_world() { wheels.sky.road_weather(wheels.car.pos).1 } else { 0.0 };
+            let snow = wheels.is_open_world() && wheels.sky.snowy() && self.light_now().white > 0.0;
+            let cab = if renderer.jets.has_cab() {
+                wheels.cab_pose(0, wheels.is_walking(), 985.0, rain, snow)
+            } else { None };
+            renderer.jets.set_cab(cab);
+            let mut bodies = wheels.bodies_for_cab(0, cab.is_some());
             bodies.extend(wheels.corridor_bodies(camera.eye, self.land.as_ref()));
             renderer.life.cutaway=wheels.cutaway();
             renderer.life.vessel_wake(wheels.wake());
@@ -3077,6 +3109,10 @@ impl App {
             renderer.life.vessel_wake(wheels.serpent_wake());
             renderer.life.show_also(bodies, wheels.puffs(camera.eye, self.land.as_ref()));
             wheels.road_view(&mut renderer.life, 0, camera, self.light_now());
+        }
+        if let Some(blaze) = &self.blaze {
+            let land = self.land.as_ref();
+            renderer.life.show_fire(&blaze.fire, &blaze.spray, camera.eye, |e, n| land.height(e, n));
         }
         if let Some(h) = &self.helo && let Some(storm) = &h.storm {
             renderer.life.show_also(storm.bodies(&h.flight), []);
@@ -3618,7 +3654,7 @@ impl App {
     /// How far down the live drawing of the hands reaches: see grip.rs.
     fn hands_reach(&self) -> f32 {
         let crewed = self.is_aside() || self.helo.as_ref().is_some_and(|h| h.crew.is_some());
-        grip::reach(self.school.draws_hands() && self.settings.help && !crewed, self.school.play().is_some_and(|p| p.waits()))
+        grip::reach(self.school.draws_hands() && self.settings.help && !crewed)
     }
 
     /// Whether the current guide owner holds a positional controller (e.g. 8BitDo / Nintendo face layout).
@@ -3679,7 +3715,21 @@ impl App {
         let key = (mode_id, self.device, self.active_by_place());
         let playing = self.menu.page == Page::Flying && self.demo.is_none() && self.crashed().is_none();
         self.diagram.on_request = self.fight.phase.is_on() || self.rally.is_some() || self.wheels.as_ref().is_some_and(|w| !w.is_walking() && w.winter.is_none());
+        self.diagram.known = self.career.knows;
         self.diagram.step(key, mapped.core_mask, input, playing, dt);
+        // While something is asked for, that is the one thing.
+        let asked = self.school.play().is_some() || self.helo.as_ref().and_then(|h| h.scene.as_ref()).is_some_and(|scene| scene.lesson().is_some());
+        if playing && !asked { self.diagram.tell(diagram::told(self.device, rows, role), dt); }
+        if self.career.knows != self.diagram.known {
+            self.career.knows = self.diagram.known;
+            self.unsaved = true;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let taught = self.diagram.knows();
+            if let Some(moon) = &mut self.moon { moon.taught = taught; }
+            if let Some(space) = &mut self.space { space.taught = taught; }
+        }
     }
 
     /// Mode identifier, real binding rows (read directly from `hud::words` / `remote::card`), and active seat role.
@@ -3904,7 +3954,7 @@ impl App {
     }
 
     /// What the hands are doing, for the drawing of it and to know who still needs one.
-    fn watch_hands(&mut self, input: &DeviceInput, dt: f64) {
+    fn watch_hands(&mut self, input: &DeviceInput) {
         if self.menu.page != Page::Flying || self.demo.is_some() {
             return;
         }
@@ -3913,7 +3963,7 @@ impl App {
         // In the helicopter and the small aeroplane the lever on a controller is the right stick; the jet keeps the triggers.
         let flying = self.helo.is_some() || self.bush.is_some();
         let grip = Grip { lever: flies.then_some(0.5 * jet.throttle), brake: flies && hud::braking(jet), ..Grip::of(input, flying, self.helo.is_some()) };
-        self.school.hold(grip, dt);
+        self.school.hold(grip);
     }
 
     /// The seat that somebody is in now, if there is a list of things to try in it.
@@ -4116,8 +4166,6 @@ impl App {
             return;
         }
         if self.struggle.watch(c.roll, self.now.gcas.flying, self.flight.crashed.is_some(), dt) {
-            // And the drawing of the controls is there again for a while.
-            known.forgets();
             known.offered = true;
             self.unsaved = true;
             self.note = Some(("TOO MUCH? EASY FLYING IS IN THE MENU", 6.0));
@@ -5793,7 +5841,12 @@ impl App {
     }
 
     /// Drive something about on the ground.
-    pub fn drive(&mut self, wheels: Wheels) {
+    pub fn drive(&mut self, mut wheels: Wheels) {
+        // Wherever it begins, and on whichever map, what is known at the wheel is known.
+        wheels.lessons = wheels::lessons::Lessons::saved(wheels.lessons.done | self.drive_save.lessons);
+        wheels.second_knows |= self.drive_save.second_lessons;
+        let second = wheels.second_knows;
+        if let Some(c) = wheels.companion_mut() { c.lessons = wheels::lessons::Lessons::saved(c.lessons.done | second); }
         self.now = wheels.frame();
         self.helo = None;
         self.nothing_beside();
@@ -6618,9 +6671,12 @@ impl App {
             let season = renderer.land.season;
             let road_water = renderer.life.road_water;
             renderer.draw_panes(&scenes, output, |r, i| {
+                r.jets.set_cab(None);
                 r.land.season = local[i].season(season);
+                let mut rain = 0.0;
                 if wheels.is_open_world() {
-                    r.life.road_water = wheels.sky.road_weather(frames[i].player.pos).1 as f32;
+                    rain = wheels.sky.road_weather(frames[i].player.pos).1;
+                    r.life.road_water = rain as f32;
                 }
                 let ([_, _, w, h], camera) = (panes[i], scenes[i].camera);
                 if let Some(life) = life {
@@ -6628,7 +6684,12 @@ impl App {
                 } else {
                     r.life.show(&Picture::default());
                 }
-                let (mut bodies, partner) = wheels.split_cars(i, camera.eye);
+                let snow = wheels.is_open_world() && wheels.sky.snowy() && local[i].white > 0.0;
+                let cab = if r.jets.has_cab() {
+                    wheels.cab_pose(i, i == 0 && wheels.is_walking(), 985.0, rain, snow)
+                } else { None };
+                r.jets.set_cab(cab);
+                let (mut bodies, partner) = wheels.split_cars_cab(i, camera.eye, cab.is_some());
                 bodies.extend(wheels.corridor_bodies(camera.eye, land));
                 r.life.cutaway=i==0 && wheels.cutaway();
                 r.life.vessel_wake(wheels.wake());
@@ -6639,6 +6700,7 @@ impl App {
                 if let Some((ghost, fade)) = wheels.stage_ghost(i) { r.life.show_ghost(ghost, fade); }
                 wheels.road_view(&mut r.life, i, camera, local[i]);
             });
+            renderer.jets.set_cab(None);
             renderer.land.season = season;
             renderer.life.road_water = road_water;
             return;

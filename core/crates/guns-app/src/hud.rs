@@ -182,9 +182,13 @@ impl Shown<'_> {
         let needed = matches!(item, Item::Speed | Item::Power) && (self.own || self.fight.0.phase.has_him() || self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some() || m.run.duel().is_some()));
         // The trail departure and the laps of the runway are flown on the numbers, and the calls in the first are read off them.
         let numbers = matches!(item, Item::Speed | Item::Power | Item::Height | Item::Compass) && self.mission.as_ref().is_some_and(|m| m.run.trail().is_some() || m.run.closed().is_some());
+        // With the wheels out or on the ground there is a speed to keep to, and the words say so: to lift the nose, to touch down.
+        let jet = &self.frame.player;
+        let wheels = item == Item::Speed && !self.frame.taxi.on
+            && (jet.on_ground || jet.surfaces.gear_status() != guns_core::frame::GearIndication::Up);
         let flight = combiner::fitted(self) && !self.learn.learner && self.mission.is_none()
             && matches!(item, Item::Compass | Item::Speed | Item::Height | Item::Ladder | Item::Ground | Item::Load);
-        flight || needed || numbers || self.learn.teacher.shows(item)
+        flight || needed || numbers || wheels || self.learn.teacher.shows(item)
     }
 }
 
@@ -526,12 +530,15 @@ pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> O
         let drawn = !split_drive && draws_hands(s) && !fights;
         if drawn {
             let easy = (s.settings.easy || s.device == Device::Remote) && !s.own;
-            let live = |o: &mut Overlay| grip::live(o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some() || s.quad.is_some(), s.wheels.is_some() || s.foot.is_some() || s.rally.is_some(), easy);
+            let live = |o: &mut Overlay| grip::live(o, &learn.grip, &hold, learn.play.and_then(|p| p.now()), s.helo.is_some() || s.quad.is_some(), s.wheels.is_some() || s.foot.is_some() || s.rally.is_some(), easy);
             o.where_clear(live);
         }
         // Two people have their own headings there, and the way is in the menu.
         if s.rally.is_none() && s.wheels.is_none() && !split_drive && !shared_ground_crew && s.pair.is_none() && s.race.as_ref().is_none_or(|(r, _)| r.racers.len() <= 1) && s.helo.is_none_or(|h| h.crew.is_none()) {
-            o.where_clear(|o| grip::way_to_controls(o, &hold, grip::reach(drawn, small)));
+            // On glass it is the button itself. Everybody else has it on the pause page.
+            if s.device == Device::Touch {
+                o.where_clear(|o| grip::way_to_controls(o, &hold, grip::reach(drawn)));
+            }
         }
         if navigation && s.frame.approach.leg == Leg::Final {
             hold = hold.above_heading(s.glass,o.width);
@@ -575,9 +582,11 @@ pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> O
         o.where_clear(|o| page::title(o, m));
     }
     // The split HUD already shows the bindings for each actual controller.
-    if s.menu.page != Page::Flying || (!shared_ground_crew && s.wheels.as_ref().is_none_or(|(w, _)| w.panes() == 1)) {
-        // It gives way to anything that is said.
-        o.where_clear(|o| crate::diagram::draw(o, s));
+    // While something is asked for, that is the one thing.
+    let asked = s.learn.play.is_some() || s.helo.and_then(|h| h.scene.as_ref()).is_some_and(|scene| scene.lesson().is_some());
+    if s.menu.page != Page::Flying || (!asked && !shared_ground_crew && s.wheels.as_ref().is_none_or(|(w, _)| w.panes() == 1)) {
+        // It gives way to anything that is said, with some air between them.
+        o.where_clear_by(40.0, |o| crate::diagram::draw(o, s));
     }
     // A phone has no way to ask for it, and no room.
     if let Some(second) = s.timing.filter(|_| s.glass.is_none()) {
@@ -2018,10 +2027,10 @@ pub mod words {
     pub fn in_helicopter(device: Device) -> &'static [(&'static str, &'static str)] {
         match device {
             Device::Pad => &[
-                ("LEFT STICK", "CYCLIC. IT GOES TO THE BLADES"),
-                ("RIGHT STICK UP / DOWN", "COLLECTIVE. IT STAYS"),
-                ("RIGHT STICK LEFT / RIGHT", "PEDALS. LET GO: BACK TO THE MIDDLE"),
-                ("LB", "TRIM. THE STICKS SPRING BACK TO HERE"),
+                ("LEFT STICK", "LEAN THAT WAY"),
+                ("RIGHT STICK UP / DOWN", "UP / DOWN. IT STAYS"),
+                ("RIGHT STICK LEFT / RIGHT", "TURN. LET GO: BACK TO THE MIDDLE"),
+                ("LB", "STEADY. THE STICKS SPRING BACK TO HERE"),
                 ("HOLD RB: RIGHT STICK", "LOOK ROUND"),
                 ("LT", "WHEEL BRAKES"),
                 ("D-PAD DOWN / UP", "HOOK DOWN / UP"),
@@ -2039,11 +2048,11 @@ pub mod words {
                 ("TAP", "THE MENU"),
             ],
             _ => &[
-                ("ARROWS", "CYCLIC. IT STAYS WHERE IT IS PUT"),
-                ("W / S", "COLLECTIVE. IT STAYS"),
-                ("A / D", "PEDALS. THEY STAY"),
-                ("SPACE", "CYCLIC AND PEDALS BACK TO THE MARK"),
-                ("SHIFT + SPACE", "TRIM: THE MARK MOVES TO WHERE THEY ARE"),
+                ("ARROWS", "LEAN THAT WAY. IT STAYS"),
+                ("W / S", "UP / DOWN. IT STAYS"),
+                ("A / D", "TURN. IT STAYS"),
+                ("SPACE", "LEVEL AND STRAIGHT AGAIN"),
+                ("SHIFT + SPACE", "STEADY: THIS IS LEVEL FROM NOW ON"),
                 ("G / H", "HOOK DOWN / UP"),
                 ("I J K L", "LOOK ROUND"),
                 ("C", "COCKPIT OR CHASE VIEW"),

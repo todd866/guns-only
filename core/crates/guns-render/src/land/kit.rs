@@ -35,6 +35,8 @@ pub struct Item {
     /// Lowest and highest corner.
     pub low: [f32; 3],
     pub high: [f32; 3],
+    /// Uses alpha-cutout boughs or impostors through every distance tier.
+    pub cutout: bool,
 }
 
 impl Item {
@@ -60,10 +62,63 @@ impl Item {
     }
 }
 
+/// Baked bough and 8-view distant impostor atlases carried in the optional `TREESHT1` trailer of `scenery.gws`.
+pub struct TreeSheets {
+    pub color: guns_models::textures::Picture,
+    pub detail: guns_models::textures::Picture,
+    pub snow: guns_models::textures::Picture,
+}
+
+impl TreeSheets {
+    pub(super) fn fallback() -> TreeSheets {
+        let solid = |px: [u8; 4]| guns_models::textures::Picture { width: 16, height: 16, texels: vec![px; 256] };
+        TreeSheets {
+            color: solid([72, 110, 74, 255]),
+            detail: solid([128, 128, 180, 128]),
+            snow: solid([0, 128, 128, 0]),
+        }
+    }
+
+    fn read_trailer(tail: &[u8]) -> Result<TreeSheets, LandError> {
+        if tail.len() < 12 || &tail[..8] != b"TREESHT1" {
+            return Ok(Self::fallback());
+        }
+        let bad = |msg: &str| LandError(format!("tree sheets: {msg}"));
+        let word = |at: usize| {
+            tail.get(at..at + 4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .ok_or_else(|| bad("truncated trailer"))
+        };
+        let count = word(8)? as usize;
+        let mut pos = 12usize;
+        let (mut color, mut detail, mut snow) = (None, None, None);
+        for _ in 0..count {
+            let name_bytes = tail.get(pos..pos + 16).ok_or_else(|| bad("truncated sheet header"))?;
+            let name = String::from_utf8_lossy(name_bytes).trim_end_matches('\0').to_string();
+            let len = word(pos + 16)? as usize;
+            pos += 20;
+            let blob = tail.get(pos..pos + len).ok_or_else(|| bad("truncated sheet bytes"))?;
+            pos += len;
+            let pic = guns_models::textures::Picture::read(blob).map_err(|e| bad(&e.to_string()))?;
+            match name.as_str() {
+                "tree_color" => color = Some(pic),
+                "tree_detail" => detail = Some(pic),
+                "tree_snow" => snow = Some(pic),
+                _ => {}
+            }
+        }
+        Ok(match (color, detail, snow) {
+            (Some(color), Some(detail), Some(snow)) => TreeSheets { color, detail, snow },
+            _ => Self::fallback(),
+        })
+    }
+}
+
 pub struct Kit {
     pub items: Vec<Item>,
     pub corners: Vec<Corner>,
     pub indices: Vec<u32>,
+    pub sheets: TreeSheets,
 }
 
 const ENTRY: usize = 48;
@@ -81,11 +136,13 @@ impl Kit {
         let first_index = first_corner + corners * size_of::<Corner>();
         let block = |from: usize, to: usize| bytes.get(from..to).ok_or_else(bad);
         let corners: Vec<Corner> = bytemuck::pod_collect_to_vec(block(first_corner, first_index)?);
-        let indices: Vec<u32> = bytemuck::pod_collect_to_vec(block(first_index, first_index + 4 * indices)?);
+        let indices_end = first_index + 4 * indices;
+        let indices: Vec<u32> = bytemuck::pod_collect_to_vec(block(first_index, indices_end)?);
         if indices.iter().any(|i| *i as usize >= corners.len()) {
             return Err(bad());
         }
-        let mut kit = Kit { items: Vec::new(), corners, indices };
+        let sheets = TreeSheets::read_trailer(bytes.get(indices_end..).unwrap_or(&[]))?;
+        let mut kit = Kit { items: Vec::new(), corners, indices, sheets };
         for i in 0..count {
             let at = 24 + i * ENTRY;
             let name = String::from_utf8_lossy(block(at, at + 32)?).trim_end_matches('\0').to_string();
@@ -93,6 +150,7 @@ impl Kit {
             kit.add(name, near, far, rich).ok_or_else(bad)?;
         }
         super::company::add(&mut kit);
+        kit.add_black_spruces(rich);
         Ok(kit)
     }
 
@@ -106,7 +164,7 @@ impl Kit {
         let (low, high) = used.iter().map(|i| self.corners[*i as usize].at).fold(([f32::MAX; 3], [f32::MIN; 3]), |(low, high), at| {
             (core::array::from_fn(|k| low[k].min(at[k])), core::array::from_fn(|k| high[k].max(at[k])))
         });
-        self.items.push(Item { name: name.into(), spans: [span; VERSIONS], plain: span.1, low, high });
+        self.items.push(Item { name: name.into(), spans: [span; VERSIONS], plain: span.1, low, high, cutout: false });
     }
 
     fn add(&mut self, name: String, near: (u32, u32), far: (u32, u32), rich: bool) -> Option<()> {
@@ -124,18 +182,24 @@ impl Kit {
         let pointed = name.starts_with("spruce");
         let mut plain = far.1;
         let spans = if is_tree {
-            // The simpler models are smooth, and a smooth crown looks like clay. Loose sprays of
-            // leaves give them the broken outline of the full one.
-            let farthest = self.simple_crown(crown_low, crown_high, pointed);
-            plain = farthest.1;
-            let size = (crown_high[0] - crown_low[0]) * if pointed { 0.13 } else { 0.10 };
-            let close = if pointed { self.conifer(near, crown_low, crown_high, 0.05 * crown_high[1], if rich { &conifer::MAC } else { &conifer::TV }) } else { near };
-            let middle = if pointed { self.conifer(near, crown_low, crown_high, 0.05 * crown_high[1], &conifer::FAR) } else { self.with_sprays(far, 64, size) };
-            [close, middle, if rich { self.with_sprays(farthest, 16, size * 1.7) } else { farthest }]
+            if pointed {
+                let close = self.conifer(near, crown_low, crown_high, 0.06 * crown_high[1], false, if rich { &conifer::MAC } else { &conifer::TV });
+                let middle = self.impostor(low, high, false, 3);
+                let farthest = self.impostor(low, high, false, 2);
+                plain = farthest.1;
+                [close, middle, farthest]
+            } else {
+                // The simpler models are smooth, and a smooth crown looks like clay. Loose sprays of
+                // leaves give them the broken outline of the full one.
+                let farthest = self.simple_crown(crown_low, crown_high, false);
+                plain = farthest.1;
+                let size = (crown_high[0] - crown_low[0]) * 0.10;
+                [near, self.with_sprays(far, 64, size), if rich { self.with_sprays(farthest, 16, size * 1.7) } else { farthest }]
+            }
         } else {
             [near, far, far]
         };
-        self.items.push(Item { name, spans, plain, low, high });
+        self.items.push(Item { name, spans, plain, low, high, cutout: is_tree && pointed });
         Some(())
     }
 
@@ -175,9 +239,9 @@ impl Kit {
         let stem = (start, self.indices.len() as u32 - start);
         let low = [-6.2, 23.0, -6.2];
         let high = [6.2, 70.0, 6.2];
-        let near = self.conifer(stem, low, high, low[1], if rich { &conifer::MAC } else { &conifer::TV });
+        let near = self.conifer(stem, low, high, low[1], false, if rich { &conifer::MAC } else { &conifer::TV });
         let crown = self.simple_crown(low, high, true);
-        let middle = self.conifer(stem, low, high, low[1], &conifer::FAR);
+        let middle = self.conifer(stem, low, high, low[1], false, &conifer::FAR);
         let far = if rich { self.with_sprays(crown, 16, 3.0) } else { crown };
         let mut with_stem = |span: (u32, u32)| {
             let first = self.indices.len() as u32;
@@ -187,7 +251,7 @@ impl Kit {
             (first, self.indices.len() as u32 - first)
         };
         let spans = [near, middle, with_stem(far)];
-        self.items.push(Item { name: "redwood".into(), spans, plain: stem.1 + crown.1, low: [-6.2, 0.0, -6.2], high });
+        self.items.push(Item { name: "redwood".into(), spans, plain: stem.1 + crown.1, low: [-6.2, 0.0, -6.2], high, cutout: true });
 
         self.yucca(rich);
         self.palm(rich);
@@ -284,7 +348,7 @@ impl Kit {
             spans[tier] = (first,self.indices.len() as u32-first);
         }
         self.items.push(Item { name:"bush_sage".into(), spans, plain:spans[2].1,
-            low:[-1.,0.,-1.], high:[1.,1.18,1.] });
+            low:[-1.,0.,-1.], high:[1.,1.18,1.], cutout: false });
     }
 
     fn palm(&mut self, rich: bool) {
@@ -344,7 +408,7 @@ impl Kit {
             spans[tier] = (first,self.indices.len() as u32-first);
         }
         let plain = spans[VERSIONS - 1].1;
-        self.items.push(Item {name:"palm".into(),spans,plain,low:[-3.5,0.,-3.5],high:[3.5,13.,3.5]});
+        self.items.push(Item {name:"palm".into(),spans,plain,low:[-3.5,0.,-3.5],high:[3.5,13.,3.5], cutout: false});
     }
 
     /// A copy of a model with triangles of leaves standing out of its crown.
@@ -551,9 +615,29 @@ mod tests {
         assert!(Kit::read(b"GWSCENE1", true).is_err());
     }
 
+    /// scenery.wgsl has a program for the cut-out trees and one for the rest, and neither knows what the other draws.
+    #[test]
+    fn a_cut_out_tree_is_made_only_of_what_its_program_draws() {
+        use super::super::conifer::{BOUGH, CORE, IMPOSTOR};
+        for (rich, coast) in [(true, false), (false, false), (true, true), (false, true)] {
+            let mut kit = kit(rich);
+            if coast { kit.coast(rich); }
+            for item in &kit.items {
+                for (first, count) in item.spans {
+                    for &i in &kit.indices[first as usize..(first + count) as usize] {
+                        let stuff = kit.corners[i as usize].normal[3];
+                        let boughs = [BOUGH, CORE, IMPOSTOR].contains(&stuff);
+                        // Bark has no number of its own that matters; leaves and redwood only grow on the coast.
+                        assert!(if item.cutout { boughs || stuff == REDWOOD || (stuff == 0 && coast) || stuff == 1 } else { !boughs }, "{}: {stuff}", item.name);
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_simple_crown_fills_the_place_of_the_real_one() {
-        for (rich, corners) in [(true, 21..=120), (false, 21..=60)] {
+        for (rich, corners) in [(true, 12..=120), (false, 12..=60)] {
             let kit = kit(rich);
             for tree in kit.items.iter().filter(|i| i.spans[2] != i.spans[1]) {
                 let (first, count) = tree.spans[2];

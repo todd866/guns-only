@@ -712,6 +712,7 @@ pub fn add(kit: &mut Kit) {
     add_all(kit, &super::base::MODELS);
     add_all(kit, &super::city::MODELS);
     add_all(kit, &super::neighbourhood::MODELS);
+    add_all(kit, &super::yards::MODELS);
     super::city::simplify(kit);
     super::porches::add(kit);
 }
@@ -744,7 +745,7 @@ fn bare_trees_keep_limb_tips_and_attach_twigs_to_visible_wood() {
     for (upright, seed) in [(false,3),(false,8),(true,5),(true,12)] {
         let mut previous = Vec::new();
         for (version,(sides,steps,stride,triangles)) in [(5,6,48,516),(4,3,18,144),(3,1,6,20)].into_iter().enumerate() {
-            let mut kit = Kit { items: vec![], corners: vec![], indices: vec![] };
+            let mut kit = Kit { items: vec![], corners: vec![], indices: vec![], sheets: crate::land::kit::TreeSheets::fallback() };
             bare_tree(&mut Making { kit: &mut kit }, [13.,6.], upright, seed, version);
             assert_eq!(kit.indices.len(), triangles*3);
             let (trunk, limbs) = kit.corners.split_at(sides*2*steps);

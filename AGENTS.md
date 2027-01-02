@@ -37,7 +37,7 @@ Do not run `cargo fmt`: no setting matches the code, and it rewrites more than h
 ## Rules that matter
 
 1. **The repository is public.** No names of real people, keys, machine names, paths outside the repository, or copied text. Whoever leads keeps private notes: nothing from them goes into a card, a commit, a comment, a test or a file name. `tools/gate` looks for it.
-2. **Combat is the owner's to decide.** He has decided one thing: the guns-only dogfight, one aircraft against another with the gun, as the game's standard mode. Any other weapon, and anything wider, waits for him. Leave the rest of the marked gap.
+2. **Combat is the owner's to decide.** He has decided these: the guns-only dogfight, one aircraft against another with the gun, is the game's standard mode; the attack helicopter fights machines without people in them, with its gun and with rockets; the race with captured drones is a party game where nobody is hurt. Any other weapon, and anything wider, waits for him. Leave the rest of the marked gap.
 3. **Your worktree, your branch, your files.** Stage by name, never `git add -A`. Never `git stash`: it is shared. If the brief warns that somebody else is in a file, add a new file instead, or make your change small and late.
 4. **Do not push, merge or deploy.** Whoever leads does, as below: a merge to `main` publishes the site.
 5. **The simulation is exact.** Steps of 1/120 s, no clock, maths through `guns_core::math`. Pictures, words and sound never change it.

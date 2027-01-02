@@ -124,6 +124,37 @@ pub struct Life {
     pub sky: Option<Sky>,
     /// Nobody is out on the roads: they are closed for the day.
     pub roads_closed: bool,
+    flues: Flues,
+}
+
+/// The chimneys that smoke, round one viewer and round a second one far from the first: looked up again only after going some way.
+#[derive(Default)]
+struct Flues([Seen; 2]);
+
+/// Where they were looked up from, and the top of each with its bits.
+#[derive(Default)]
+struct Seen {
+    from: Option<V3>,
+    flues: Vec<(V3, u32)>,
+}
+
+impl Flues {
+    const SEEN: f64 = 240.0;
+    const AGAIN: f64 = 60.0;
+
+    fn round(&mut self, eye: V3, towns: &guns_world::towns::Towns, roads: &Roads, land: &dyn Country) -> &[(V3, u32)] {
+        let off = |f: &Seen| f.from.map_or(600.0 * 600.0, |from| (from - eye).flat().length_sq());
+        let held = &mut self.0[usize::from(off(&self.0[1]) < off(&self.0[0]))];
+        if off(held) > Self::AGAIN * Self::AGAIN {
+            held.from = Some(eye);
+            held.flues.clear();
+            held.flues.extend(towns.near([eye.x, eye.z], Self::SEEN + Self::AGAIN).filter(|b| (crate::streets::flue_choice(b) >> 8).is_multiple_of(3)).filter_map(|b| {
+                let (top, _, choice) = crate::streets::house_flue(b, |x, z| land.height(x, z), roads)?;
+                Some((top + V3::UP * 1.35, choice))
+            }));
+        }
+        &held.flues
+    }
 }
 
 impl Life {
@@ -150,6 +181,7 @@ impl Life {
             ageing: Ageing::default(),
             picture: Picture::roomy(),
             sky: None,
+            flues: Flues::default(),
             roads_closed: false,
         }
     }
@@ -469,6 +501,30 @@ impl Life {
         for hay in self.squares.iter().filter_map(|s| s.cast.hay.as_ref()) {
             hay.raise(time, self.wind, land, sight, &mut self.picture.puffs);
         }
+        // Thin, slow woodsmoke from about a third of nearby residential flues on cold days.
+        if self.street.winter
+            && let (Some(towns), Some(roads)) = (self.street.towns(), self.roads.as_deref())
+        {
+            let eye = sight.eye;
+            let mut flues = [(f64::MAX, V3::ZERO, 0u32); 8];
+            let mut count = 0usize;
+            for &(tip, choice) in self.flues.round(eye, towns, roads, land) {
+                let d2 = (tip - eye).length_sq();
+                if d2 < Flues::SEEN * Flues::SEEN && sight.holds(tip + V3::UP * 3.0, 12.0) {
+                    if count < flues.len() {
+                        flues[count] = (d2, tip, choice);
+                        count += 1;
+                    } else if let Some(slot) = flues.iter_mut().max_by(|a, b| a.0.total_cmp(&b.0))
+                        && d2 < slot.0
+                    {
+                        *slot = (d2, tip, choice);
+                    }
+                }
+            }
+            for &(_, tip, choice) in &flues[..count] {
+                Smoke::flue(tip, choice).raise_flue(time, self.wind, sight, &mut self.picture.puffs);
+            }
+        }
         // Trees and grass bend for a few seconds, and need to know only every third of a second of it.
         self.picture.wash.clear();
         self.picture.wash.extend(self.gusts.iter().rev().step_by(9).filter(|g| time - g.time < 4.0).take(WASH).map(|g| (g.at, (time - g.time) as f32, g.strength as f32)));
@@ -750,5 +806,82 @@ mod tests {
             life.picture(&look(k as f64 * 0.1), k as f64 * 0.1);
         }
         assert_eq!(before, room(&life));
+    }
+
+    #[test]
+    fn yard_props_and_cold_day_flue_smoke_stay_clear_and_seasonal() {
+        let read = |name: &str| std::fs::read(format!("{}/../../assets/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let world = read("world/alaska.gwp");
+        let pack = guns_world::Pack::open(&world).unwrap();
+        let ground = guns_world::Ground::read(&pack).unwrap();
+        let roads = Arc::new(Roads::read(&read("world/alaska.gwr")).unwrap());
+        let towns = Arc::new(guns_world::towns::Towns::read(&read("world/alaska.gwt")).unwrap());
+
+        let (mut houses, mut bare, mut with_props, mut total_items) = (0usize, 0usize, 0usize, 0usize);
+        for b in towns.near([-37_900.0, -8_850.0], 600.0) {
+            if !crate::streets::furnished_house(b) {
+                continue;
+            }
+            houses += 1;
+            let items = crate::streets::house_yard_items(b, |x, z| ground.height(x, z), &roads, &towns);
+            let again = crate::streets::house_yard_items(b, |x, z| ground.height(x, z), &roads, &towns);
+            assert_eq!(items.len(), again.len());
+            if items.is_empty() {
+                bare += 1;
+            } else {
+                with_props += 1;
+            }
+            for it in &items {
+                total_items += 1;
+                // Never in a road carriageway.
+                for w in roads.near(it.at, 12.0) {
+                    let way = &roads.ways[w];
+                    assert!(way.tunnel || roads.away(w, it.at) > way.width * 0.5, "yard item {:?} in road", it.prop);
+                }
+                // Never inside another building.
+                assert!(towns.over(it.at, 0.05).all(|other| std::ptr::eq(other, b)));
+            }
+        }
+        println!("yard check: {houses} houses ({bare} bare, {with_props} furnished, {total_items} items)");
+        assert!(houses > 50 && bare > 5 && with_props > 30 && total_items > 60);
+
+        let mut life = Life::new(7, Arc::new(Prairie), V3::ZERO);
+        life.use_roads(roads.clone());
+        life.use_towns(towns.clone());
+        let flue_at = towns
+            .near([-37_900.0, -8_850.0], 600.0)
+            .find_map(|b| {
+                let (top, _, choice) = crate::streets::house_flue(b, |_, _| 0.0, &roads)?;
+                (choice >> 8).is_multiple_of(3).then_some(top)
+            })
+            .expect("smoking flue in Government Hill");
+        let eye = v3(flue_at.x, 4.0, flue_at.z - 40.0);
+        let sight = Sight::new(eye, Quat::from_heading_pitch_bank(0.0, 0.08, 0.0), 1.05, 1.6);
+        life.street_weather(true, false, false);
+        let winter_puffs = life.picture(&sight, 15.0).puffs.len();
+        life.street_weather(false, false, false);
+        let summer_puffs = life.picture(&sight, 15.0).puffs.len();
+        println!("flue smoke: winter={winter_puffs} puffs, summer={summer_puffs} puffs");
+        assert!(winter_puffs >= 6 && summer_puffs == 0);
+
+        // Whoever drives about sees the same chimneys as somebody who has just come, and two far apart do not disturb each other.
+        let mut held = Flues::default();
+        let (mut fresh, mut kept) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+        let seen = |list: &[(V3, u32)], eye: V3| list.iter().filter(|f| (f.0 - eye).flat().length() < Flues::SEEN).map(|f| f.1).collect::<Vec<_>>();
+        for n in 0..400 {
+            for eye in [v3(-37_900.0 + 2.0 * n as f64, 4.0, -8_850.0), v3(-39_000.0, 4.0, -12_000.0 - 2.0 * n as f64)] {
+                let t = std::time::Instant::now();
+                let mut now = seen(held.round(eye, &towns, &roads, &Prairie), eye);
+                kept += t.elapsed();
+                let t = std::time::Instant::now();
+                let mut anew = seen(Flues::default().round(eye, &towns, &roads, &Prairie), eye);
+                fresh += t.elapsed();
+                now.sort_unstable();
+                anew.sort_unstable();
+                assert_eq!(now, anew, "step {n}");
+            }
+        }
+        println!("chimneys: {:.1} us a picture looked up each time, {:.2} us remembered", fresh.as_secs_f64() * 1e6 / 800.0, kept.as_secs_f64() * 1e6 / 800.0);
+        assert!(kept * 4 < fresh);
     }
 }

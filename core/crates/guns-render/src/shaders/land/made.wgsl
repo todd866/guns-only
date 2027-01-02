@@ -21,6 +21,7 @@ const TWO_WAY = 0u; const ONE_WAY = 1u; const STREET = 2u; const TAXIWAY = 3u; c
 const RAIL = 6u; const CAR_PARK = 7u; const APRON = 8u; const DRIVE = 9u; const GRAVEL_STRIP = 10u; const GRASS_STRIP = 11u; const LINE = 12u; const HOLD = 13u; const BANK = 14u; const CROSSWALK = 15u;
 // Fifteen in the low bits, and told apart by the lane bits.
 const KERB_FACE = 31u; const SIDEWALK = 47u; const WINDROW = 63u; const WINDROW_BACK = 79u;
+const DRIVEWAY = 95u;
 const FORECOURT = 127u;
 override DETAILED_GRAVEL: bool = false;
 
@@ -206,7 +207,7 @@ fn driveway(p: vec2f) -> bool {
       // Reuse the two filtered world-space samples so the texture stays put through bends.
       let close = 1.0 - smoothstep(0.08, 0.85, wide);
       let wheel = abs(fract(lane) - 0.5) * spacing;
-      let path = 1.0 - smoothstep(0.08, 0.48, abs(wheel - 0.81 + (grain.r - 0.5) * 0.14));
+      let path = tyre_path(wheel,grain.r);
       tracks = path;
       let mouth = ax > w - shoulder - 0.5 && driveway(place);
       let unbroken = select(1., 0., mouth);
@@ -639,6 +640,20 @@ fn driveway(p: vec2f) -> bool {
       let drift = saturate(in.end - 2. * in.end * (1. - in.end) * broken);
       a = (1. - smoothstep(0.12,0.98,cover)) * (1. - winter_at(place) * smoothstep(0.14,0.94,drift));
     }
+    case DRIVEWAY: {
+      // Bare crushed gravel in summer, with two compacted tyre paths and soft feathered edges.
+      c = mix(vec3f(0.225, 0.192, 0.148), vec3f(0.315, 0.272, 0.214), grain.r * 0.55 + patchy.g * 0.45);
+      let wheel = stripe(ax, 0.78, 0.26, max(sx, 0.14));
+      tracks = wheel;
+      if (close > 0.0) {
+        c *= mix(1.0, 0.72 + 0.54 * coarse.r, close) * mix(1.0, 0.82 + 0.36 * grit.r, fine_close);
+        relief += (coarse.ba * 2.0 - 1.0) * 0.30 * close + (grit.ba * 2.0 - 1.0) * 0.22 * fine_close;
+      }
+      c *= 1.0 - 0.26 * wheel * smoothstep(1.2, 0.15, sx);
+      let erosion = (grain.g - 0.45) * 0.42;
+      let dist_fade = 1.0 - smoothstep(200.0, 260.0, length(in.p));
+      a = clamp((w - ax - erosion) / max(sx, 0.28) + 0.5, 0.0, 1.0) * dist_fade;
+    }
     case FORECOURT: {
       let z = in.at.y;
       let pad = smoothstep(10.0,10.2,x);
@@ -764,6 +779,15 @@ fn driveway(p: vec2f) -> bool {
       // Swept: a skin of snow in long feathers where the wind has brought it back.
       kept = 0.72 * smoothstep(0.52, 0.74, grain.r * 0.4 + patchy.g * 0.6);
       if (look == LINE || look == HOLD || look == CROSSWALK) { kept = 0.0; a *= 1.0 - 0.72 * smoothstep(0.52, 0.74, grain.r * 0.4 + patchy.g * 0.6); }
+    } else if (look == DRIVEWAY) {
+      // Cleared drive in winter: packed snow with two darker wheel tracks and whiter edges by the banks.
+      let wheel = stripe(ax, 0.78, 0.26, max(sx, 0.12)) * (1.0 - smoothstep(0.35, 1.4, sx));
+      let edge = smoothstep(w - 0.45, w, ax + 0.25 * (grain.g - 0.5));
+      kept = mix(0.78 + 0.10 * grain.r - wheel * (0.48 + 0.14 * grain.g), 0.96, edge);
+      trodden = mix(0.62 + 0.38 * wheel, 0.15, edge);
+      c = mix(c, vec3f(0.12, 0.125, 0.132), wheel * 0.72);
+      let dist_fade = 1.0 - smoothstep(200.0, 260.0, length(in.p));
+      a *= clamp((w - ax + 0.15) / max(sx, 0.30) + 0.5, 0.0, 1.0) * dist_fade;
     } else if (look == CAR_PARK || look == FORECOURT) {
       kept = mix(0.30, 0.86, smoothstep(0.34, 0.62, grain.r * 0.5 + patchy.g * 0.5));
       trodden = 1.0;
@@ -800,7 +824,7 @@ fn driveway(p: vec2f) -> bool {
     }
     bared = 1.0 - kept * winter_at(place);
     // Packed under tyres it goes grey, and the grit in it shows.
-    let packed = mix(SNOW * (0.84 + 0.12 * grain.g), vec3f(0.44, 0.455, 0.475) * (0.86 + 0.28 * ragged), trodden * 0.62);
+    let packed = packed_snow(grain.g,ragged,trodden);
     c = mix(c, packed, winter_at(place) * kept);
   }
   // Gravel spills across the end of the paved access at the bluff.
@@ -951,9 +975,15 @@ struct BankPixel {
   let place = place_of(in.p);
   let wide = max(length(dpdx(in.p.xz)), length(dpdy(in.p.xz)));
   let up = saturate(in.at.y / 64.0);
-  let lumps = textureSampleLevel(strokes, repeats, place / 8.0, log2(max(wide * 64.0, 1.0)));
-  let clods = textureSampleLevel(strokes, repeats, place.yx / 2.3, log2(max(wide * 223.0, 1.0)));
-  let blot = textureSampleLevel(strokes, repeats, place / 13.0, log2(max(wide * 39.0, 1.0))).rg;
+  let height = in.p.y + frame.eye.y + fallen(in.p.xz);
+  // What a plough throws aside lies in round lumps. Lay them up one face and down the other, whichever way the road
+  // runs, or they stretch into stripes down its steep sides.
+  let outer = look == WINDROW_BACK;
+  let surface = place + in.across * (0.62 * select(up, 2.0 - up, outer));
+  let span = max(length(dpdx(surface)), length(dpdy(surface)));
+  let lumps = textureSampleLevel(tops, repeats, surface / 8.3, log2(max(span * 62.0, 1.0)));
+  let clods = textureSampleLevel(tops, repeats, surface.yx / 2.9, log2(max(span * 177.0, 1.0)));
+  let blot = textureSampleLevel(strokes, repeats, place / 13.0, log2(max(wide * 39.0, 1.0))).r;
   let near = 1.0 - smoothstep(0.03, 0.30, wide);
   // The face between its rails, turned over at the top and out at the foot so that no edge shows.
   let face = cross(dpdx(in.p), dpdy(in.p));
@@ -961,12 +991,11 @@ struct BankPixel {
   // The plough cuts the inner wall steeply. On the outside the loose
   // tail settles into the verge. Break up the transition with the same
   // world-space clods on both faces so the crest never splits.
-  let outer = look == WINDROW_BACK;
-  let scatter = (blot.g - 0.5) * 0.40 + (clods.g - 0.5) * 0.22 * near;
+  let scatter = (blot - 0.5) * 0.40 + (lumps.r - 0.5) * 0.26 + (clods.r - 0.5) * 0.22 * near;
   let foot = smoothstep(0.04, select(0.37, 0.68, outer), up + scatter * (1.0 - up));
   let flank = foot * (1.0 - smoothstep(0.52, 1.0, up));
   let terrain = normalize(vec3f(-in.climb.x, 1.0, -in.climb.y));
-  let tilt = (lumps.rg - 0.5) * 0.85 * (1.0 - smoothstep(0.2, 1.6, wide)) + (clods.rg - 0.5) * 0.45 * near;
+  let tilt = (0.5 - lumps.ba) * 1.05 * (1.0 - smoothstep(0.1, 0.9, span)) + (0.5 - clods.ab) * 0.70 * near;
   // Relax the diagonal between the two triangles of each plough pass.
   let slope = in.across * select(-0.65, 0.48, outer);
   let rounded = normalize(terrain + vec3f(slope.x, 0., slope.y));
@@ -974,11 +1003,10 @@ struct BankPixel {
   var n = normalize(mix(terrain, wall, flank) + vec3f(tilt.x, 0.0, tilt.y) * mix(0.24, 1.0, foot));
   // Grit and brine thrown up by the traffic: most low down on the side toward the road.
   let toward_road = select(0.0, 1.0, look == WINDROW);
-  let dirt = toward_road * (1.0 - smoothstep(0.10, 0.92, up + 0.55 * (blot.r - 0.5) + 0.35 * (clods.r - 0.5) * near));
-  var c = SNOW * (0.88 + 0.12 * lumps.r) * (1.0 - 0.22 * near * smoothstep(0.55, 0.25, clods.r));
-  c = mix(c, vec3f(0.300, 0.285, 0.262) * (0.72 + 0.56 * clods.g), dirt * 0.66);
+  let dirt = toward_road * (1.0 - smoothstep(0.10, 0.92, up + 0.55 * (blot - 0.5) + 0.35 * (clods.r - 0.5) * near));
+  var c = SNOW * (0.86 + 0.14 * lumps.r) * (1.0 - 0.16 * near * smoothstep(0.45, 0.15, clods.r));
+  c = mix(c, vec3f(0.300, 0.285, 0.262) * (0.72 + 0.56 * clods.r), dirt * 0.66);
   let o = outlook(place);
-  let height = in.p.y + frame.eye.y + fallen(in.p.xz);
   let uv = (in.p.xz - land.paint.xy) * land.paint.z;
   let coverage = textureSampleLevel(paint, blended, uv + 0.5, 0.0).r;
   var shade = 1.0 - coverage * smoothstep(0.5, 0.42, max(abs(uv.x), abs(uv.y)));
@@ -990,16 +1018,13 @@ struct BankPixel {
   let lit = past_hills(o, height) * shade * jet_shadow(in.p);
   let sun = open_sun_light(in.p);
   if (RICH && CRUMBS) {
-    // Follow the face from foot to crest. The vertical component keeps
-    // the broken snow from stretching down the steep side of the bank.
-    let surface = place + vec2f(0.61, -0.79) * height;
-    let pixel = max(length(dpdx(surface)), length(dpdy(surface)));
+    let pixel = span;
     let close = (1. - smoothstep(0.025, 0.14, pixel)) * foot;
     if (close > 0.) {
       let broken = textureSampleLevel(tops, repeats, surface / 5.2, log2(max(1., pixel * 98.)));
       let chips = textureSampleLevel(tops, repeats, surface.yx / 1.7, log2(max(1., pixel * 301.)));
       let fine = 1. - smoothstep(0.009, 0.048, pixel);
-      let relief = (broken.ba - 0.5) * 0.85 + (chips.ab - 0.5) * 0.46 * fine;
+      let relief = (0.5 - broken.ba) * 0.55 + (0.5 - chips.ab) * 0.46 * fine;
       n = normalize(n + vec3f(relief.x, 0., relief.y) * close);
       let pocket = smoothstep(0.53, 0.22, broken.r);
       let tint = vec3f(1.04, 1., 0.97) - vec3f(0.38, 0.26, 0.12) * pocket;

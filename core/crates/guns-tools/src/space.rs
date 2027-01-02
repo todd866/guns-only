@@ -1012,9 +1012,14 @@ fn bench(args: &[String]) {
     }
     stage.settle_space(&mut app);
     stage.draw_app(&mut app);
-    let t0 = Instant::now();
-    stage.draw_app(&mut app);
-    let coop_ms = t0.elapsed().as_secs_f64() * 1e3;
+    // The middle one of many: a single frame differs by half from one run to the next.
+    let mut frames: Vec<f64> = (0..41).map(|_| {
+        let t0 = Instant::now();
+        stage.draw_app(&mut app);
+        t0.elapsed().as_secs_f64() * 1e3
+    }).collect();
+    frames.sort_by(f64::total_cmp);
+    let coop_ms = frames[20];
     let c = stage.renderer_space_cost();
     let t = stage.renderer_space_timing();
     println!(

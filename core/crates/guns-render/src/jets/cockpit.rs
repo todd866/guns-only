@@ -6,10 +6,11 @@
 
 use crate::affine::Affine;
 use crate::camera::Mat4;
-use crate::gpu::Gpu;
+use crate::gpu::{Gpu, InAir};
 use crate::jets::dials;
 use crate::jets::hangar::{Shape, Texture};
 use crate::jets::motion::Mover;
+use crate::jets::pipelines::Pipelines;
 use crate::jets::pose::Show;
 use crate::jets::sunmap::SunMap;
 use crate::jets::sunview::{SunView, fit};
@@ -27,10 +28,19 @@ pub struct CockpitFiles<'a> {
 pub struct Cockpit {
     pub shape: Shape,
     pub skin: wgpu::BindGroup,
+    pub solid: InAir<wgpu::RenderPipeline>,
+    /// For where this same cockpit is drawn again at the size of the display, on machines without power to spare.
+    pub under: Option<InAir<wgpu::RenderPipeline>>,
+    damping: dials::Damping,
 }
 
 /// Nearest thing in the cockpit that is drawn, metres. The camera's own limit is for the world.
 const NEAR: f32 = 0.02;
+
+/// Whose cockpit is drawn at the size of the display.
+pub(super) fn has_deck(kind: JetKind) -> bool {
+    matches!(kind, JetKind::F22 | JetKind::Swift)
+}
 
 /// How far below the canopy frame its seal reaches, metres.
 const SEAL: f64 = 0.06;
@@ -52,15 +62,48 @@ pub struct Shell {
 }
 
 impl Cockpit {
-    pub fn load(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, kind: JetKind, files: &CockpitFiles<'_>) -> Result<Cockpit, ModelError> {
-        let skin = Texture::new(gpu, files.detail, 0)?.skin(gpu, layout, sheen, files.color, kind == JetKind::Swift)?;
-        Ok(Cockpit { shape: Shape::load(gpu, "cockpit", files.model)?, skin })
+    pub fn load(gpu: &Gpu, pipelines: &Pipelines, sheen: &wgpu::Sampler, kind: JetKind, files: &CockpitFiles<'_>) -> Result<Cockpit, ModelError> {
+        let skin = Texture::new(gpu, files.detail, 0)?.skin(gpu, &pipelines.skin_layout, sheen, files.color, kind == JetKind::Swift)?;
+        let under = (gpu.quality.detail == 0 && has_deck(kind)).then(|| InAir::open(|thick| pipelines.cockpit_under(gpu, kind, thick)));
+        Ok(Cockpit { shape: Shape::load(gpu, "cockpit", files.model)?, skin, solid: InAir::open(|thick| pipelines.cockpit(gpu, kind, thick)), under, damping: dials::Damping::default() })
     }
 
     /// Every part in cockpit axes, which are body axes with the origin at the eye.
     pub fn pose(&self, jet: &JetFrame, variation: f64) -> Vec<Affine> {
         let parts = &self.shape.model.parts;
-        compose(parts, |i| moved(&parts[i], jet, variation))
+        let stick = parts.iter().find(|p| p.name == "stick").map(|p| (p.rest, moved(p, jet, variation)));
+        let throttle = parts.iter().find(|p| p.name == "throttle").map(|p| (p.rest, moved(p, jet, variation)));
+        let loc = |name: &str| self.shape.model.locator(name);
+        compose(parts, |i| {
+            let p = &parts[i];
+            if jet.kind == JetKind::F15EX {
+                if p.name == "forearm_stick"
+                    && let (Some((rest, mv)), Some(elbow), Some(wrist)) = (stick, loc("loc_elbow_right"), loc("loc_wrist_stick"))
+                {
+                    return track_forearm(elbow, wrist, rest, mv);
+                }
+                if p.name == "forearm_throttle"
+                    && let (Some((rest, mv)), Some(elbow), Some(wrist)) = (throttle, loc("loc_elbow_left"), loc("loc_wrist_throttle"))
+                {
+                    return track_forearm(elbow, wrist, rest, mv);
+                }
+            }
+            moved(p, jet, variation)
+        })
+    }
+
+    /// Like [`Self::pose`], with gentle needle inertia across real-time frames.
+    pub fn pose_damped(&mut self, jet: &JetFrame, variation: f64, time: f64) -> Vec<Affine> {
+        if !matches!(jet.kind, JetKind::Heron | JetKind::Gunship | JetKind::Swift | JetKind::Cub) {
+            return self.pose(jet, variation);
+        }
+        let dt = self.damping.begin(jet, time);
+        let parts = &self.shape.model.parts;
+        let local: Vec<Affine> = parts
+            .iter()
+            .map(|p| self.damping.pose_part(&p.name, jet, variation, dt).unwrap_or(Affine::IDENTITY))
+            .collect();
+        compose(parts, |i| local[i])
     }
 }
 
@@ -69,8 +112,8 @@ impl Jets {
     /// not there, and the view is then of the world alone.
     pub(super) fn place_cockpit(&mut self, view: &View<'_>, frame: &Frame, variation: f64) -> bool {
         let jet = &frame.player;
-        let found = self.cockpits.iter().find(|c| c.0 == jet.kind).map(|c| &c.1);
-        let (Some(cockpit), Some(aircraft)) = (found, self.hangar.find(jet.kind)) else { return false };
+        let Some(aircraft) = self.hangar.find(jet.kind) else { return false };
+        let Some(cockpit) = self.cockpits.iter_mut().find(|c| c.0 == jet.kind).map(|c| &mut c.1) else { return false };
         let craft = &self.hangar.aircraft[aircraft];
         let Some(eye) = craft.levels[0].model.locator("loc_eye") else { return false };
         let body = Affine::new(jet.att, jet.pos - view.camera.eye);
@@ -84,10 +127,11 @@ impl Jets {
         // The trainer's cockpit has rails of its own, and needs nothing in between.
         let seal = if jet.kind == JetKind::Swift { 0.0 } else { SEAL };
         let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show, jet.att);
-        let mut inside = cockpit.pose(jet, variation);
-        if jet.kind == JetKind::Gunship && jet.att.unrotate(view.camera.eye - jet.pos).z > 2.4 {
+        let mut inside = cockpit.pose_damped(jet, variation, view.time);
+        if jet.kind == JetKind::Gunship {
+            let front = jet.att.unrotate(view.camera.eye - jet.pos).z > 2.4;
             for (part, pose) in cockpit.shape.model.parts.iter().zip(&mut inside) {
-                if !matches!(part.name.as_str(), "frame" | "grips" | "screen_right" | "sill") {
+                if (front && part.name == "helmet") || (!front && part.name == "rear_head") {
                     *pose = Affine::HIDDEN;
                 }
             }
@@ -96,21 +140,42 @@ impl Jets {
         let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(inside), add(shell(0)), add(shell(1))) else { return false };
         // The glass comes within a hand of the pilot's head, so it is drawn like the cockpit.
         let clip = close_up(&view.clip);
-        let [instruments,readings,air,approach] = panel_values(frame,variation);
+        let [instruments,readings,air,mut approach] = panel_values(frame,variation);
+        if jet.kind == JetKind::Gunship {
+            let aspect = view.size.0 as f32 / view.size.1.max(1) as f32;
+            approach[3] = ((1.35 - aspect) / 0.45).clamp(0.0, 1.0);
+        }
+        // Bush plane uses natural window light & self-shadows by day, plus warm amber dial post-lighting at dusk/night when powered.
+        let cub_glow = if jet.kind == JetKind::Cub && jet.running >= 0.05 {
+            (0.34 * guns_core::math::smoothstep(view.sun.y, 0.14, -0.02)) as f32
+        } else {
+            0.0
+        };
+        let outdoors = if jet.kind == JetKind::Cub { 0.85 } else { 0.86 };
+        let extra_w = match jet.kind {
+            JetKind::Swift => 7.0,
+            JetKind::Cub => 8.0,
+            JetKind::Gunship => {
+                let lb = helo_fuel_lb(jet);
+                if lb < 0.0 { -1.0 } else { (lb / GUNSHIP_FUEL_LB).clamp(0.0, 1.0) }
+            }
+            _ => 0.0,
+        };
+        let panel_extra = [jet.pos.x as f32, jet.pos.z as f32, jet.ammo as f32, extra_w];
         let row = |place: &Affine, sun: &SunView, first_part: u32| JetUniforms {
             clip: place.projected(&clip),
             world: place.rows(),
             sun_view: sun.square.rows(),
             sun_rect: SunMap::rect(0),
             flame: [[0.0; 4]; 2],
-            exhaust: [0.0; 4],
+            exhaust: [0.0, 0.0, 0.0, cub_glow],
             glass: glass(jet.kind),
             coat: [0.0; 4],
             up: vec4(place.y),
             first_part,
             lift: self.sun_map.lift(0, sun),
-            outdoors: 0.86,
-            paint_light: [1.0; 4],
+            outdoors,
+            paint_light: panel_extra,
             channel: 0,
             air,
             readings,
@@ -140,10 +205,205 @@ impl Jets {
     }
 }
 
+/// Main rotor 100 % speed for the rescue helicopter, rad/s (guns-flight/src/helo/data.rs).
+pub const HERON_OMEGA: f32 = 27.0;
+/// Main rotor 100 % speed for the attack helicopter, rad/s (289 rpm, guns-flight/src/helo/data.rs).
+pub const GUNSHIP_OMEGA: f32 = 289.0 * core::f32::consts::PI / 30.0;
+/// Full main tank capacity, lb (guns-flight/src/helo/data.rs).
+pub const HERON_FUEL_LB: f32 = 2_340.0;
+pub const GUNSHIP_FUEL_LB: f32 = 1_984.0;
+
+/// Whether a helicopter's instrument bus has power (engines running, airborne on battery, or rotor spinning).
+pub fn helo_powered(jet: &JetFrame) -> bool {
+    jet.running >= 0.05 || !jet.on_ground || jet.surfaces.rotors.spin[0] > 2.0
+}
+
+/// Which engines are out on a twin-engine helicopter. Leaves default fixtures with no `dials` populated running.
+pub fn helo_engines_out(jet: &JetFrame) -> [bool; 2] {
+    [0, 1].map(|k| {
+        jet.surfaces.engines_out[k]
+            || (jet.dials.rpm[k] < 0.1 && (jet.dials.rpm[1 - k] >= 0.1 || jet.running < 0.05))
+    })
+}
+
+/// Fuel quantity in pounds for a helicopter, or `-1.0` when unmetered by the caller.
+pub fn helo_fuel_lb(jet: &JetFrame) -> f32 {
+    if jet.dials.fuel < 0.0 {
+        return -1.0;
+    }
+    if jet.dials.fuel == 0.0
+        && jet.dials.rpm == [0.0, 0.0]
+        && jet.surfaces.engines_out == [false, false]
+        && jet.running >= 0.05
+        && jet.power > 0.01
+    {
+        return -1.0;
+    }
+    jet.dials.fuel.max(0.0)
+}
+
+/// Rotor speed percentage (0..130 %) for the attack helicopter.
+pub fn gunship_nr_pct(jet: &JetFrame) -> f32 {
+    if !helo_powered(jet) && jet.surfaces.rotors.spin[0] <= 0.1 {
+        return 0.0;
+    }
+    if jet.surfaces.rotors.spin[0] > 0.1 {
+        ((jet.surfaces.rotors.spin[0] / GUNSHIP_OMEGA) * 100.0).clamp(0.0, 130.0)
+    } else {
+        (100.0 * jet.running).clamp(0.0, 130.0)
+    }
+}
+
+/// Per-engine torque and gas generator speed `[trq1, trq2, ng1, ng2]` for twin-engine helicopters.
+pub fn helo_engine_split(jet: &JetFrame) -> [f32; 4] {
+    if !helo_powered(jet) {
+        return [0.0; 4];
+    }
+    let [out1, out2] = helo_engines_out(jet);
+    let total = jet.power.clamp(0.0, 1.4) as f32;
+    let ng = |k: usize, trq: f32| {
+        if jet.dials.rpm[k] > 0.05 { jet.dials.rpm[k].clamp(0.0, 1.15) } else { (0.62 + 0.36 * trq.clamp(0.0, 1.1)).clamp(0.0, 1.10) }
+    };
+    match (out1, out2) {
+        (false, false) => [total, total, ng(0, total), ng(1, total)],
+        (true, false) => {
+            let load = (total * 1.5).min(1.30);
+            [0.0, load, 0.0, ng(1, load)]
+        }
+        (false, true) => {
+            let load = (total * 1.5).min(1.30);
+            [load, 0.0, ng(0, load), 0.0]
+        }
+        (true, true) => [0.0; 4],
+    }
+}
+
+/// Rescue helicopter 6-lamp eyebrow annunciator bitmask:
+/// bit 0 WARN, bit 1 CAUT, bit 2 ENG 1, bit 3 ENG 2, bit 4 RPM, bit 5 FIRE.
+pub fn heron_eyebrow_lamps(jet: &JetFrame) -> u32 {
+    if !helo_powered(jet) {
+        return 0;
+    }
+    let [out1, out2] = helo_engines_out(jet);
+    let nr = (jet.surfaces.rotors.spin[0] / HERON_OMEGA).clamp(0.0, 1.5);
+    let rpm_fault = !(0.95..=1.05).contains(&nr);
+    let fire = jet.fire > 0.05;
+    let fuel_lb = helo_fuel_lb(jet);
+    let fuel_low = (0.0..400.0).contains(&fuel_lb);
+    let trq_high = jet.power > 1.10;
+    let warn = out1 || out2 || rpm_fault || fire;
+    let caut = warn || fuel_low || trq_high;
+    u32::from(warn)
+        | (u32::from(caut) << 1)
+        | (u32::from(out1) << 2)
+        | (u32::from(out2) << 3)
+        | (u32::from(rpm_fault) << 4)
+        | (u32::from(fire) << 5)
+}
+
+/// Rescue helicopter 24-capsule Caution/Advisory Panel (4 cols x 6 rows) bitmask.
+pub fn heron_cap_lamps(jet: &JetFrame) -> u32 {
+    if !helo_powered(jet) {
+        return 0;
+    }
+    let [out1, out2] = helo_engines_out(jet);
+    let nr = (jet.surfaces.rotors.spin[0] / HERON_OMEGA).clamp(0.0, 1.5);
+    let rotor_ok = nr >= 0.50;
+    let any_gen = !out1 || !out2;
+    let fuel_lb = helo_fuel_lb(jet);
+    let fuel_low = (0.0..400.0).contains(&fuel_lb);
+    let has_fuel = fuel_lb != 0.0;
+    let doors_open = jet.surfaces.rotors.doors[0] > 0.05 || jet.surfaces.rotors.doors[1] > 0.05;
+    let bits: [bool; 24] = [
+        fuel_low,                                                        // 0  FUEL LOW
+        out1 && out2,                                                    // 1  OIL PRESS
+        jet.power > 1.15,                                                // 2  XMSN TEMP
+        out1,                                                            // 3  GEN 1 (out)
+        out2,                                                            // 4  GEN 2 (out)
+        !out1 && rotor_ok,                                               // 5  HYD 1 OK
+        !out2 && rotor_ok,                                               // 6  HYD 2 OK
+        has_fuel && any_gen,                                             // 7  BOOST ON
+        false,                                                           // 8  ANTI ICE
+        any_gen,                                                         // 9  PITOT HT
+        jet.running > 0.05 && jet.running < 0.95,                        // 10 APU ON
+        jet.surfaces.rotors.sas && any_gen,                              // 11 SAS 1 ON
+        jet.surfaces.rotors.sas && any_gen,                              // 12 SAS 2 ON
+        jet.surfaces.rotors.sas && any_gen,                              // 13 TRIM ON
+        jet.surfaces.rotors.hoist_armed,                                 // 14 HOIST ARM
+        jet.on_ground && jet.surfaces.brake > 0.5,                       // 15 PARK BRK
+        out1,                                                            // 16 ENG 1
+        out2,                                                            // 17 ENG 2
+        !jet.on_ground && jet.surfaces.rotors.spin[1] < 20.0,            // 18 TAIL RTR
+        false,                                                           // 19 CHIP DET
+        doors_open,                                                      // 20 CABIN DR
+        jet.surfaces.rotors.rider.is_some(),                             // 21 CARGO HK
+        any_gen,                                                         // 22 IFF
+        out1 && out2,                                                    // 23 BATT LOW
+    ];
+    bits.iter().enumerate().fold(0u32, |m, (i, &on)| m | (u32::from(on) << i))
+}
+
+/// Attack helicopter 5-lamp eyebrow bitmask:
+/// bit 0 MASTER WARN, bit 1 MASTER CAUT, bit 2 ENG 1 FIRE, bit 3 APU FIRE, bit 4 ENG 2 FIRE.
+pub fn gunship_eyebrow_lamps(jet: &JetFrame) -> u32 {
+    if !helo_powered(jet) {
+        return 0;
+    }
+    let [out1, out2] = helo_engines_out(jet);
+    let nr = gunship_nr_pct(jet);
+    let rpm_fault = !(95.0..=105.0).contains(&nr);
+    let fire = jet.fire > 0.05;
+    let fuel_lb = helo_fuel_lb(jet);
+    let fuel_low = (0.0..350.0).contains(&fuel_lb);
+    let trq_high = jet.power > 1.00;
+    let warn = out1 || out2 || rpm_fault || fire;
+    let caut = warn || fuel_low || trq_high;
+    u32::from(warn)
+        | (u32::from(caut) << 1)
+        | (u32::from(fire && (out1 || !out2)) << 2)
+        | (u32::from(fire && out2) << 4)
+}
+
+/// Trainer gear lights (0 or 1) and 12-lamp caution bitmask (row-major:
+/// MASTER, OIL L, OIL R, GEN L, GEN R, HYD U, HYD F, FUEL LO, CANOPY, ANTI ICE, XFEED, STAB AUG).
+pub fn swift_lamps(jet: &JetFrame) -> (f32, u32) {
+    let powered = jet.running >= 0.05 || !jet.on_ground || jet.dials.rpm[0] >= 0.1 || jet.dials.rpm[1] >= 0.1;
+    if !powered {
+        return (0.0, 0);
+    }
+    let gear = if jet.surfaces.gear >= 0.99 { 1.0 } else { 0.0 };
+    let out1 = jet.surfaces.engines_out[0] || (jet.dials.rpm[0] < 0.25 && (jet.dials.rpm[1] >= 0.25 || jet.running < 0.05));
+    let out2 = jet.surfaces.engines_out[1] || (jet.dials.rpm[1] < 0.25 && (jet.dials.rpm[0] >= 0.25 || jet.running < 0.05));
+    let fuel_low = (0.0..400.0).contains(&jet.dials.fuel) && (jet.dials.fuel > 0.0 || out1 || out2 || !jet.on_ground);
+    let mut mask = (u32::from(out1) << 1)
+        | (u32::from(out2) << 2)
+        | (u32::from(out1) << 3)
+        | (u32::from(out2) << 4)
+        | (u32::from(out1) << 5)
+        | (u32::from(out2) << 6)
+        | (u32::from(fuel_low) << 7);
+    if mask != 0 {
+        mask |= 1;
+    }
+    (gear, mask)
+}
+
+/// Mirror of the WGSL screen attitude-horizon transform: `(rx, h)` where `h < 0` is sky and `h > 0` is ground.
+#[cfg(test)]
+pub fn horizon_sample(x: f64, y: f64, pitch: f64, bank: f64, pitch_scale: f64) -> (f64, f64) {
+    let (sb, cb) = guns_core::math::sin_cos(bank);
+    let rx = x * cb - y * sb;
+    let ry = x * sb + y * cb;
+    (rx, ry - pitch * pitch_scale)
+}
+
 // The approach indexer uses 0.6 for on-speed and 0.02 per degree
 // (guns-app flight frame). Keep the approach band in register with it
 // for either wing model. Vertical speed is in world axes, even in a bank.
 fn tape_values(jet: &JetFrame) -> [f32;4] {
+    if matches!(jet.kind, JetKind::Heron | JetKind::Gunship) {
+        return helo_engine_split(jet);
+    }
     let alpha = to_deg(jet.alpha) as f32;
     let target = alpha - (jet.dials.gauge - 0.6)*50.0;
     use guns_core::frame::GearIndication::*;
@@ -162,18 +422,60 @@ fn tape_values(jet: &JetFrame) -> [f32;4] {
 // progress is independent of thrust. Neither is a measured turbine RPM.
 fn systems(frame: &Frame) -> [f32;4] {
     let jet = &frame.player;
-    [jet.dials.fuel, jet.running, jet.burner, frame.start.warnings]
+    match jet.kind {
+        JetKind::Heron => [
+            helo_fuel_lb(jet),
+            if helo_powered(jet) { 1.0 } else { 0.0 },
+            heron_eyebrow_lamps(jet) as f32,
+            heron_cap_lamps(jet) as f32,
+        ],
+        JetKind::Gunship => [
+            helo_fuel_lb(jet),
+            if helo_powered(jet) { 1.0 } else { 0.0 },
+            jet.fire,
+            gunship_eyebrow_lamps(jet) as f32,
+        ],
+        JetKind::Swift => {
+            let (gear, caution) = swift_lamps(jet);
+            let powered = jet.running >= 0.05 || !jet.on_ground || jet.dials.rpm[0] >= 0.1 || jet.dials.rpm[1] >= 0.1;
+            [jet.dials.fuel, if powered { 1.0 } else { 0.0 }, gear, caution as f32]
+        }
+        JetKind::Cub => [jet.dials.fuel, if jet.running >= 0.05 { 1.0 } else { 0.0 }, 0.0, 0.0],
+        _ => {
+            let warn = if jet.surfaces.engines_out[0] || jet.surfaces.engines_out[1] {
+                frame.start.warnings.max(1.0)
+            } else {
+                frame.start.warnings
+            };
+            [jet.dials.fuel, jet.running, jet.burner, warn]
+        }
+    }
 }
 
 fn panel_values(frame: &Frame, variation: f64) -> [[f32;4];4] {
     let jet = &frame.player;
     if jet.kind == JetKind::Gunship {
         let (heading, pitch, bank) = jet.att.heading_pitch_bank();
+        let magnetic = (to_deg(heading) - variation).rem_euclid(360.0);
         return [
             [jet.power as f32, pitch as f32, bank as f32, 5.0],
-            [to_kt(jet.cas) as f32, to_ft(jet.agl) as f32, heading as f32, 0.0],
-            [jet.pos.x as f32, jet.pos.z as f32, 0.0, 0.0],
-            [0.0;4],
+            [to_kt(jet.cas) as f32, to_ft(jet.agl.max(0.0)) as f32, deg(magnetic) as f32, gunship_nr_pct(jet)],
+            [jet.pos.x as f32, jet.pos.z as f32, (to_ft(jet.vel.y) * 60.0) as f32, jet.throttle as f32],
+            [jet.vel.x as f32, jet.vel.z as f32, to_ft(jet.pos.y) as f32, 0.0],
+        ];
+    }
+    if jet.kind == JetKind::Heron {
+        let (heading, pitch, bank) = jet.att.heading_pitch_bank();
+        let magnetic = (to_deg(heading) - variation).rem_euclid(360.0);
+        let rotor_pct = (jet.surfaces.rotors.spin[0] / HERON_OMEGA).clamp(0.0, 1.3);
+        let climb_fpm = (to_ft(jet.vel.y) * 60.0) as f32;
+        let fuel_lb = helo_fuel_lb(jet);
+        let fuel_frac = if fuel_lb < 0.0 { -1.0 } else { (fuel_lb / HERON_FUEL_LB).clamp(0.0, 1.0) };
+        return [
+            [jet.power as f32, pitch as f32, bank as f32, 6.0],
+            [to_kt(jet.cas) as f32, to_ft(jet.agl.max(0.0)) as f32, deg(magnetic) as f32, to_ft(jet.pos.y) as f32],
+            [jet.pos.x as f32, jet.pos.z as f32, rotor_pct, climb_fpm],
+            [jet.vel.x as f32, jet.vel.z as f32, jet.throttle as f32, fuel_frac],
         ];
     }
     let nose = jet.att.forward().heading();
@@ -181,7 +483,8 @@ fn panel_values(frame: &Frame, variation: f64) -> [[f32;4];4] {
     let instruments = if jet.kind == JetKind::F15EX {
         // Keep electrical power separate from spool speed. A failed start
         // cuts the displays immediately while the engine still winds down.
-        if !frame.start.step.displays_powered() {
+        let parked_cold = frame.start.step == guns_core::frame::StartStep::None && jet.running < 0.05 && jet.on_ground;
+        if !frame.start.step.displays_powered() || parked_cold {
             return [[0.,0.,0.,-2.], [0.;4], [0.;4], [0.;4]];
         }
         // 1 selects the powered panel with a dark indexer. 2..4 select
@@ -234,8 +537,9 @@ pub fn instrument_sheet(gpu: &Gpu, frame: &Frame, variation: f64, format: wgpu::
     let [data,readings,air,approach] = panel_values(frame,variation);
     let jet = &frame.player;
     let up = Affine::new(jet.att,V3::ZERO).rows()[1];
+    let extra = [jet.pos.x as f32, jet.pos.z as f32, jet.ammo as f32, 0.0];
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some(name), usage: wgpu::BufferUsages::UNIFORM, contents: bytemuck::cast_slice(&[data,readings,air,up,approach,tape_values(jet),systems(frame)]),
+        label: Some(name), usage: wgpu::BufferUsages::UNIFORM, contents: bytemuck::cast_slice(&[data,readings,air,up,approach,tape_values(jet),systems(frame),extra]),
     });
     let shader = gpu.shader(name,&[&models::material_constants(),include_str!("../shaders/instruments.wgsl"),
                                     include_str!("../shaders/sheet.wgsl")]);
@@ -254,23 +558,16 @@ fn moved(part: &Part, jet: &JetFrame, variation: f64) -> Affine {
         hinge.map_or(Affine::IDENTITY, |h| Affine::about(h.axis, if x >= 0.0 { x * h.min } else { -x * h.max }))
     };
     if matches!(jet.kind, JetKind::Heron | JetKind::Gunship) {
-        return dials::moved(&part.name, jet).unwrap_or(Affine::IDENTITY);
+        return dials::moved(&part.name, jet, variation).unwrap_or(Affine::IDENTITY);
     }
     if jet.kind == JetKind::Swift {
         return dials::in_the_trainer(&part.name, jet, variation).unwrap_or(Affine::IDENTITY);
     }
     if jet.kind == JetKind::Cub {
-        return dials::in_the_cub(&part.name, jet).unwrap_or(Affine::IDENTITY);
+        return dials::in_the_cub(&part.name, jet, variation).unwrap_or(Affine::IDENTITY);
     }
     let s = &jet.surfaces;
     match part.name.as_str() {
-        "eagle_stack" if s.viper_panel => Affine::HIDDEN,
-        "viper_stack" if !s.viper_panel => Affine::HIDDEN,
-        "icp" if !s.viper_panel => Affine {
-            y: V3::UP * 0.56,
-            origin: guns_core::v3(0., -0.074, 0.027),
-            ..Affine::IDENTITY
-        },
         "stick" | "hand_stick" => {
             // Tails trailing edge down push the nose down, and the stick is forward.
             let push = 0.5 * (s.tail[0] + s.tail[1]) as f64;
@@ -285,6 +582,21 @@ fn moved(part: &Part, jet: &JetFrame, variation: f64) -> Affine {
         "throttle" | "hand_throttle" => swing(&part.hinge, jet.throttle.clamp(0.0, 2.0) - 1.0),
         _ => Affine::IDENTITY,
     }
+}
+
+/// Keep a sleeved forearm anchored at its elbow while tracking the moving wrist of a control hand.
+fn track_forearm(elbow: V3, wrist: V3, control_rest: Affine, control_move: Affine) -> Affine {
+    let v0 = wrist - elbow;
+    let moved_wrist = control_rest.of(&control_move).point(control_rest.undone().point(wrist));
+    let v1 = moved_wrist - elbow;
+    let (l0, l1) = (v0.length(), v1.length());
+    if l0 < 1e-6 || l1 < 1e-6 {
+        return Affine::IDENTITY;
+    }
+    let axis = v0.cross(v1);
+    let rot = if axis.length() > 1e-9 { Affine::about(axis.unit(), v0.angle_to(v1)) } else { Affine::IDENTITY };
+    let stretch = l1 / l0;
+    Affine { x: rot.x * stretch, y: rot.y * stretch, z: rot.z * stretch, origin: V3::ZERO }
 }
 
 /// A projection whose depth runs over the nearer half of the range. The world only comes that near
@@ -442,5 +754,248 @@ mod tests {
         let part = Part { name: "throttle".into(), parent: None, rest: Affine::IDENTITY, hinge, second_hinge: None, middle: V3::ZERO };
         let grip = |throttle| moved(&part, &JetFrame { throttle, ..Default::default() }, 0.0).point(v3(0.0, 0.1, 0.0)).z;
         assert!(grip(2.0) > 0.01 && grip(0.0) < -0.01 && grip(1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn heron_panel_values_supply_live_flight_and_rotor_data() {
+        let mut frame = Frame::default();
+        frame.player.kind = JetKind::Heron;
+        frame.player.power = 0.72;
+        frame.player.cas = 45.0;
+        frame.player.agl = 30.48;
+        frame.player.surfaces.rotors.spin[0] = 27.0;
+        let [inst, read, air, _] = panel_values(&frame, 0.0);
+        assert_eq!(inst[3], 6.0);
+        assert!((inst[0] - 0.72).abs() < 1e-5);
+        assert!((read[1] - 100.0).abs() < 0.2);
+        assert!((air[2] - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn forearms_stay_joined_to_elbows_and_moving_wrists() {
+        let model = crate::models::Model::read(include_bytes!("../../../../assets/models/cockpit.glb")).unwrap();
+        let part = |name| model.parts.iter().find(|p| p.name == name).unwrap();
+        for (elbow_name, wrist_name, ctrl_name, jet) in [
+            ("loc_elbow_right", "loc_wrist_stick", "stick", JetFrame {
+                surfaces: guns_core::frame::Surfaces { tail: [1.0, 1.0], aileron: [1.0, -1.0], ..Default::default() },
+                ..Default::default()
+            }),
+            ("loc_elbow_left", "loc_wrist_throttle", "throttle", JetFrame { throttle: 2.0, ..Default::default() }),
+            ("loc_elbow_left", "loc_wrist_throttle", "throttle", JetFrame { throttle: 0.0, ..Default::default() }),
+        ] {
+            let elbow = model.locator(elbow_name).unwrap();
+            let wrist = model.locator(wrist_name).unwrap();
+            let ctrl = part(ctrl_name);
+            let mv = moved(ctrl, &jet, 0.0);
+            let arm = track_forearm(elbow, wrist, ctrl.rest, mv);
+            assert!(arm.point(V3::ZERO).length() < 1e-9, "elbow moved");
+            let expected_wrist = ctrl.rest.of(&mv).point(ctrl.rest.undone().point(wrist));
+            let actual_wrist = elbow + arm.point(wrist - elbow);
+            assert!((actual_wrist - expected_wrist).length() < 1e-6, "wrist detached for {ctrl_name}");
+        }
+    }
+
+    #[test]
+    fn screen_horizons_roll_and_pitch_match_the_outside_world() {
+        // Right wing down (+30 deg bank): right side of screen (+x) must show ground (h > 0), left (-x) sky (h < 0).
+        let (_, h_right) = horizon_sample(0.4, 0.0, 0.0, deg(30.0), 1.35);
+        let (_, h_left) = horizon_sample(-0.4, 0.0, 0.0, deg(30.0), 1.35);
+        assert!(h_right > 0.15 && h_left < -0.15, "right bank wrong: r={h_right} l={h_left}");
+        // Left wing down (-45 deg bank): left side (-x) ground (h > 0), right (+x) sky (h < 0).
+        let (_, h_right) = horizon_sample(0.4, 0.0, 0.0, deg(-45.0), 1.35);
+        let (_, h_left) = horizon_sample(-0.4, 0.0, 0.0, deg(-45.0), 1.35);
+        assert!(h_left > 0.25 && h_right < -0.25, "left bank wrong: r={h_right} l={h_left}");
+        // Nose up (+15 deg pitch): centre shows sky (h < 0). Nose down (-15 deg): centre shows ground (h > 0).
+        assert!(horizon_sample(0.0, 0.0, deg(15.0), 0.0, 1.35).1 < -0.2);
+        assert!(horizon_sample(0.0, 0.0, deg(-15.0), 0.0, 1.35).1 > 0.2);
+    }
+
+    #[test]
+    fn heron_eyebrow_and_cap_lamps_follow_real_faults_and_go_dark_when_off() {
+        let mut jet = JetFrame {
+            kind: JetKind::Heron,
+            power: 0.70,
+            running: 1.0,
+            dials: guns_core::frame::Dials { rpm: [0.85, 0.85], fuel: 1800.0, ..Default::default() },
+            ..Default::default()
+        };
+        jet.surfaces.rotors.spin = [HERON_OMEGA, 124.6];
+        jet.surfaces.rotors.sas = true;
+        // Normal flight: ALL 6 eyebrow lamps dark!
+        assert_eq!(heron_eyebrow_lamps(&jet), 0);
+        let cap = heron_cap_lamps(&jet);
+        // HYD 1 OK (5), HYD 2 OK (6), BOOST ON (7), PITOT HT (9), SAS 1/2/TRIM (11..13), IFF (22) lit;
+        // APU ON (10), HOIST ARM (14), PARK BRK (15), FUEL LOW (0), ENG 1/2 (16,17) all dark.
+        assert_ne!(cap & (1 << 5), 0);
+        assert_ne!(cap & (1 << 6), 0);
+        assert_eq!(cap & (1 << 0), 0);
+        assert_eq!(cap & (1 << 10), 0);
+        assert_eq!(cap & (1 << 14), 0);
+        // Engine 1 out: ENG 1 (bit 2), WARN (0), CAUT (1) light; ENG 2, RPM, FIRE stay dark;
+        // GEN 1 (3) and ENG 1 (16) light on CAP; HYD 1 OK (5) goes out while HYD 2 OK (6) stays green.
+        jet.surfaces.engines_out[0] = true;
+        jet.dials.rpm[0] = 0.0;
+        assert_eq!(heron_eyebrow_lamps(&jet), (1 << 0) | (1 << 1) | (1 << 2));
+        let cap1 = heron_cap_lamps(&jet);
+        assert_eq!(cap1 & (1 << 5), 0, "HYD 1 OK must go out with ENG 1");
+        assert_ne!(cap1 & (1 << 6), 0, "HYD 2 OK stays lit while ENG 2 and rotor run");
+        assert_ne!(cap1 & (1 << 3), 0, "GEN 1 must warn when ENG 1 is out");
+        assert_ne!(cap1 & (1 << 16), 0, "ENG 1 CAP lamp must light");
+        // Low rotor RPM lights RPM (bit 4) + WARN + CAUT; stopped rotor drops both HYD 1 OK & HYD 2 OK.
+        jet.surfaces.engines_out = [false, false];
+        jet.dials.rpm = [0.85, 0.85];
+        jet.surfaces.rotors.spin[0] = 0.85 * HERON_OMEGA;
+        assert_eq!(heron_eyebrow_lamps(&jet), (1 << 0) | (1 << 1) | (1 << 4));
+        jet.surfaces.rotors.spin[0] = 0.20 * HERON_OMEGA;
+        assert_eq!(heron_cap_lamps(&jet) & ((1 << 5) | (1 << 6)), 0);
+        // Fire lights FIRE (bit 5) + WARN + CAUT.
+        jet.surfaces.rotors.spin[0] = HERON_OMEGA;
+        jet.fire = 0.6;
+        assert_eq!(heron_eyebrow_lamps(&jet), (1 << 0) | (1 << 1) | (1 << 5));
+        // Switched off on the ground: every lamp dark.
+        let off = JetFrame { kind: JetKind::Heron, on_ground: true, running: 0.0, ..Default::default() };
+        assert_eq!(heron_eyebrow_lamps(&off), 0);
+        assert_eq!(heron_cap_lamps(&off), 0);
+    }
+
+    #[test]
+    fn gunship_nr_engine_split_and_eyebrow_lamps_tell_the_truth() {
+        let mut jet = JetFrame {
+            kind: JetKind::Gunship,
+            power: 0.68,
+            running: 1.0,
+            dials: guns_core::frame::Dials { rpm: [0.86, 0.86], fuel: 1500.0, ..Default::default() },
+            ..Default::default()
+        };
+        jet.surfaces.rotors.spin[0] = GUNSHIP_OMEGA;
+        assert!((gunship_nr_pct(&jet) - 100.0).abs() < 0.1);
+        assert_eq!(gunship_eyebrow_lamps(&jet), 0);
+        let [t1, t2, n1, n2] = helo_engine_split(&jet);
+        assert!((t1 - 0.68).abs() < 1e-4 && (t2 - 0.68).abs() < 1e-4 && n1 > 0.8 && n2 > 0.8);
+        // Engine 1 out + low fuel: ENG 1 torque & Ng drop to 0, WARN & CAUT light.
+        jet.surfaces.engines_out[0] = true;
+        jet.dials.rpm[0] = 0.0;
+        jet.dials.fuel = 250.0;
+        let [t1, t2, n1, n2] = helo_engine_split(&jet);
+        assert_eq!(t1, 0.0);
+        assert_eq!(n1, 0.0);
+        assert!(t2 > 0.9 && n2 > 0.8);
+        assert_eq!(gunship_eyebrow_lamps(&jet), 0b00011);
+        // Switched off on ground: all dark.
+        let off = JetFrame { kind: JetKind::Gunship, on_ground: true, running: 0.0, ..Default::default() };
+        assert_eq!(gunship_eyebrow_lamps(&off), 0);
+        assert_eq!(gunship_nr_pct(&off), 0.0);
+    }
+
+    #[test]
+    fn swift_lamps_follow_gear_engines_and_fuel() {
+        let mut jet = JetFrame {
+            kind: JetKind::Swift,
+            running: 1.0,
+            dials: guns_core::frame::Dials { rpm: [0.88, 0.88], fuel: 2200.0, ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(swift_lamps(&jet), (0.0, 0));
+        jet.surfaces.gear = 1.0;
+        assert_eq!(swift_lamps(&jet), (1.0, 0));
+        jet.surfaces.engines_out[0] = true;
+        jet.dials.rpm[0] = 0.0;
+        jet.dials.fuel = 300.0;
+        let (_, mask) = swift_lamps(&jet);
+        assert_ne!(mask & 1, 0, "MASTER");
+        assert_ne!(mask & (1 << 1), 0, "OIL L");
+        assert_ne!(mask & (1 << 3), 0, "GEN L");
+        assert_ne!(mask & (1 << 5), 0, "HYD U");
+        assert_ne!(mask & (1 << 7), 0, "FUEL LO");
+        assert_eq!(mask & (1 << 2), 0, "OIL R stays off");
+        let off = JetFrame { kind: JetKind::Swift, on_ground: true, running: 0.0, ..Default::default() };
+        assert_eq!(swift_lamps(&off), (0.0, 0));
+    }
+
+    #[test]
+    fn swift_lamp_uv_boxes_hit_painted_lamps_on_texture() {
+        let pic = crate::models::textures::Picture::read(include_bytes!("../../../../assets/models/swift_cockpit_color.webp")).unwrap();
+        let px = |x: usize, y: usize| pic.texels[y * pic.width as usize + x];
+        // Gear box has green circles inside (50..145, 360..455).
+        let green_count = (360..455).flat_map(|y| (50..145).map(move |x| px(x, y)))
+            .filter(|p| p[1] > p[0].saturating_add(15) && p[1] > 40).count();
+        assert!(green_count > 50, "expected painted green gear circles, found {green_count}");
+        // Caution panel has 2 rows x 6 dark rectangular lamp boxes inside (96..972, 472..582).
+        let dark_count = (472..582).flat_map(|y| (96..972).map(move |x| px(x, y)))
+            .filter(|p| p[0] < 45 && p[1] < 45 && p[2] < 45).count();
+        assert!(dark_count > 10_000, "expected 12 dark caution boxes, found {dark_count}");
+    }
+
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    #[test]
+    fn instrument_and_jet_shaders_parse_and_validate() {
+        use wgpu::naga::{front::wgsl, valid::{Capabilities, ValidationFlags, Validator}};
+        let mats = crate::models::material_constants();
+        let inst = include_str!("../shaders/instruments.wgsl");
+        let check = |name: &str, parts: &[&str]| {
+            let src = parts.concat();
+            let module = wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{name}:\n{}", e.emit_to_string(&src)));
+            Validator::new(ValidationFlags::all(), Capabilities::empty())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{name}:\n{}", e.emit_to_string(&src)));
+        };
+        check("sheet", &[&mats, inst, include_str!("../shaders/sheet.wgsl")]);
+        check("jets", &[
+            "const THICK: bool = false;\n",
+            crate::FRAME_WGSL,
+            crate::LIGHT_WGSL,
+            include_str!("../shaders/near_air.wgsl"),
+            include_str!("../shaders/shine.wgsl"),
+            &mats,
+            inst,
+            include_str!("../shaders/jet.wgsl"),
+            include_str!("../shaders/hud-optics.wgsl"),
+            include_str!("../shaders/glass.wgsl"),
+        ]);
+    }
+
+    #[test]
+    fn cockpit_lamp_and_fire_handle_bounds_match_assets() {
+        let px = |pic: &crate::models::textures::Picture, x: usize, y: usize| pic.texels[y * pic.width as usize + x];
+        // Swift: 3 green gear circles sit inside x=62..129, y=374..437 and 6x2 caution capsules inside x=98..961.
+        let swift = crate::models::textures::Picture::read(include_bytes!("../../../../assets/models/swift_cockpit_color.webp")).unwrap();
+        let (mut gx0, mut gx1, mut gy0, mut gy1) = (9999, 0, 9999, 0);
+        for y in 350..460 {
+            for x in 40..160 {
+                let p = px(&swift, x, y);
+                if p[1] > p[0].saturating_add(15) && p[1] > 40 {
+                    gx0 = gx0.min(x); gx1 = gx1.max(x); gy0 = gy0.min(y); gy1 = gy1.max(y);
+                }
+            }
+        }
+        assert!((62..=129).contains(&gx0) && (62..=129).contains(&gx1), "gear x={gx0}..{gx1}");
+        assert!((374..=437).contains(&gy0) && (374..=437).contains(&gy1), "gear y={gy0}..{gy1}");
+        for col in 0..6 {
+            let cx = (98.0 + col as f64 * 146.2 + 66.0) as usize;
+            for cy in [482, 540] {
+                let p = px(&swift, cx, cy);
+                assert!(p[0] < 45 && p[1] < 45 && p[2] < 45, "expected dark capsule at ({cx},{cy}), got {p:?}");
+            }
+        }
+        // Cub VHF radio digits sit inside x=394..758, y=1024..1116.
+        let cub = &crate::models::textures::Picture::read(include_bytes!("../../../../assets/models/cub_color.webp")).unwrap();
+        let amber = (1024..=1116).flat_map(|y| (394..=758).map(move |x| px(cub, x, y)))
+            .filter(|p| p[0] > p[2].saturating_add(40) && p[0] > 80).count();
+        assert!(amber > 500, "expected VHF amber digits inside box, found {amber}");
+        // Heron eyebrow spans x=1536..2048, CAP spans x=1536..2048, y=0..320.
+        let heron = crate::models::Model::read(include_bytes!("../../../../assets/models/heron_cockpit.glb")).unwrap();
+        let mut eyebrow_uv = (9999usize, 0usize);
+        let mut cap_uv = (9999usize, 0usize, 9999usize, 0usize);
+        for i in 0..heron.places.len() {
+            let u = ((heron.looks[i].uv[0] as f32 / 65535.0) * 2048.0) as usize;
+            let v = ((heron.looks[i].uv[1] as f32 / 65535.0) * 2048.0) as usize;
+            if heron.places[i].owner[1] == 6 {
+                eyebrow_uv = (eyebrow_uv.0.min(u), eyebrow_uv.1.max(u));
+            } else if heron.places[i].owner[1] == 7 {
+                cap_uv = (cap_uv.0.min(u), cap_uv.1.max(u), cap_uv.2.min(v), cap_uv.3.max(v));
+            }
+        }
+        assert!(eyebrow_uv.0 >= 1536 && eyebrow_uv.1 <= 2048, "eyebrow u={eyebrow_uv:?}");
+        assert!(cap_uv.0 >= 1536 && cap_uv.1 <= 2048 && cap_uv.3 <= 320, "cap uv={cap_uv:?}");
     }
 }

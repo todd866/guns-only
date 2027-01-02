@@ -89,6 +89,7 @@ impl Seat {
             rudder: [-(s.rudder / data::travel::RUDDER.1) as f32; 2],
             brake: s.airbrake as f32,
             gear: s.gear as f32,
+            engines_out: [self.trainer.engines[0].speed < 0.25, self.trainer.engines[1].speed < 0.25],
             head,
             ..Default::default()
         }
@@ -112,6 +113,7 @@ impl Worn for JetFrame {
             surfaces: seat.surfaces(head),
             dials: seat.dials(),
             throttle: if self.throttle == 0.0 { 0.0 } else { (0.5 * (seat.hands.levers[0] + seat.hands.levers[1])).max(crate::hands::SHORT) },
+            running: if t.engines[0].speed >= 0.25 || t.engines[1].speed >= 0.25 { 1.0 } else { 0.0 },
             burner: (0.5 * (t.engines[0].burner + t.engines[1].burner)) as f32,
             // A small wing makes small clouds.
             vapour: 0.35 * self.vapour,

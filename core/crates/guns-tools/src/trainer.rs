@@ -181,6 +181,9 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "app") {
         return app(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "turntable") {
+        return turntable(&args[1..]);
+    }
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all", STUDIO.join(", "));
         std::process::exit(2);
@@ -193,6 +196,40 @@ pub fn run(args: &[String]) {
         studio(&mut stage, name, dir);
         println!("{dir}/{name}.png");
     }
+}
+
+fn turntable(args: &[String]) {
+    let dir = args.first().expect("usage: guns trainer turntable DIR [WIDTHxHEIGHT] [0|1]");
+    std::fs::create_dir_all(dir).expect("turntable directory");
+    let size = crate::size(args.get(1));
+    let quality = Quality { scale: 1.0, ..if args.get(2).is_some_and(|d| d == "0") { Quality::TV } else { Quality::MAC } };
+    let mut stage = Stage::open(size, quality);
+    load(&mut stage, &folder());
+    let middle = v3(0.0, 1_200.0, 0.0);
+    let att = Quat::from_heading_pitch_bank(deg(20.), deg(2.0), deg(-3.0));
+    let eye = middle + att.rotate(stage.eye(JetKind::Swift).unwrap());
+    let mut make = |yaw: f64, pitch: f64, fov: f64, sun_el: f64| {
+        let frame = Frame { player: swift(1, middle, att), ..Default::default() };
+        let camera = Camera { eye, att: att * Quat::from_heading_pitch_bank(deg(yaw), deg(pitch), 0.0), fov_y: deg(fov), near: 0.04 };
+        let light = Light { sun: V3::from_heading(deg(-55.0), deg(sun_el)) };
+        stage.picture(&Scene { camera, seat: Seat::Cockpit, light, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame })
+    };
+    let mut ring = Vec::new();
+    for (k, yaw) in [0., 45., 90., 135., 180., -135., -90., -45.].into_iter().enumerate() {
+        let pic = make(yaw, -8.0, 66.0, 32.0);
+        pic.save(&format!("{dir}/dir-{k}-{yaw:+.0}.png"));
+        ring.push(pic);
+    }
+    crate::picture::Picture::grid(&ring, 4).save(&format!("{dir}/turntable.png"));
+    make(0.0, -7.0, 64.0, 32.0).save(&format!("{dir}/seat.png"));
+    make(0.0, -36.0, 64.0, 32.0).save(&format!("{dir}/seat-down.png"));
+    make(-52.0, -38.0, 64.0, 32.0).save(&format!("{dir}/seat-left.png"));
+    make(-46.0, -56.0, 64.0, 32.0).save(&format!("{dir}/hands-left.png"));
+    make(24.0, -56.0, 64.0, 32.0).save(&format!("{dir}/hands-right.png"));
+    make(152.0, -14.0, 66.0, 32.0).save(&format!("{dir}/seat-back.png"));
+    make(0.0, -34.0, 64.0, 3.0).save(&format!("{dir}/dusk.png"));
+    make(0.0, -34.0, 64.0, -14.0).save(&format!("{dir}/night.png"));
+    println!("{dir}/turntable.png");
 }
 
 fn studio(stage: &mut Stage, name: &str, dir: &str) {

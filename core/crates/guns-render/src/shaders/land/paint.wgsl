@@ -89,7 +89,15 @@ fn on_map(q: vec2f) -> vec4f { return vec4f(q.x, -q.y, 0.0, 1.0); }
       // Deep contact pool directly under the low spruce skirt, seamlessly joined to the pointed cast shadow.
       let skirt_ao = smoothstep(half * 1.05, half * 0.18, r_foot) * 0.88;
       let t = in.at.x / far;
-      let cone = smoothstep(0.0, 0.16, (1.0 - t) - abs(in.at.y) / half) * smoothstep(-half * 0.5, 0.0, in.at.x) * smoothstep(1.02, 0.94, t);
+      // Boughs stand out from the stem in whorls, longer and shorter, and the light comes through between them: the edge
+      // of a spruce's shade is ragged, and the farther from its foot, the softer.
+      let own = fract(in.shape.x * 9371.0 + in.shape.y * 5113.0) * 40.0;
+      let whorl = t * 9.0 + own + sign(in.at.y) * 0.27;
+      let uneven = fract(sin(floor(whorl) * 12.9898 + sign(in.at.y) * 4.1 + own) * 43758.547);
+      let reach = (1.0 - t) * (0.60 + 0.30 * uneven + 0.22 * (1.0 - fract(whorl))) + 0.03;
+      let edge = 0.14 + 0.20 * t;
+      let cone = smoothstep(-0.5 * edge, edge, reach - abs(in.at.y) / half) * (1.0 - 0.34 * t)
+               * smoothstep(-half * 0.5, 0.0, in.at.x) * smoothstep(1.04, 0.86, t);
       let duff = smoothstep(half * 0.88, half * 0.18, r_foot) * 0.36;
       return vec4f(max(cone, skirt_ao) * in.shape.z, duff, 0.0, 0.0);
     }

@@ -102,6 +102,8 @@ fn tree_model(away2: f32, ends: &[[f32; 2]; 2]) -> (usize, Fade) {
 /// Indices of a model, and which of the rows are drawn with it.
 pub struct Batch {
     pub fade: Fade,
+    /// A tree of cut-out boughs, which has a program of its own.
+    pub cutout: bool,
     pub indices: Range<u32>,
     pub rows: Range<u32>,
 }
@@ -225,15 +227,28 @@ impl Crowd {
         let kinds = kit.items.len() * VERSIONS;
         for (k, fade) in FADES.into_iter().enumerate() {
             for (version, item) in (0..kinds).map(|i| (i / kit.items.len(), i % kit.items.len())) {
+                let cutout = kit.items[item].cutout;
+                if fade == Fade::Whole && cutout {
+                    // Cutout conifers and impostors draw in Fade::Near so opaque scenery keeps early-Z.
+                    continue;
+                }
+                let extra_whole = if fade == Fade::Near && cutout {
+                    self.piles[item * VERSIONS + version].as_slice()
+                } else {
+                    &[]
+                };
                 let pile = self.piles[k * kinds + item * VERSIONS + version].as_slice();
-                let last = fade == Fade::Whole && version == VERSIONS - 1;
+                let last = (fade == Fade::Whole || (fade == Fade::Near && cutout)) && version == VERSIONS - 1;
                 let [far, beyond]: [&[&[Placed]]; 2] = if last { runs[item].each_ref().map(Vec::as_slice) } else { [&[]; 2] };
                 let (start, count) = kit.items[item].spans[version];
-                for (pile, far, count) in [(pile, far, count), (&[], beyond, kit.items[item].plain)] {
+                for (pile, extra, far, count) in [(pile, extra_whole, far, count), (&[], &[], beyond, kit.items[item].plain)] {
                     let first = used;
                     let pile = &pile[..pile.len().min(ROOM - used)];
                     parts.push(pile);
                     used += pile.len();
+                    let extra = &extra[..extra.len().min(ROOM - used)];
+                    parts.push(extra);
+                    used += extra.len();
                     for part in far {
                         let part = &part[..part.len().min(spare)];
                         parts.push(part);
@@ -241,7 +256,7 @@ impl Crowd {
                         spare -= part.len();
                     }
                     if used > first {
-                        self.draws.push(Batch { fade, indices: start..start + count, rows: first as u32..used as u32 });
+                        self.draws.push(Batch { fade, cutout, indices: start..start + count, rows: first as u32..used as u32 });
                     }
                 }
             }
@@ -351,13 +366,32 @@ impl Crowd {
                 }
                 let item = &kit.items[s.item];
                 let reach = item.reach() * s.placed.scale;
-                let max_d = (reach as f64 * 120.0).min(sight);
+                let yard_cap = if item.name.starts_with("yard_") {
+                    Some(if matches!(item.name.as_str(), "yard_snowman" | "yard_sled" | "yard_shovel" | "yard_birdhouse") {
+                        120.0_f64
+                    } else {
+                        260.0_f64
+                    })
+                } else {
+                    None
+                };
+                let max_d = yard_cap.unwrap_or_else(|| (reach as f64 * 120.0).min(sight)).min(sight);
                 let away = (s.at - view.eye).length();
                 if away > max_d || !view.holds(s.at - V3::UP * fallen(away), reach as f64) {
                     continue;
                 }
-                let version = usize::from(away > f64::from(budget.full) * 0.52);
-                self.piles[s.item * VERSIONS + version].push(s.placed);
+                let mut placed = s.placed;
+                if let Some(cap) = yard_cap {
+                    // Encode fade range in 120ths of `budget.sight` so scenery.wgsl sinks props smoothly at the cutoff.
+                    let step = ((cap as f32 / budget.sight) * STEPS).floor().clamp(1.0, STEPS) as u8;
+                    let fade_end = f64::from(step) / f64::from(STEPS) * f64::from(budget.sight);
+                    if away > fade_end {
+                        continue;
+                    }
+                    placed.tint[3] = step;
+                }
+                let version = usize::from(away > f64::from(budget.full) * 0.52 && item.spans[1] != item.spans[0] && item.spans[0].1 > 3000);
+                self.piles[s.item * VERSIONS + version].push(placed);
                 kept += 1;
             }
         }
@@ -370,7 +404,7 @@ mod tests {
 
     #[test]
     fn tree_bounds_include_wide_sprays_and_roots_at_every_detail() {
-        let mut kit = Kit { items: vec![], corners: vec![], indices: vec![0,1,2] };
+        let mut kit = Kit { items: vec![], corners: vec![], indices: vec![0,1,2], sheets: super::super::kit::TreeSheets::fallback() };
         for at in [[0.,12.,0.],[3.,4.,-4.],[1.,-2.,0.]] {
             kit.corners.push(super::super::kit::Corner { at, normal:[0;4], color:[0;4] });
         }

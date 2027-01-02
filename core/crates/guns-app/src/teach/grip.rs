@@ -148,21 +148,15 @@ pub fn live(o: &mut Overlay, grip: &Grip, hold: &Hold, waits: Option<Deed>, heli
 
 /// The way to the page of controls, always in the same place: under the drawing, or where it was.
 pub fn way_to_controls(o: &mut Overlay, hold: &Hold, under: f32) {
-    let words = match hold.device {
-        Device::Pad => "SELECT: CONTROLS",
-        Device::Remote => "BACK: MENU",
-        Device::Touch => "? CONTROLS",
-        _ => "TAB: CONTROLS",
-    };
     let (k, [left, top]) = corner(hold);
     let from = o.mark();
-    o.text(words, [left + 2.0 * k, top + (under + 21.0) * k], Align::Left, 17.0 * k, QUIET);
+    o.text("? CONTROLS", [left + 2.0 * k, top + (under + 21.0) * k], Align::Left, 17.0 * k, QUIET);
     o.shade_since(from, [0.0, 0.0, 0.0, 0.45]);
 }
 
 /// How far down the drawing reaches, in its own units.
-pub fn reach(drawn: bool, waits: bool) -> f32 {
-    if !drawn { 0.0 } else if waits { 150.0 } else { 120.0 }
+pub fn reach(drawn: bool) -> f32 {
+    if drawn { 150.0 } else { 0.0 }
 }
 
 /// What is asked for, large in the middle at the bottom: the control, a word, and a mark for each thing there is.
@@ -227,29 +221,5 @@ pub fn on_controls(hold: &Hold, wide: f32, under: f32, at: [f32; 2]) -> bool {
     let (k, [left, top]) = corner(hold);
     let (x, y) = ((at[0] + 1.0) * 0.5 * wide, (1.0 - at[1]) * 0.5 * HEIGHT);
     (left - 20.0 * k..left + 170.0 * k).contains(&x) && (top + (under - 14.0) * k..top + (under + 34.0) * k).contains(&y)
-}
-
-/// Seconds of flying with something in each hand before the drawing goes, and that it takes to have been away.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Practice {
-    /// How long ago each was last begun, and whether it is on now: right, pull, more and less.
-    on: [bool; 4],
-    since: [f64; 4],
-}
-
-impl Practice {
-    /// Which of the four have just been used again, after a while without.
-    pub fn uses(&mut self, grip: &Grip, dt: f64) -> [bool; 4] {
-        let now = [grip.right.abs() > 0.2, grip.pull > 0.2, grip.push > 0.2, grip.push < -0.2];
-        std::array::from_fn(|i| {
-            self.since[i] += dt;
-            let began = now[i] && !self.on[i] && self.since[i] > 3.0;
-            if began {
-                self.since[i] = 0.0;
-            }
-            self.on[i] = now[i];
-            began
-        })
-    }
 }
 

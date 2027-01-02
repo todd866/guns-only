@@ -11,6 +11,7 @@ mod company;
 mod conifer;
 mod clear;
 mod crowd;
+mod driveways;
 mod fields;
 mod grid;
 mod hill_shadow;
@@ -27,8 +28,10 @@ mod places;
 mod plants;
 mod roofs;
 mod ski;
+mod skibase;
 pub(crate) mod skyline;
 mod towns;
+mod yards;
 pub use towns::{PARKED_CAR, has_cars, parked_cars};
 
 use std::sync::Arc;
@@ -284,8 +287,8 @@ const PATCH_ROOM: usize = 512;
 
 struct Pipelines {
     ground: [wgpu::RenderPipeline; 3],
-    /// Whole, going and coming: see `crowd::Fade`.
-    scenery: [wgpu::RenderPipeline; 4],
+    /// By [`crowd::Fade`], for the trees of cut-out boughs and for everything else.
+    scenery: [[wgpu::RenderPipeline; 4]; 2],
     grass: wgpu::RenderPipeline,
     contact: wgpu::RenderPipeline,
     seracs: wgpu::RenderPipeline,
@@ -341,6 +344,7 @@ pub struct Land {
     map: &'static Map,
     outer_layouts: [wgpu::BindGroupLayout; 2],
     layout: wgpu::BindGroupLayout,
+    scenery_layout: wgpu::BindGroupLayout,
     pipelines: Option<InAir<Pipelines>>,
     uniforms: wgpu::Buffer,
     /// Clamped and slanting, repeating and slanting, clamped and plain.
@@ -402,6 +406,8 @@ struct Loaded {
     /// The sun the hills' shadows were worked out for.
     sun: Option<V3>,
     group: wgpu::BindGroup,
+    scenery_group: wgpu::BindGroup,
+    _tree_textures: [wgpu::Texture; 3],
     corners: wgpu::Buffer,
     indices: wgpu::Buffer,
     lamps: wgpu::Buffer,
@@ -424,6 +430,7 @@ impl Land {
     pub fn new(gpu: &Gpu, frame_layout: &wgpu::BindGroupLayout, jet_shadows: &wgpu::BindGroupLayout) -> Land {
         let device = &gpu.device;
         let layout = layout(device);
+        let scenery_layout = scenery_layout(device);
         let sampler = |label, address, slanting| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -466,6 +473,7 @@ impl Land {
             pipelines: None,
             outer_layouts: [frame_layout.clone(), jet_shadows.clone()],
             layout,
+            scenery_layout,
             uniforms: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("land"),
                 size: size_of::<LandUniforms>() as u64,
@@ -511,7 +519,7 @@ impl Land {
     pub fn expect(&mut self, gpu: &Gpu, map: &'static Map) {
         if self.pipelines.is_none() || self.map != map {
             let [frame, jets] = &self.outer_layouts;
-            self.pipelines = Some(InAir::open(|thick| pipelines(gpu, [frame, &self.layout, jets], map, thick)));
+            self.pipelines = Some(InAir::open(|thick| pipelines(gpu, [frame, &self.layout, jets], &self.scenery_layout, map, thick)));
             self.map = map;
             self.season.snow_line = map.snow_line as f32;
         }
@@ -519,9 +527,9 @@ impl Land {
 
     /// See [`InAir`].
     pub(crate) fn suit(&mut self, gpu: &Gpu, thick: bool) {
-        let ([frame, jets], layout, map) = (&self.outer_layouts, &self.layout, self.map);
+        let ([frame, jets], layout, scenery_layout, map) = (&self.outer_layouts, &self.layout, &self.scenery_layout, self.map);
         if let Some(set) = &mut self.pipelines {
-            set.suit(thick, |thick| pipelines(gpu, [frame, layout, jets], map, thick));
+            set.suit(thick, |thick| pipelines(gpu, [frame, layout, jets], scenery_layout, map, thick));
         }
     }
 
@@ -621,9 +629,69 @@ impl Land {
         ))
     }
 
+    /// Triangles and draw calls submitted for scenery (trees and standing props) in the last frame.
+    pub fn scenery_geometry(&self) -> (usize, usize) {
+        self.loaded.as_ref().map_or((0, 0), |l| (
+            l.crowd.draws.iter().map(|b| b.indices.len() / 3 * b.rows.len()).sum(),
+            l.crowd.draws.len(),
+        ))
+    }
+
+    /// Scenery `(triangles, calls, instances)` split by fade state: Whole, Near, Out, In.
+    pub fn scenery_breakdown(&self) -> [(usize, usize, usize); 4] {
+        let mut out = [(0, 0, 0); 4];
+        if let Some(l) = &self.loaded {
+            for b in &l.crowd.draws {
+                let slot = &mut out[b.fade as usize];
+                slot.0 += b.indices.len() / 3 * b.rows.len();
+                slot.1 += 1;
+                slot.2 += b.rows.len();
+            }
+        }
+        out
+    }
+
+    /// Ensure coastal models (redwood, yucca, palm, sage) are present in the loaded kit, for study shots.
+    pub fn ensure_coast(&mut self, gpu: &Gpu) {
+        let Some(l) = &mut self.loaded else { return };
+        if l.kit.find("redwood").is_ok() { return; }
+        l.kit.coast(gpu.quality.detail > 0);
+        l.corners = filled::<Corner>(gpu, "scenery corners", wgpu::BufferUsages::VERTEX, &l.kit.corners);
+        l.indices = filled(gpu, "scenery indices", wgpu::BufferUsages::INDEX, &l.kit.indices);
+        l.plants.refresh_sizes(&l.kit);
+    }
+
+    /// Plant isolated specimen trees through the real vegetation pipeline, for visual inspection.
+    pub fn set_specimens(&mut self, specimens: &[(&str, [f64; 2], f32, [f32; 3])]) -> Result<(), LandError> {
+        let Some(l) = &mut self.loaded else { return Ok(()) };
+        let mut next = Vec::with_capacity(specimens.len());
+        for &(name, at, scale, color) in specimens {
+            next.push((l.kit.find(name)?, at, scale, color));
+        }
+        l.other = None;
+        l.paint.forget();
+        l.plants.specimens = next;
+        l.plants.forget();
+        Ok(())
+    }
+
+    /// Cover fractions `(forest, field, water, gravel)` at a world coordinate.
+    pub fn cover_at(&self, east: f64, north: f64) -> [f32; 4] {
+        self.loaded.as_ref().map_or([0.0; 4], |l| l.soil.cover_at(east, north))
+    }
+
     /// Streamed street-furniture state: `(loaded_chunks, loaded_items, loaded_lamps)`.
     pub fn district_stats(&self) -> (usize, usize, usize) {
         self.loaded.as_ref().map_or((0, 0, 0), |l| l.district.stats())
+    }
+
+    /// Driveway parked cars as `(at, heading, ground_y)`, for solid collision in `guns-app`.
+    pub fn driveway_cars(&self) -> Vec<([f64; 2], f64, f64)> {
+        self.loaded
+            .as_ref()
+            .and_then(|l| l.built.as_ref())
+            .map(|b| b.buildings.parked.iter().filter(|p| p.is_driveway()).map(parked::Parked::pose).collect())
+            .unwrap_or_default()
     }
 
     /// Loaded footpaths for on-site capture, from the bottom tread to the verge.
@@ -647,6 +715,7 @@ impl Land {
             let group = Loaded::bind(gpu, self, &l.views, &paint);
             let mut plants = Plants::new(&l.kit, self.season.snow_line as f64).expect("validated scenery kit");
             plants.clearing = l.plants.clearing;
+            plants.specimens = l.plants.specimens.clone();
             let district = l.district.another();
             self.loaded.as_mut().unwrap().other = Some(Box::new(LocalScenery { district, plants, paint, group }));
         }
@@ -718,7 +787,7 @@ impl Land {
             let bed = Bed { soil: &l.soil, ground: &l.ground, places: &l.places, built: built.as_deref() };
             l.plants.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
         }
-        l.district.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, above_ground, budget, &l.kit, &l.ground, built.as_deref());
+        l.district.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, above_ground, budget, &l.kit, &l.ground, Some(&l.soil), built.as_deref());
         let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, district: &l.district, plants: &l.plants, built: built.as_deref(), sun: light.sun };
         let middle = l.paint.follow(gpu, encoder, self.about.unwrap_or(eye), &ink);
 
@@ -752,27 +821,52 @@ impl Land {
             gpu.queue.write_buffer(&b.strips, 0, bytemuck::cast_slice(&b.made.strips(eye)));
         }
 
-        let mut glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.seen_from(eye, self.season.lamps)).collect() } else { Vec::new() };
+        let night = (1.0 - (light.sun.y - 0.02) / 0.14).clamp(0.0, 1.0) as f32;
+        let mut glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.signals_to(eye, self.season.lamps)).collect() } else { Vec::new() };
         if self.season.lamps > 0.0 && above_ground <= budget.street_ceiling as f64 {
             let max_d2 = (budget.street_sight as f64).powi(2);
+            let door_d2 = 220.0 * 220.0;
+            let mut chunks: Vec<(f64, &neighbourhood::DistrictChunk)> = l
+                .district
+                .chunks()
+                .filter_map(|c| {
+                    let away = ((c.center - eye).length() - c.radius).max(0.0);
+                    (away < budget.street_sight as f64 && view.holds(c.center - V3::UP * fallen(away), c.radius)).then_some((away, c))
+                })
+                .collect();
+            chunks.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut street_count = 0usize;
-            for chunk in l.district.chunks() {
-                if (chunk.center - eye).length_sq() > (budget.street_sight as f64 + chunk.radius).powi(2) {
-                    continue;
-                }
+            for (_, chunk) in &chunks {
                 for lamp in &chunk.lamps {
                     if street_count >= MAX_STREET_LAMPS {
                         break;
                     }
-                    if (lamp.at - eye).length_sq() <= max_d2 {
+                    if (lamp.at - eye).length_sq() <= max_d2 && view.holds(lamp.at, 1.0) {
                         glows.push(lamp.seen_from(eye, self.season.lamps));
                         street_count += 1;
                     }
                 }
             }
+            // Front-door lamps come on from dusk, sharing the same capped lamp buffer.
+            if night > 0.0 {
+                let door_gain = self.season.lamps * night;
+                for (_, chunk) in &chunks {
+                    if street_count >= MAX_STREET_LAMPS {
+                        break;
+                    }
+                    for lamp in &chunk.door_lamps {
+                        if street_count >= MAX_STREET_LAMPS {
+                            break;
+                        }
+                        if (lamp.at - eye).length_sq() <= door_d2 && view.holds(lamp.at, 0.5) {
+                            glows.push(lamp.seen_from(eye, door_gain));
+                            street_count += 1;
+                        }
+                    }
+                }
+            }
         }
         // Street lamps on the coast come on at dusk: the lamp, and what it lights of the road.
-        let night = (1.0 - (light.sun.y - 0.02) / 0.14).clamp(0.0, 1.0) as f32;
         if night > 0.0 {
             if *self.map == maps::ALASKA {
                 for foot in guns_world::base::strip_masts() {
@@ -850,21 +944,22 @@ impl Land {
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>, jet_shadows: &wgpu::BindGroup) {
         let Some(l) = &self.loaded else { return };
         let pipes = self.pipelines.as_ref().expect("loaded land has pipelines");
-        pass.set_bind_group(1, &l.group, &[]);
         pass.set_bind_group(2, jet_shadows, &[]);
         if !l.crowd.draws.is_empty() {
+            pass.set_bind_group(1, &l.scenery_group, &[]);
             pass.set_vertex_buffer(0, l.corners.slice(..));
             pass.set_vertex_buffer(1, self.placed.slice(..));
             pass.set_index_buffer(l.indices.slice(..), wgpu::IndexFormat::Uint32);
             let mut set = None;
             for batch in &l.crowd.draws {
-                if set != Some(batch.fade) {
-                    set = Some(batch.fade);
-                    pass.set_pipeline(&pipes.scenery[batch.fade as usize]);
+                if set != Some((batch.fade, batch.cutout)) {
+                    set = Some((batch.fade, batch.cutout));
+                    pass.set_pipeline(&pipes.scenery[usize::from(batch.cutout)][batch.fade as usize]);
                 }
                 pass.draw_indexed(batch.indices.clone(), 0, batch.rows.clone());
             }
         }
+        pass.set_bind_group(1, &l.group, &[]);
         if let Some(b) = &l.built {
             b.buildings.draw(pass, &pipes.buildings);
             if !self.snowed_under.is_empty() {
@@ -951,6 +1046,17 @@ fn winter_fraction(climate: &[u8], east: f64, north: f64) -> f64 {
 }
 
 #[test]
+fn a_runway_lamp_is_a_small_lens_close_by_and_all_its_glare_from_afar() {
+    let lamp = places::Lamp { at: V3::ZERO, radius: 0.5, color: [1.0; 3] };
+    let seen = |away: f64| lamp.signals_to(guns_core::v3(0.0, 0.0, away), 150.0);
+    assert!(seen(12.0).at[3] < 0.13 && seen(12.0).light[3] < 50.0);
+    assert!(seen(400.0).at[3] == 0.5 && seen(400.0).light[3] == 150.0);
+    // It never looks smaller as it comes nearer, by more than an eye would notice.
+    let wide = |away: f64| f64::from(seen(away).at[3]) / away;
+    assert!((2..80).all(|k| wide(f64::from(k) * 5.0) > 0.85 * wide(f64::from(k + 1) * 5.0)));
+}
+
+#[test]
 fn coast_snow_follows_the_rendered_zone_between_texel_centres() {
     let half = guns_world::NEAR_HALF;
     let zones = [51,51,102,102];
@@ -977,6 +1083,15 @@ impl places::Lamp {
     fn seen_from(&self, eye: V3, gain: f32) -> Glow {
         let [x, y, z] = (self.at - eye).to_f32();
         Glow { at: [x, y, z, self.radius], light: [self.color[0], self.color[1], self.color[2], gain] }
+    }
+
+    /// A lamp beside a runway throws its light far along it, and from a mile off that glare is all there is to see. From close
+    /// by it is a lens no wider than a hand is long, and not a ball of light as big as a man.
+    fn signals_to(&self, eye: V3, gain: f32) -> Glow {
+        const LENS: f32 = 0.12;
+        let far = guns_core::math::smoothstep((self.at - eye).length(), 40.0, 320.0) as f32;
+        let radius = self.radius.min(LENS + (self.radius - LENS).max(0.0) * far);
+        places::Lamp { radius, ..*self }.seen_from(eye, gain * (0.3 + 0.7 * far))
     }
 }
 
@@ -1009,6 +1124,24 @@ impl Loaded {
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries })
     }
 
+    fn bind_scenery(gpu: &Gpu, land: &Land, views: &[wgpu::TextureView], trees: &[wgpu::TextureView; 3]) -> wgpu::BindGroup {
+        // views: [0] near_h, [1] far_h, [2] near_land, [3] near_cover, [4] far_land, [5] strokes, [6] tops, [7] kinds
+        let entries = [
+            wgpu::BindGroupEntry { binding: 0, resource: land.uniforms.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&land.samplers[0]) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&land.samplers[1]) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&land.samplers[2]) },
+            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&views[2]) },
+            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&views[5]) },
+            wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&views[6]) },
+            wgpu::BindGroupEntry { binding: 12, resource: land.origins.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&trees[0]) },
+            wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&trees[1]) },
+            wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&trees[2]) },
+        ];
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("scenery"), layout: &land.scenery_layout, entries: &entries })
+    }
+
     fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>, land: &Land) -> Result<(Loaded, HillShade), LandError> {
         let Arrived { pictures, ground, climate, soil, outlook, far_water, shade, laid } = arrival.arrived();
         let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
@@ -1025,6 +1158,21 @@ impl Loaded {
         let paint = Paint::new(gpu, &land.samplers[2]);
         let views: Vec<wgpu::TextureView> = pictures.iter().map(|t| t.create_view(&Default::default())).collect();
         let group = Self::bind(gpu, land, &views, &paint);
+        let upload_sheet = |label: &str, mips: bake::Copies<[u8; 4]>| -> wgpu::Texture {
+            let side = mips[0].0;
+            let tex = picture(gpu, label, wgpu::TextureFormat::Rgba8Unorm, side, mips.len());
+            for (level, (n, texels)) in mips.into_iter().enumerate() {
+                write(gpu, &tex, level as u32, n, 0, bytemuck::cast_slice(&texels));
+            }
+            tex
+        };
+        let tree_textures = [
+            upload_sheet("tree color", bake::tree_color_mips(kit.sheets.color.texels.clone(), kit.sheets.color.width as usize)),
+            upload_sheet("tree detail", bake::tree_detail_mips(kit.sheets.detail.texels.clone(), kit.sheets.detail.width as usize)),
+            upload_sheet("tree snow", bake::tree_snow_mips(kit.sheets.snow.texels.clone(), kit.sheets.snow.width as usize)),
+        ];
+        let tree_views = tree_textures.each_ref().map(|t| t.create_view(&Default::default()));
+        let scenery_group = Self::bind_scenery(gpu, land, &views, &tree_views);
 
         let street: Vec<_> = built.iter().filter(|_| *ground.map() == maps::PACIFIC).flat_map(|b| &b.what.towns.buildings)
             .filter(|b| b.build == guns_world::towns::Build::Glasshouse)
@@ -1063,6 +1211,8 @@ impl Loaded {
             plants,
             paint,
             group,
+            scenery_group,
+            _tree_textures: tree_textures,
         };
         Ok((loaded, shade))
     }
@@ -1123,6 +1273,29 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("land"), entries: &entries })
 }
 
+fn scenery_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    use wgpu::{BindingType as B, ShaderStages as S, TextureSampleType as T};
+    let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
+    let picture = B::Texture { sample_type: T::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+    let sampler = B::Sampler(wgpu::SamplerBindingType::Filtering);
+    let uniform = B::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+    // 6 fragment textures here + 8 in light/hills + 1 jet shadow = 15 (within the 16-texture stage limit).
+    let entries = [
+        entry(0, S::VERTEX_FRAGMENT, uniform),
+        entry(1, S::VERTEX_FRAGMENT, sampler),
+        entry(2, S::VERTEX_FRAGMENT, sampler),
+        entry(3, S::VERTEX_FRAGMENT, sampler),
+        entry(6, S::VERTEX_FRAGMENT, picture),
+        entry(9, S::VERTEX_FRAGMENT, picture),
+        entry(10, S::FRAGMENT, picture),
+        entry(12, S::VERTEX, uniform),
+        entry(15, S::FRAGMENT, picture),
+        entry(16, S::FRAGMENT, picture),
+        entry(17, S::FRAGMENT, picture),
+    ];
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("scenery"), entries: &entries })
+}
+
 /// How a thing goes into the picture.
 #[derive(Clone, Copy, PartialEq)]
 enum Goes {
@@ -1179,11 +1352,16 @@ fn north_wgsl() -> String {
     source
 }
 
-fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: bool) -> Pipelines {
+fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], scenery_group: &wgpu::BindGroupLayout, map: &Map, thick: bool) -> Pipelines {
     let device = &gpu.device;
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("land"),
         bind_group_layouts: &groups.map(Some),
+        immediate_size: 0,
+    });
+    let scenery_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("scenery"),
+        bind_group_layouts: &[Some(groups[0]), Some(scenery_group), Some(groups[2])],
         immediate_size: 0,
     });
     let common = include_str!("../shaders/land/land.wgsl");
@@ -1192,12 +1370,12 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
     let foot = include_str!("../shaders/land/foot.wgsl");
     let jet_shadow = ground_shadow_wgsl(2);
     let shader = |label, parts: &[&str]| gpu.shader_in(thick, label, &[&[gpu.halves_wgsl(), FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
-    let pipeline = |label, (module, entry): (&wgpu::ShaderModule, &str), constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], goes: Goes| {
+    let pipeline_with = |pipe_layout: &wgpu::PipelineLayout, label, (module, entry): (&wgpu::ShaderModule, &str), constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], goes: Goes, a2c: bool| {
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let compilation_options = wgpu::PipelineCompilationOptions { constants, ..Default::default() };
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
-            layout: Some(&layout),
+            layout: Some(pipe_layout),
             vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: compilation_options.clone(), buffers },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -1207,7 +1385,11 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: wgpu::MultisampleState { count: gpu.quality.samples, ..Default::default() },
+            multisample: wgpu::MultisampleState {
+                count: gpu.quality.samples,
+                alpha_to_coverage_enabled: a2c && gpu.quality.samples > 1,
+                ..Default::default()
+            },
             fragment: Some(wgpu::FragmentState {
                 module,
                 entry_point: Some(entry),
@@ -1226,6 +1408,9 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
             cache: None,
         })
     };
+    let pipeline = |label, entry, constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], goes| {
+        pipeline_with(&layout, label, entry, constants, buffers, goes, false)
+    };
     let rows = |size: usize, step_mode, attributes| Some(wgpu::VertexBufferLayout { array_stride: size as u64, step_mode, attributes });
     let (each_corner, each_one) = (wgpu::VertexStepMode::Vertex, wgpu::VertexStepMode::Instance);
     let two = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
@@ -1242,7 +1427,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
     let bays = forecourt_wgsl(map);
     let made = shader("roads", &[&jet_shadow, winter, &guns_world::gravel::wgsl(), &guns_world::water::wgsl(), &bays, &rc_pavement_wgsl(map), include_str!("../shaders/land/made.wgsl")]);
     let runways = shader("runways", &[&jet_shadow, &rc_pavement_wgsl(map), include_str!("../shaders/land/runway.wgsl")]);
-    let buildings = shader("buildings", &[&jet_shadow, include_str!("../shaders/land/buildings.wgsl")]);
+    let buildings = shader("buildings", &[&jet_shadow, foot, include_str!("../shaders/land/buildings.wgsl")]);
     let point = wgpu::vertex_attr_array![0 => Sint16x4, 1 => Snorm8x2, 2 => Uint8x2];
     let origin = wgpu::vertex_attr_array![3 => Float32x4];
     let strip = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint8x4, 3 => Uint8x4, 4 => Float32x2];
@@ -1252,9 +1437,17 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
     let rich = ("RICH", f64::from(gpu.quality.detail > 0));
     Pipelines {
         ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", (&ground, "fs"), &[pacific, rich, ("TIER", tier), ("NORTHERN", map.northern as u32 as f64)], &[rows(size_of::<Patch>(), each_one, &two)], Goes::Solid)),
-        scenery: [("fs", 0.0), ("fs_near", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
-            pipeline("scenery", (&scenery, entry), &[pacific, ("COMING", coming), ("CUT_LEAVES", f64::from(entry == "fs_near")), rich], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], Goes::Solid)
-        }),
+        scenery: [0.0, 1.0].map(|cutout| [("fs", 0.0, false), ("fs_near", 0.0, true), ("fs_changing", 0.0, false), ("fs_changing", 1.0, false)].map(|(entry, coming, a2c)| {
+            pipeline_with(
+                &scenery_pipe_layout,
+                "scenery",
+                (&scenery, entry),
+                &[pacific, ("CUTOUT", cutout), ("COMING", coming), ("CUT_LEAVES", f64::from(entry == "fs_near")), ("A2C", f64::from(a2c && gpu.quality.samples > 1)), rich],
+                &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)],
+                Goes::Solid,
+                a2c,
+            )
+        })),
         seracs: pipeline("seracs", (&seracs, "fs"), &[], &[], Goes::Solid),
         contact: pipeline("scrub contact", (&grass, "contact"), &[pacific, ("CONTACT", 1.)], &[], Goes::Sheet),
         grass: pipeline("grass", (&grass, "fs"), &[pacific], &[], Goes::Solid),
@@ -1390,7 +1583,7 @@ fn pass_shaders_validate_in_both_precisions() {
                 &rc_pavement_wgsl(&guns_world::maps::PACIFIC),include_str!("../shaders/land/made.wgsl")]), true, true),
             (land(&[&rc_pavement_wgsl(&guns_world::maps::ALASKA),include_str!("../shaders/land/runway.wgsl")]), false, false),
             (land(&[&rc_pavement_wgsl(&guns_world::maps::CANYON),include_str!("../shaders/land/runway.wgsl")]), false, false),
-            (land(&[include_str!("../shaders/land/buildings.wgsl")]), true, false),
+            (land(&[include_str!("../shaders/land/foot.wgsl"), include_str!("../shaders/land/buildings.wgsl")]), true, false),
             (land(&[include_str!("../shaders/land/roof_snow.wgsl")]), false, false),
             (land(&[include_str!("../shaders/land/scenery.wgsl")]), true, false),
             (body, true, false),

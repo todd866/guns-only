@@ -178,7 +178,7 @@ fn invite_driver(o: &mut Overlay, edge: f32) {
 }
 
 /// One driver, at `seat`: what is in hand, and what there is to show them.
-fn driver(w: &Wheels, seat: usize) -> Option<(Device, Which, &cars::Strip, &lessons::Lessons, &Stuck, f64)> {
+fn driver(w: &Wheels, seat: usize) -> Option<(Device, Which, &cars::Strip, &lessons::Lessons, &Stuck)> {
     let (device, which, strip, learned, stuck, jet) = if seat == 0 {
         (w.device, w.which, &w.cars, &w.lessons, &w.stuck, w.jet_for(0))
     } else {
@@ -189,7 +189,7 @@ fn driver(w: &Wheels, seat: usize) -> Option<(Device, Which, &cars::Strip, &less
         && (seat == 0 || w.companion().is_some_and(|c| c.person().is_none()));
     // Somebody who has put the controller down is asked back at the foot, and shown nothing else there.
     let here = w.companion().is_none() || w.world.as_ref().is_none_or(|world| world.games.connected[seat]);
-    (free && here && w.pad_hint(seat).is_none()).then(|| (device, which, strip, learned, stuck, learned.part(device)))
+    (free && here && w.pad_hint(seat).is_none()).then_some((device, which, strip, learned, stuck))
 }
 
 /// The band one driver's picture fills: left, top, right and bottom.
@@ -247,11 +247,11 @@ fn way_out_beside(w: &Wheels) -> bool {
     w.device == Device::Touch && w.stuck.line() && !w.cars.shown() && w.prompt().is_some() && w.car.vel.length() < 0.6 && driver(w, 0).is_some()
 }
 
-/// What each driver is told while driving: the two caps in the corner, always; the strip of cars while it shows; else what is
-/// to be learned; and BACK ON THE ROAD when they are stuck. Each pane has its own.
+/// What each driver is told while driving: the two caps in the corner, as [`lessons`] has them; the strip of cars while it
+/// shows; else the one thing worth saying now, if any; and BACK ON THE ROAD when they are stuck. Each pane has its own.
 fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
     for seat in 0..w.panes() {
-        let Some((device, which, strip, learned, stuck, part)) = driver(w, seat) else { continue };
+        let Some((device, which, strip, learned, stuck)) = driver(w, seat) else { continue };
         if asked(w, seat) { continue }
         let band = band(o, w.panes(), seat);
         let k = if band[3] < HEIGHT - 1.0 { 0.74 } else { 1.0 };
@@ -267,8 +267,8 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
         } else if stuck.line() {
             // The way back to the road comes before a lesson.
             back_on_the_road(o, w, seat, band, device, glass.as_ref());
-        } else if which!=Which::Snowmobile && learned.showing(device) {
-            lessons::draw(o, band, dials, glass.is_some(), learned, device, part);
+        } else if which != Which::Snowmobile {
+            lessons::draw(o, band, dials, glass.is_some(), learned, device);
         }
         if let Some(g) = &glass {
             if seat == 0 {
@@ -281,7 +281,11 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
             // From the rally car's seat the top right is the mirror's, and the corner is a narrow place at the top left.
             let narrow = seat == 0 && w.inside && w.which == Which::Rally;
             let edge = if narrow { parked_edge(w, band[2]) } else { band[2] - SAFE * k };
-            cars::corner(o, [edge, band[1] + 22.0 * k], k, device, narrow);
+            let (there, from) = (learned.caps(device), o.mark());
+            if there > 0.0 {
+                cars::corner(o, [edge, band[1] + 22.0 * k], k, device, narrow);
+                o.fade_since(from, there);
+            }
         }
     }
 }
@@ -513,7 +517,7 @@ fn driving_overlay(o: &mut Overlay, w: &Wheels, v: &View) {
         if let Some(n) = &w.explore.notice && (!w.inside || !n.detail.is_empty() && w.car.speed().abs()<1.) && w.explore.sprint.is_none() && w.panes() == 1 && chase_notice(n) {
             let m = o.mark();
             // On glass the strips lie along the top, and the name of the place goes under them.
-            let strips = v.glass.is_some() && driver(w, 0).is_some_and(|(device, _, strip, learned, _, _)| strip.shown() || learned.showing(device));
+            let strips = v.glass.is_some() && driver(w, 0).is_some_and(|(_, _, strip, learned, _)| strip.shown() || learned.said().is_some());
             let y = if !strips { 76. } else if o.width < HEIGHT { 342. } else { 236. };
             o.text(&n.title,[o.width*0.5,y],Align::Middle,20.0,WHITE);
             o.shade_since(m,EDGE);
@@ -604,6 +608,8 @@ fn driving_overlay(o: &mut Overlay, w: &Wheels, v: &View) {
     if w.is_open_world() {
         let foot = HEIGHT - edges[1] - if v.glass.is_some() { 110.0 * k } else { 0.0 };
         match w.explore.map_view {
+            // On foot it is the same round map as at the wheel.
+            MapView::Mini if w.is_walking() => instruments(o, w, 0, v.glass),
             MapView::Mini => draw_map(o, w, [edges[0], foot - 224.0 * k], 188.0 * k, false, k),
             MapView::Full => {
                 let side = (HEIGHT * 0.68).min(o.width * 0.60);
@@ -1002,7 +1008,7 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
         let badge = ordinary && connected && !browsing && tip.is_none() && (hint.is_empty() || device != Device::Pad);
         // CAR and MAP stand at the top right, and what is to be learned at the foot. Nothing else goes there meanwhile.
         let corner = driver(w,i).filter(|_| !asked(w,i));
-        if connected && !above && corner.is_some_and(|(device,_,strip,learned,stuck,_)| strip.shown() || stuck.line() || learned.showing(device)) {
+        if connected && !above && corner.is_some_and(|(_,_,strip,learned,stuck)| strip.shown() || stuck.line() || learned.said().is_some()) {
             parked = false;
             hint.clear();
         }
@@ -1064,11 +1070,39 @@ fn stacked_dials(width: f32, glass: Option<Glass>) -> (f32, f32) {
 fn event_icon(o:&mut Overlay,at:[f32;2],k:f32,kind:super::events::Kind,won:bool) {
     let ink=if won { GOLD } else { FIND_CYAN };
     o.ring(at,10.*k,14.*k,[0.02,0.05,0.06,0.94]);
-    if kind==super::events::Kind::Speed {
-        glyph(o,at,k,ink,&[[-8.,4.],[-8.,-1.],[-4.,-6.],[3.,-6.],[8.,-1.],[8.,4.]]);
-        glyph(o,at,k,ink,&[[-2.,5.],[4.,-3.]]);
-    } else {
-        for d in [-4.,4.] { glyph(o,at,k,ink,&[[d-2.,8.],[d+2.,2.],[d-2.,-4.],[d+2.,-8.]]); }
+    match kind {
+        super::events::Kind::Speed => {
+            glyph(o,at,k,ink,&[[-8.,4.],[-8.,-1.],[-4.,-6.],[3.,-6.],[8.,-1.],[8.,4.]]);
+            glyph(o,at,k,ink,&[[-2.,5.],[4.,-3.]]);
+        }
+        super::events::Kind::Slide => {
+            for d in [-4.,4.] { glyph(o,at,k,ink,&[[d-2.,8.],[d+2.,2.],[d-2.,-4.],[d+2.,-8.]]); }
+        }
+        super::events::Kind::Jump => {
+            // A small car soaring over a ramp.
+            glyph(o,at,k,ink,&[[-9.,7.],[1.,7.],[1.,1.],[-9.,7.]]);
+            glyph(o,at,k,ink,&[[-3.,-1.],[8.,-5.],[9.,-2.],[-2.,2.]]);
+        }
+    }
+}
+
+fn event_pill(o: &mut Overlay, [u, v]: [f32; 2], k: f32, kind: super::events::Kind, score: u32, earned: usize, preview: bool) {
+    let unit = if kind == super::events::Kind::Speed { "MPH" } else { "M" };
+    let label = format!("{score} {unit}");
+    // Reserve the widest speed even before the car crosses 100 mph.
+    let width = Overlay::figures_width(&label, 20.).max(Overlay::figures_width("188 MPH", 20.));
+    let left = u - (width + 126.) * 0.5 * k;
+    o.lens([left, v - 24. * k], [(width + 126.) * k, 48. * k], 24. * k, CARD);
+    event_icon(o, [left + 24. * k, v], k, kind, false);
+    o.figures(&label, [left + 48. * k, v + 8. * k], Align::Left, 20. * k, WHITE);
+    for n in 0..3 {
+        let next = preview && n == earned;
+        o.ring(
+            [left + (width + 68. + n as f32 * 18.) * k, v],
+            if next { 7. * k } else { 5. * k },
+            3. * k,
+            if n < earned { GOLD } else if next { FIND_CYAN } else { QUIET },
+        );
     }
 }
 
@@ -1127,7 +1161,8 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
         site.as_ref()?.approach(at,frame.vel,events.records[i]).map(|goal|(i,goal)));
     let on_foot=if pane==0 { w.is_walking() } else {w.companion().is_some_and(|p|p.person().is_some())};
     let driving=!flying && vessel.is_none() && race.is_none() && !on_foot;
-    let stamp=if driving && navigation.is_none() && !w.explore.manifest.loaded() && result.is_none() {
+    let jump_result = w.jumps.drivers[pane].result.map(|(id, score, _)| (id, score));
+    let stamp=if driving && navigation.is_none() && !w.explore.manifest.loaded() && result.is_none() && jump_result.is_none() {
         events.stamps.cue(pane,frame.pos,heading,w.time)
     } else {None};
     if let Some((_,bits,recent))=stamp {
@@ -1144,25 +1179,13 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
             }
             if recent && bits==7 { o.ring([x,y],16.*k,2.*k,GOLD); }
         }
+    } else if driving && let Some((_, score)) = jump_result {
+        event_pill(o, [cx, cy - r - 96. * k], k, super::events::Kind::Jump, score, super::jumps::stars(score), false);
     } else if driving
         && let Some((id,score))=result.or_else(preview)
         && let Some(site)=events.sites[id] {
-        let u=cx;
-        let v=cy-r-96.*k;
-        let unit=if site.kind==super::events::Kind::Speed { "MPH" } else { "M" };
-        let label=format!("{score} {unit}");
-        // Reserve the widest speed even before the car crosses 100 mph.
-        let width=Overlay::figures_width(&label,20.).max(Overlay::figures_width("188 MPH",20.));
-        let left=u-(width+126.)*0.5*k;
-        o.lens([left,v-24.*k],[(width+126.)*k,48.*k],24.*k,CARD);
-        event_icon(o,[left+24.*k,v],k,site.kind,false);
-        o.figures(&label,[left+48.*k,v+8.*k],Align::Left,20.*k,WHITE);
-        let earned=site.stars(if result.is_some() {score} else {events.records[id]});
-        for n in 0..3 {
-            let next=result.is_none() && n==earned;
-            o.ring([left+(width+68.+n as f32*18.)*k,v],if next {7.*k}else{5.*k},3.*k,
-                if n<earned {GOLD} else if next {FIND_CYAN} else {QUIET});
-        }
+        let earned = site.stars(if result.is_some() { score } else { events.records[id] });
+        event_pill(o, [cx, cy - r - 96. * k], k, site.kind, score, earned, result.is_none());
     }
     let over = o.mark();
     if w.explore.map_view != MapView::Off {
@@ -1248,6 +1271,10 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
                     let [u,v]=project(site.at);
                     if u*u+v*v<0.78 { event_icon(o,point([u,v]),k,site.kind,events.records[i]>0); }
                 }
+            }
+            for (i, ramp) in w.jumps.ramps.iter().enumerate() {
+                let [u,v] = project(ramp.at);
+                if u*u+v*v < 0.78 { event_icon(o, point([u,v]), k, super::events::Kind::Jump, w.jumps.records.get(i).is_some_and(|&r| r > 0)); }
             }
         }
         // A place to go keeps to the rim until it comes in view.
@@ -1526,6 +1553,9 @@ fn draw_map(o: &mut Overlay, w: &Wheels, origin: [f32; 2], side: f32, full: bool
     if full && !north && section(w.explore.selection)==3 {
         for (i,site) in w.explore.events.sites.iter().enumerate() {
             if let Some(s)=site { event_icon(o,to_px(s.at),0.68,s.kind,w.explore.events.records[i]>0); }
+        }
+        for (i, ramp) in w.jumps.ramps.iter().enumerate() {
+            event_icon(o, to_px(ramp.at), 0.68, super::events::Kind::Jump, w.jumps.records.get(i).is_some_and(|&r| r > 0));
         }
     }
     let r = if full { 4.5 * k } else { 2.8 * k };
@@ -2130,7 +2160,6 @@ fn split_cabin_prompts_clear_both_dashboards_and_move_back_outside() {
     let mut w = Wheels::open_world(&crate::Plain);
     w.add_second_player(&crate::Plain);
     w.world.as_mut().unwrap().games.connected = [true; 2];
-    // At the foot a beginner has the strip of what is to be learned, and nothing of this page lies under it.
     for learned in [0, u8::MAX] { for device in [Device::Pad, Device::Remote, Device::Keyboard] {
         w.lessons = super::lessons::Lessons::saved(learned);
         w.world.as_mut().unwrap().companion.as_mut().unwrap().lessons = super::lessons::Lessons::saved(learned);
@@ -2146,7 +2175,7 @@ fn split_cabin_prompts_clear_both_dashboards_and_move_back_outside() {
                     let [left,top,right,bottom] = overlay.bounds();
                     assert!(left >= 0. && top >= 0. && right <= size.0 as f32 && bottom <= size.1 as f32);
                     let low = bottom / size.1 as f32;
-                    if navigation || inside == [true,true] || learned == 0 {
+                    if navigation || inside == [true,true] {
                         assert!(low < 0.25, "{size:?} {inside:?} bottom {low}");
                     } else {
                         assert!(low > 0.88, "exterior prompts were moved into the sky");

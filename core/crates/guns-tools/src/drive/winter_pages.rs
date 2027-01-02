@@ -102,7 +102,7 @@ fn tour(args:&[String],app:&mut App,land:&dyn guns_app::Land,mut take:impl FnMut
 #[test]
 fn the_tour_reaches_the_line_in_both_panes() {
     let land=guns_app::Plain;
-    let mut app=App::new(Box::new(guns_app::Plain),b"begun yes\nover alaska-drive\n",false);
+    let mut app=App::new(Box::new(guns_app::Plain),crate::player::known("begun yes\nover alaska-drive\n").as_bytes(),false);
     let args=["out","1280x720","pages","tv","pair","helmet"].map(String::from);
     app.set_shape((1280,720));
     let mut finishes=0;
