@@ -259,7 +259,6 @@ cockpit
 cold
 collapsed
 collect
-collective
 come
 comes
 coming
@@ -313,7 +312,6 @@ cuts
 cutter
 cutters
 cutting
-cyclic
 dall
 dare
 dark

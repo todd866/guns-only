@@ -102,6 +102,10 @@ impl Street {
         self.towns = Some(towns);
     }
 
+    pub fn towns(&self) -> Option<&Arc<Towns>> {
+        self.towns.as_ref()
+    }
+
     pub fn drivers(&mut self, to: &[V3], dt: f64) {
         for (i, slot) in self.drivers.iter_mut().enumerate() {
             *slot = to.get(i).map(|&at| {
@@ -292,7 +296,7 @@ impl Street {
                             let face = V3::from_heading(f64::from(b.heading),0.);
                             let normal = V3::UP.cross(face);
                             let sign = if b.build == Build::House {
-                                if b.house_base(|x,z| land.height(x,z)).2 { 1. } else { -1. }
+                                if b.house_front(|x,z| land.height(x,z), roads).2 { 1. } else { -1. }
                             } else if normal.dot(back)>0. { -1. } else { 1. };
                             if sign*normal.dot(back)> -0.7 { return None; }
                             let bays = (b.length/3.2).round();

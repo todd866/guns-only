@@ -12,7 +12,7 @@ use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll, vapour, heavies};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["orbit", "chase", "brake", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high", "vapour", "heavies"];
+const SCENES: &[&str] = &["orbit", "chase", "brake", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "cockpit-turntable", "flame", "exhaust", "engines", "edge", "crowd", "high", "vapour", "heavies"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -93,6 +93,52 @@ pub fn run(args: &[String]) {
             // Shadows crossing the panel as the jet turns under a high sun.
             let frames: Vec<Picture> = (0..6).map(|i| cockpit(&stage, 0.0, -24.0, i as f64 * 60.0).draw(&mut stage)).collect();
             Picture::grid(&frames, 3).save(out);
+        }
+        "cockpit-turntable" => {
+            // 8 directions around the eye + forward, panel, dusk and night with live Eagle displays over Alaska.
+            let out_dir = Path::new(out);
+            std::fs::create_dir_all(out_dir).expect("turntable directory");
+            let mut stage_live = Stage::open(size, Quality { scale: 1.0, ..quality });
+            stage_live.clouds(&Weather::default());
+            let fallback = models();
+            let dir = from.as_ref().unwrap_or(&fallback);
+            load_aircraft(&mut stage_live, JetKind::F22, "f15", |file| read(dir, baked.as_deref(), "f15", file), &[(Livery::Raptor, "f15_color.webp".into()), (Livery::Regular, "f15_blue_color.webp".into())]).unwrap();
+            let ck = |file: &str| read(dir, baked.as_deref(), "cockpit", file).unwrap();
+            stage_live.load_cockpit(&CockpitFiles { model: &ck("cockpit.glb"), color: &ck("cockpit_color.webp"), detail: &ck("cockpit_detail.webp") }).unwrap();
+            let mut make = |yaw: f64, pitch: f64, fov: f64, sun_el: f64| {
+                let mut shot = cockpit(&stage_live, yaw, pitch, 0.0);
+                shot.frame.player.pos = guns_core::v3(-37_200.0, 1_500.0, -6_500.0);
+                shot.frame.player.att = guns_core::Quat::from_heading_pitch_bank(guns_core::units::deg(80.0), guns_core::units::deg(2.0), 0.0);
+                shot.frame.player.cas = 300.0 * guns_core::units::KT;
+                shot.frame.player.mach = 0.52;
+                shot.frame.player.power = 0.85;
+                shot.frame.player.throttle = 0.85;
+                shot.frame.player.running = 1.0;
+                shot.frame.player.dials.fuel = 8_400.0;
+                shot.frame.player.ammo = 480;
+                let eye = shot.frame.player.pos + shot.frame.player.att.rotate(stage_live.eye(JetKind::F22).unwrap());
+                shot.camera = Camera {
+                    eye,
+                    att: shot.frame.player.att * guns_core::Quat::from_heading_pitch_bank(guns_core::units::deg(yaw), guns_core::units::deg(pitch), 0.0),
+                    fov_y: guns_core::units::deg(fov),
+                    near: 0.05,
+                };
+                shot.sun = V3::from_heading(guns_core::units::deg(155.0), guns_core::units::deg(sun_el));
+                shot.draw(&mut stage_live)
+            };
+            let mut ring = Vec::new();
+            for (k, yaw) in [0., 45., 90., 135., 180., -135., -90., -45.].into_iter().enumerate() {
+                let pic = make(yaw, -6.0, 62.0, 28.0);
+                pic.save(&format!("{}/dir-{k}-{yaw:+.0}.png", out_dir.display()));
+                ring.push(pic);
+            }
+            Picture::grid(&ring, 4).save(&format!("{}/turntable.png", out_dir.display()));
+            make(0.0, -3.0, 56.0, 28.0).save(&format!("{}/forward.png", out_dir.display()));
+            make(0.0, -36.0, 54.0, 28.0).save(&format!("{}/panel.png", out_dir.display()));
+            make(-42.0, -52.0, 56.0, 28.0).save(&format!("{}/hands-left.png", out_dir.display()));
+            make(42.0, -52.0, 56.0, 28.0).save(&format!("{}/hands-right.png", out_dir.display()));
+            make(0.0, -34.0, 54.0, 3.0).save(&format!("{}/dusk.png", out_dir.display()));
+            make(0.0, -34.0, 54.0, -14.0).save(&format!("{}/night.png", out_dir.display()));
         }
         "exhaust" => exhaust().draw(&mut stage).save(out),
         "engines" => {

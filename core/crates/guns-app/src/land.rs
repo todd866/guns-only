@@ -273,7 +273,15 @@ impl Terrain {
 
     /// The land that is being drawn, if any is.
     pub fn of(land: &guns_render::land::Land) -> Option<Terrain> {
-        Some(Terrain::new(land.ground()?.clone(), land.towns().cloned()).with_roads(land.roads().cloned()))
+        let mut terrain = Terrain::new(land.ground()?.clone(), land.towns().cloned()).with_roads(land.roads().cloned());
+        if let Some(built) = &mut terrain.built {
+            let mut kerb = built.kerb.to_vec();
+            for (at, heading, y) in land.driveway_cars() {
+                kerb.push(Solid::parked(at, heading, y));
+            }
+            built.kerb = kerb.into();
+        }
+        Some(terrain)
     }
 }
 

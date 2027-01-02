@@ -54,6 +54,23 @@ impl Parked {
         self.at[1] -= 0.05; // Road height already includes the paving lift.
     }
 
+    /// Mark a driveway car: always snowed on bonnet and roof in winter, in quiet colours.
+    pub(super) fn driveway(&mut self) {
+        self.sort |= 4 | 8;
+        // Shift bright/red tints to quiet winter navy/slate.
+        if self.tint[0] > 0.20 && self.tint[1] < 0.08 {
+            self.tint = [0.055, 0.10, 0.20];
+        }
+    }
+
+    pub(super) fn is_driveway(&self) -> bool {
+        (self.sort & 8) != 0
+    }
+
+    pub(super) fn pose(&self) -> ([f64; 2], f64, f64) {
+        ([f64::from(self.at[0]), f64::from(self.at[2])], f64::from(self.heading), f64::from(self.at[1]))
+    }
+
     fn away(&self, eye: V3) -> f64 {
         let (x, z) = (f64::from(self.at[0]) - eye.x, f64::from(self.at[2]) - eye.z);
         x * x + z * z
@@ -66,7 +83,7 @@ impl Parked {
         let shape = [Shape::Car, Shape::Wagon, Shape::Pickup][(self.sort & 3) as usize];
         let centre = Body { shape, at: v3(x,y+0.05,z), turn, scale: 1., tint: self.tint, pose: [0.;4], vel: V3::ZERO };
         let (car,snow) = parked_pair(centre);
-        [Some(car), (winter && self.sort > 3).then_some(snow)]
+        [Some(car), (winter && (self.sort & 4) != 0).then_some(snow)]
     }
 }
 
@@ -85,7 +102,12 @@ pub fn parked_pair(mut car: Body) -> (Body,Body) {
 /// The nearest of them as cars, and within how many metres of the eye there is no box left.
 pub(super) fn nearest(all: &[Parked], taken: &[[f64;2]], eye: V3, [range, most]: [f64; 2], winter: bool, out: &mut Vec<Body>) -> f64 {
     out.clear();
-    let mut near: Vec<(f64, &Parked)> = all.iter().map(|p| (p.away(eye), p)).filter(|(d, _)| *d < (range + 1.0) * (range + 1.0)).collect();
+    let mut near: Vec<(f64, &Parked)> = all
+        .iter()
+        .filter(|p| !p.is_driveway())
+        .map(|p| (p.away(eye), p))
+        .filter(|(d, _)| *d < (range + 1.0) * (range + 1.0))
+        .collect();
     near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let near: Vec<(f64, &Parked)> = near.into_iter().map(|(d, p)| (d.sqrt(), p)).collect();
     // The shader has a car's place to a sixteenth of a metre only. End where there is a gap, so that none is there twice or not
@@ -97,6 +119,18 @@ pub(super) fn nearest(all: &[Parked], taken: &[[f64;2]], eye: V3, [range, most]:
     // Keep the distance cut unchanged so neither pane reveals a duplicate at the boundary.
     out.extend(near[..count].iter().filter(|(_,p)| !taken.iter().any(|&[x,z]|
         p.away(v3(x,0.,z))<0.01)).flat_map(|(_, p)| p.bodies(winter)).flatten());
+    // Driveway cars are purely instanced (no distant building boxes) and disappear by 180–260 m.
+    let drive_range = if most <= 16.0 { 180.0 } else { 260.0 };
+    let drive_most = if most <= 16.0 { 12usize } else { 24usize };
+    let mut drives: Vec<(f64, &Parked)> = all
+        .iter()
+        .filter(|p| p.is_driveway())
+        .map(|p| (p.away(eye), p))
+        .filter(|(d, _)| *d < drive_range * drive_range)
+        .collect();
+    drives.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    out.extend(drives.into_iter().take(drive_most).filter(|(_, p)| !taken.iter().any(|&[x, z]|
+        p.away(v3(x, 0., z)) < 0.01)).flat_map(|(_, p)| p.bodies(winter)).flatten());
     match (count, near.get(count)) {
         (0, _) => 0.0,
         (n, Some(next)) => 0.5 * (near[n - 1].0 + next.0),

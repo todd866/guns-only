@@ -2,6 +2,7 @@
 //! own list, gone to in the way the apps go, with somebody's hands on it: soon after it begins, half a minute in, and paused.
 //! With N/M only every M-th activity, from the N-th, for M of these side by side. To be looked at, all of it, before anything
 //! is installed or put on the website. With names only those activities, and with `two` somebody has the second controller.
+//! Whoever plays here knows the controls, as most people do most days. With GUNS_NEW=yes it is somebody's first time.
 use crate::offscreen::Stage;
 use crate::picture::Picture;
 use guns_app::{App, Assets, CraftAssets, Go, Traveller};
@@ -12,6 +13,11 @@ use guns_render::Quality;
 const PICTURES: [i32; 3] = [60 * 5, 60 * 30, 60 * 30 + 14];
 /// How many are drawn before each of them. Without a graphics card every one takes a second or more.
 const BEFORE: i32 = 5;
+
+/// A save with everything about the controls already known, so that no lesson stands in the picture.
+pub(crate) fn known(save: &str) -> String {
+    format!("{save}\nsat jet trainer helicopter pilot hoist lead two back ramp wheels wing\ndrive-lessons 127 127\nknows {0} {0} {0} {0}\n", u32::MAX)
+}
 
 /// Turns, pulls, gives it some power and lets go, over and over.
 fn hands(t: f64) -> DeviceInput {
@@ -47,7 +53,9 @@ pub fn run(args: &[String]) {
     let quality = if args.get(2).is_some_and(|s| s == "mac") { Quality::MAC } else { Quality::TV };
     let mut stage = Stage::open(size, quality);
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let saved = b"begun yes\nover alaska-knik\n";
+    let first = "begun yes\nover alaska-knik\n";
+    let saved = if std::env::var_os("GUNS_NEW").is_some() { first.to_string() } else { known(first) };
+    let saved = saved.as_bytes();
     let land = stage.load_all(&Assets::read_for(&folder, saved).expect("the game's files")).expect("land");
     let mut app = App::new(Box::new(land), saved, false);
     app.set_shape(size);
@@ -80,7 +88,7 @@ pub fn run(args: &[String]) {
             assert!(began.elapsed().as_secs() < 60, "{word}: not there after a minute");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        while let Some(craft) = app.wants() {
+        while let Some(craft) = app.wants().or_else(|| app.wants_cab()) {
             let files = CraftAssets::read(craft, &folder).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
             stage.bring(&mut app, &files);
         }

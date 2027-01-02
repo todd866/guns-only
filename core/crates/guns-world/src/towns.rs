@@ -66,6 +66,21 @@ pub struct Building {
     pub build: Build,
 }
 
+/// A long house split into a main living part and a lower attached garage wing within the surveyed footprint.
+#[derive(Clone, Copy, Debug)]
+pub struct HouseSplit {
+    pub main: Building,
+    pub garage: Building,
+    /// `+1` when the garage stands at `+along`, `-1` at `-along`.
+    pub garage_end: i8,
+    /// Positive when the garage front wall projects forward of the main front wall, negative when set back.
+    pub front_step: f32,
+    /// Ridge drop of the garage below the main roof, metres (0.9..=1.4).
+    pub step_down: f32,
+    /// Shared siding/roof palette index (0..32) matching both parts in `buildings.wgsl` and `roof_snow.wgsl`.
+    pub palette: u8,
+}
+
 /// Triangles of paving, already cut where the ground bends.
 pub struct Lot {
     /// For aircraft, or for cars.
@@ -179,6 +194,7 @@ impl Towns {
                 return Err(PackError::Damaged);
             }
             let corner = [k % SQUARES, k / SQUARES].map(|v| v as f64 * SQUARE - NEAR_HALF);
+            let start = towns.buildings.len();
             for i in first..end {
                 let place = |v: u16, corner: f64| (corner + v as f64 / 16.0) as f32;
                 towns.buildings.push(Building {
@@ -189,13 +205,19 @@ impl Towns {
                     height: height[i] as f32 * 0.5,
                     build: build_of(build[i])?,
                 });
+                // The day lodge replaces the generic shop at the Alyeska bus stop.
+                // Drop its footprint before deriving roofs, parked cars and collision.
+                if towns.buildings.last().is_some_and(|b| b.build==Build::Block && b.at==[2024.625,-39_137.313]) {
+                    towns.buildings.pop();
+                    continue;
+                }
                 // A box looks the same from both ends and an aircraft does not: 100 metres too tall means the other way.
                 if let Some(b) = towns.buildings.last_mut().filter(|b| b.build.is_aircraft() && b.height >= 100.0) {
                     b.height -= 100.0;
                     b.heading += core::f32::consts::PI;
                 }
             }
-            towns.squares.push(first..end);
+            towns.squares.push(start..towns.buildings.len());
             first = end;
         }
 
@@ -316,6 +338,97 @@ impl Building {
         (low+depth,depth,back>front)
     }
 
+    /// Like [`Building::house_base`], but on gentle lots (front and back within 0.45 m)
+    /// turns the front door and garage toward the nearest drivable road.
+    pub fn house_front(&self, height: impl Fn(f64, f64) -> f64, roads: &crate::roads::Roads) -> (f64, f64, bool) {
+        let (floor, depth, uphill) = self.house_base(&height);
+        let (s, c) = math::sin_cos(f64::from(self.heading));
+        let [x, z] = self.at.map(f64::from);
+        let w = 0.5 * f64::from(self.width);
+        let front_h = height(x - c * w, z + s * w);
+        let back_h = height(x + c * w, z - s * w);
+        if (front_h - back_h).abs() > 0.45 {
+            return (floor, depth, uphill);
+        }
+        let road_dist = |sign: f64| {
+            let p = [x - c * (w + 10.0) * sign, z + s * (w + 10.0) * sign];
+            roads
+                .near(p, 42.0)
+                .into_iter()
+                .filter(|&id| {
+                    let way = &roads.ways[id];
+                    !way.tunnel && !way.bridge && !matches!(way.kind, crate::roads::Kind::Rail | crate::roads::Kind::Taxiway)
+                })
+                .map(|id| roads.away(id, p))
+                .fold(f64::MAX, f64::min)
+        };
+        let (d_front, d_back) = (road_dist(1.0), road_dist(-1.0));
+        let reverse = if (d_front - d_back).abs() > 1.0 { d_back < d_front } else { uphill };
+        (floor, depth, reverse)
+    }
+
+    /// Split a long house (`length > 14 m`) into a main living volume and a lower attached garage wing
+    /// at one end, staying strictly within the surveyed footprint. `reverse` is the front-flip from
+    /// [`Building::house_front`] or [`Building::house_base`].
+    pub fn house_split(&self, reverse: bool) -> Option<HouseSplit> {
+        if self.build != Build::House || self.length <= 14.0 || self.width < 5.5 || self.width > 24.0 || self.height < 4.5 {
+            return None;
+        }
+        let mut h = (self.at[0].floor() as i32 as u32).wrapping_mul(0x9E37_79B1)
+            ^ (self.at[1].floor() as i32 as u32).wrapping_mul(0x85EB_CA77)
+            ^ 748u32.wrapping_mul(0xC2B2_AE3D);
+        h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+        h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+        h ^= h >> 15;
+
+        let heading = if reverse {
+            self.heading + if self.heading > 0.0 { -core::f32::consts::PI } else { core::f32::consts::PI }
+        } else {
+            self.heading
+        };
+        let (s, c) = math::sin_cos(f64::from(heading));
+        let [x, z] = self.at.map(f64::from);
+
+        // Quantize lengths to quarter-metres so both parts sum exactly to the surveyed length.
+        let total = (self.length * 4.0).round() * 0.25;
+        let max_garage = (total - 8.0).min(7.5);
+        if max_garage < 4.5 {
+            return None;
+        }
+        let garage_len = ((total * 0.34).clamp(4.75, max_garage) * 4.0).round() * 0.25;
+        let main_len = total - garage_len;
+        let garage_end: i8 = if h & 1 == 0 { 1 } else { -1 };
+        let sign = f64::from(garage_end);
+
+        // Set the garage wall back or out symmetrically about the shared ridge line so both ridges align
+        // and nothing grows outside the surveyed width.
+        let step = (if (h >> 1) & 1 == 0 { 0.5_f32 } else { 0.625_f32 }).min((self.width - 5.0) * 0.5).max(0.0);
+        let garage_out = (h >> 2) & 1 != 0;
+        let (main_width, garage_width) = if garage_out {
+            (self.width - 2.0 * step, self.width)
+        } else {
+            (self.width, self.width - 2.0 * step)
+        };
+        let front_step = if garage_out { step } else { -step };
+
+        // Tuck the garage 0.125 m into the main end wall so 1/16 m vertex quantization never opens a seam.
+        let tuck: f32 = 0.125;
+        let along_m = -0.5 * f64::from(garage_len) * sign;
+        let along_g = (0.5 * f64::from(main_len) - 0.5 * f64::from(tuck)) * sign;
+        let place = |along: f64| [(x + s * along) as f32, (z + c * along) as f32];
+
+        // Keep two-storey (and all main) heights intact; step the garage ridge down by 0.9..=1.4 m.
+        let main_h = (self.height * 2.0).floor() * 0.5;
+        let garage_h = (main_h - 1.0).max(3.5);
+        let palette = ((h >> 4) & 31) as u8;
+        let extra_drop = 0.35 * (((h >> 9) & 255) as f32 / 255.0);
+        let step_down = (main_h - garage_h + extra_drop).clamp(0.9, 1.4);
+
+        let main = Building { at: place(along_m), heading, length: main_len, width: main_width, height: main_h, build: Build::House };
+        let garage = Building { at: place(along_g), heading, length: garage_len + tuck, width: garage_width, height: garage_h, build: Build::House };
+        Some(HouseSplit { main, garage, garage_end, front_step, step_down, palette })
+    }
+
     pub fn on_francisco_hills(&self) -> bool {
         (24000.0..30000.0).contains(&self.at[0]) && (-19000.0..-14000.0).contains(&self.at[1])
     }
@@ -416,5 +529,83 @@ mod tests {
         assert!(towns.tallest([40_000.0, 9_000.0], 2_000.0) == 0.0);
         assert!(towns.lots.iter().all(|l| l.corners.len() % 3 == 0) && towns.strips.len() > 80);
         assert_eq!(Towns::read(b"nonsense").err(), Some(PackError::Foreign));
+    }
+
+    #[test]
+    fn long_houses_split_cleanly_within_footprint_and_clear_windows() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwt")).unwrap();
+        let towns = Towns::read(&bytes).unwrap();
+        let mut split_count = 0usize;
+        let mut two_storey = 0usize;
+        let mut steps = [0usize; 2];
+        let mut heights = std::collections::BTreeMap::<i32, usize>::new();
+        for b in towns.buildings.iter().filter(|b| b.build == Build::House && b.length > 14.0) {
+            *heights.entry((b.height * 2.0) as i32).or_default() += 1;
+        }
+        println!("alaska houses >14m half-metre heights: {heights:?}");
+        for b in towns.buildings.iter().filter(|b| b.build == Build::House) {
+            for reverse in [false, true] {
+                let Some(s) = b.house_split(reverse) else {
+                    assert!(b.length <= 14.0 || b.width < 5.5 || b.width > 24.0 || b.height < 4.5);
+                    continue;
+                };
+                split_count += 1;
+                if b.height >= 7.0 {
+                    two_storey += 1;
+                    assert!((s.main.height - (b.height * 2.0).floor() * 0.5).abs() < 1e-6, "two-storey height changed");
+                }
+                assert!((0.9..=1.4).contains(&s.step_down), "step_down {}", s.step_down);
+                steps[usize::from(s.front_step > 0.0)] += 1;
+
+                // Both parts must stay strictly inside the surveyed footprint and cover it with no gap.
+                let (sn, cs) = math::sin_cos(f64::from(s.main.heading));
+                let local = |p: [f64; 2]| {
+                    let (dx, dz) = (p[0] - f64::from(b.at[0]), p[1] - f64::from(b.at[1]));
+                    (dx * sn + dz * cs, dx * cs - dz * sn)
+                };
+                let span = |part: &Building| {
+                    let (ps, pc) = math::sin_cos(f64::from(part.heading));
+                    let (hl, hw) = (0.5 * f64::from(part.length), 0.5 * f64::from(part.width));
+                    let mut lo = [f64::MAX; 2];
+                    let mut hi = [f64::MIN; 2];
+                    for sl in [-1.0, 1.0] {
+                        for sw in [-1.0, 1.0] {
+                            let p = [f64::from(part.at[0]) + ps * hl * sl + pc * hw * sw, f64::from(part.at[1]) + pc * hl * sl - ps * hw * sw];
+                            assert!(b.covers(p, 0.02), "part corner outside surveyed footprint: {b:?} -> {part:?}");
+                            let (u, v) = local(p);
+                            lo[0] = lo[0].min(u); hi[0] = hi[0].max(u);
+                            lo[1] = lo[1].min(v); hi[1] = hi[1].max(v);
+                        }
+                    }
+                    (lo, hi)
+                };
+                let (m_lo, m_hi) = span(&s.main);
+                let (g_lo, g_hi) = span(&s.garage);
+                // Together they cover the surveyed length and width, and overlap at the join (no gap).
+                let total_l = m_hi[0].max(g_hi[0]) - m_lo[0].min(g_lo[0]);
+                let total_w = m_hi[1].max(g_hi[1]) - m_lo[1].min(g_lo[1]);
+                assert!((total_l - f64::from(b.length)).abs() < 0.05, "length coverage {total_l} vs {}", b.length);
+                assert!((total_w - f64::from(b.width)).abs() < 0.05, "width coverage {total_w} vs {}", b.width);
+                let overlap = m_hi[0].min(g_hi[0]) - m_lo[0].max(g_lo[0]);
+                assert!(overlap >= 0.10, "gap at join: overlap {overlap}");
+
+                // Match buildings.wgsl roof heights: garage roof never cuts through a window of the main house,
+                // and main roof overhang clears the garage door.
+                let half_m = f64::from((s.main.width * 16.0) as u16) / 32.0;
+                let half_g = f64::from((s.garage.width * 16.0) as u16) / 32.0;
+                let tall_m = f64::from(s.main.height);
+                let tall_g = tall_m - f64::from(s.step_down);
+                let rise_m = (half_m * 0.90).min(tall_m * 0.45);
+                let eaves_m = tall_m - rise_m;
+                let slip_m = rise_m * 0.45 / half_m.max(0.1);
+                let rise_g = (half_g * 0.70).min(tall_g * 0.42).min((tall_g - 2.48).max(0.35));
+                let eaves_g = tall_g - rise_g;
+                let door_h = 2.15_f64.min(eaves_g - 0.25);
+                assert!(eaves_m - slip_m > door_h, "main roof overhang {eaves_m} - {slip_m} cuts garage door {door_h} on {b:?}");
+                assert!(tall_g < tall_m - 0.85, "garage ridge {tall_g} not below main ridge {tall_m}");
+            }
+        }
+        assert!(split_count > 500 && two_storey > 50 && steps[0] > 100 && steps[1] > 100,
+            "splits={split_count} two_storey={two_storey} steps={steps:?}");
     }
 }

@@ -48,7 +48,9 @@ const QUARTER = 1.5707963;
   let ahead = atan2(in.at.y, in.at.x) - d.lie.x;
   let half_blade = 0.5 * d.y.w / r;
   // One picture's worth of turning, and never less than the blade itself.
-  let swept = max(d.z.w, 0.02);
+  // Whoever sits under it sees no blades at speed, only thinner light: an eye adds up more than one picture.
+  let under = smoothstep(9.0, 6.0, length(d.middle.xyz));
+  let swept = mix(max(d.z.w, 0.02), 0.94 * QUARTER, under * smoothstep(0.10, 0.30, d.z.w));
   var there = 0.0;
   let first = ahead - QUARTER * floor(ahead / QUARTER);
   for (var k = -3; k <= 1; k++) {

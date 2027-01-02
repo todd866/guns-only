@@ -9,7 +9,10 @@ use std::ops::Range;
 impl Jets {
     /// The shadow maps, the outlines for shadows on the ground, and the little pictures of far jets.
     pub fn before_scene(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::BindGroup) {
-        if !self.casters.is_empty() {
+        if let Some(cab) = &self.cab {
+            cab.render_dials(encoder);
+        }
+        if !self.casters.is_empty() || self.seated().is_some() || self.seated_cab.is_some() {
             let mut pass = self.sun_map.pass(encoder);
             pass.set_bind_group(0, frame, &[]);
             pass.set_bind_group(1, &self.caster_group, &[]);
@@ -24,6 +27,10 @@ impl Jets {
                 self.sun_map.aim(&mut pass, 0);
                 cockpit.shape.bind(&mut pass);
                 pass.draw_indexed(cockpit.shape.model.solid.clone(), 0, inside.cockpit..inside.cockpit + 1);
+            } else if let Some((seated, cab)) = self.seated_cab.as_ref().zip(self.cab.as_ref()) {
+                self.sun_map.aim(&mut pass, 0);
+                cab.cockpit.shape.bind(&mut pass);
+                pass.draw_indexed(cab.cockpit.shape.model.solid.clone(), 0, seated.row..seated.row + 1);
             }
         }
         if !self.low.is_empty() {
@@ -55,7 +62,7 @@ impl Jets {
     }
 
     pub(crate) fn jet_deck(&self) -> bool {
-        self.inside.as_ref().is_some_and(|inside| matches!(inside.kind, JetKind::F22 | JetKind::Swift))
+        self.inside.as_ref().is_some_and(|inside| crate::jets::cockpit::has_deck(inside.kind))
     }
 
     /// The panel, combiner mounts and canopy rails share the close depth range.
@@ -63,16 +70,23 @@ impl Jets {
     /// display pass can then redraw the real surfaces at their final size.
     pub(crate) fn draw_deck(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
         self.draw_cockpit(pass, pipeline, |s| s.model.solid.clone());
-        if let Some(shell) = self.inside.as_ref().and_then(|i| i.shell.as_ref()) {
+        // The Fighter cockpit carries its own interior canopy bow, mirrors and sealed rails;
+        // skip drawing the exterior two-seat canopy frame solid (keep its canopy glass in draw_clear).
+        if let Some(inside) = self.inside.as_ref().filter(|i| i.kind != JetKind::F15EX)
+            && let Some(shell) = inside.shell.as_ref()
+        {
             for frame in [&shell.canopy, &shell.seal] {
                 self.draw_shapes(pass, pipeline, core::slice::from_ref(frame), |s| s.model.canopy.clone());
             }
         }
     }
 
-    /// Everything that hides what is behind it.
-    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_deck(pass, &self.pipelines.lit.solid);
+    /// Everything that hides what is behind it. `again` when the cockpit will be drawn once more, at the size of the display.
+    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>, again: bool) {
+        if let Some((_, cockpit)) = self.seated() {
+            self.draw_deck(pass, cockpit.under.as_ref().filter(|_| again).unwrap_or(&cockpit.solid));
+        }
+        if let Some(cab) = &self.cab { self.draw_cab(pass, &cab.cockpit.solid, |s| s.model.solid.clone()); }
         let (ships, aircraft): (Vec<Draw>, Vec<Draw>) = self.near.iter().cloned().partition(|d| self.hangar.aircraft[d.aircraft].kind == JetKind::Ship);
         self.draw_shapes(pass, &self.pipelines.lit.solid, &aircraft, |s| s.model.solid.clone());
         if !ships.is_empty() {
@@ -104,9 +118,22 @@ impl Jets {
         }
         if let Some(shell) = self.inside.as_ref().and_then(|i| i.shell.as_ref()) {
             self.draw_shapes(pass, &self.pipelines.lit.canopy, core::slice::from_ref(&shell.canopy), |s| s.model.glass.clone());
+            self.draw_cockpit(pass, &self.pipelines.lit.tint, |s| s.model.glass.clone());
+            self.draw_cockpit(pass, &self.pipelines.lit.glint, |s| s.model.glass.clone());
+        } else {
+            self.draw_cockpit(pass, &self.pipelines.lit.canopy, |s| s.model.glass.clone());
         }
-        self.draw_cockpit(pass, &self.pipelines.lit.tint, |s| s.model.glass.clone());
-        self.draw_cockpit(pass, &self.pipelines.lit.glint, |s| s.model.glass.clone());
+        self.draw_cab(pass, &self.pipelines.lit.canopy, |s| s.model.glass.clone());
+    }
+
+    fn draw_cab(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, range: impl Fn(&Shape) -> Range<u32>) {
+        if let Some((seated, cab)) = self.seated_cab.as_ref().zip(self.cab.as_ref()) {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(1, &cab.scene_group, &[]);
+            pass.set_bind_group(2, &cab.cockpit.skin, &[]);
+            cab.cockpit.shape.bind(pass);
+            pass.draw_indexed(range(&cab.cockpit.shape), 0, seated.row..seated.row + 1);
+        }
     }
 
     /// The cockpit the camera sits in.

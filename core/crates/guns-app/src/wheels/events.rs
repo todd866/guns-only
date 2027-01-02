@@ -6,6 +6,7 @@ use highway::SPINE;
 pub(super) enum Kind {
     Speed,
     Slide,
+    Jump,
 }
 use Kind::{Slide, Speed};
 
@@ -351,22 +352,53 @@ impl Wheels {
             && self.explore.sprint.is_none();
         let guest = self.jet_for(1).is_none() && self.explore.rival.is_none();
         let Some(world) = &mut self.world else { return };
-        let cars = [
-            lead.then_some(&self.car),
+        let cars_with_which = [
+            lead.then_some((&self.car, self.which)),
             world
                 .companion
                 .as_ref()
                 .filter(|c| guest && c.person().is_none())
-                .map(|c| &c.car),
+                .map(|c| (&c.car, c.which)),
         ];
         let events = &mut self.explore.events;
-        for (seat,(d, car)) in events.drivers.iter_mut().zip(cars).enumerate() {
-            if let Some(c)=car && events.stamps.collect(seat,c,self.time) { world.save_dirty=true; }
-            if let Some((i, score)) = d.tick(&events.sites, car, self.time)
+        for (seat, (d, car)) in events.drivers.iter_mut().zip(cars_with_which).enumerate() {
+            let car_only = car.map(|(c, _)| c);
+            if let Some(c) = car_only && events.stamps.collect(seat, c, self.time) { world.save_dirty = true; }
+            if let Some((i, score)) = d.tick(&events.sites, car_only, self.time)
                 && score > events.records[i]
             {
                 events.records[i] = score;
                 world.save_dirty = true;
+            }
+        }
+        let jump_steps = self.jumps.tick(cars_with_which, self.time);
+        if jump_steps[0].record || jump_steps[1].record {
+            world.save_dirty = true;
+        }
+        let wind = self.sky.wind();
+        let snow0 = f64::from(u8::from(self.sky.snowy()));
+        if lead {
+            if jump_steps[0].took_off {
+                self.trail.jump_puff(&self.car, self.time, snow0, wind, false);
+            }
+            if let Some(down) = jump_steps[0].landed_down {
+                self.trail.jump_puff(&self.car, self.time, snow0, wind, true);
+                let thump = (down * 0.45).clamp(0.8, 2.4);
+                if self.knock.1 > 0.25 || thump > self.knock.0 {
+                    self.knock = (thump, 0.0);
+                }
+            }
+        }
+        if let Some(c) = world.companion.as_mut().filter(|c| guest && c.person().is_none()) {
+            if jump_steps[1].took_off {
+                c.trail.jump_puff(&c.car, self.time, snow0, wind, false);
+            }
+            if let Some(down) = jump_steps[1].landed_down {
+                c.trail.jump_puff(&c.car, self.time, snow0, wind, true);
+                let thump = (down * 0.45).clamp(0.8, 2.4);
+                if c.knock.1 > 0.25 || thump > c.knock.0 {
+                    c.knock = (thump, 0.0);
+                }
             }
         }
     }

@@ -87,7 +87,6 @@ const QUIET: Ink = [0.62, 0.70, 0.78, 0.95];
 const GO: Ink = [0.20, 1.0, 0.40, 0.95];
 const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
-const FAINT: Ink = [0.62, 0.70, 0.78, 0.5];
 const SAFE: f32 = 90.0;
 /// Just above the instrument panel, from the seat, looking ahead.
 const GLARESHIELD: f32 = 720.0;
@@ -149,10 +148,12 @@ pub fn cross(o: &mut Overlay, at: [f32; 2], k: f32, flight: &HeloFlight, middle:
     }
     let px = x + servos.yaw as f32 * r;
     o.line([px, py - 5.0 * k], [px, py + 5.0 * k], 5.0 * k, ink(pedals, INK));
-    // What the stabilisation is doing, and whose the controls are.
-    o.figures(if on { "STAB ON" } else { "STAB OFF" }, [x + r + 10.0 * k, y - r + 10.0 * k], Align::Left, 13.0 * k, if on { QUIET } else { FAINT });
+    // Stabilisation is worth a word only when it is off. Under it, whose the controls are.
+    if !on {
+        o.figures("STAB OFF", [x + r + 10.0 * k, y - r + 8.0 * k], Align::Left, 15.0 * k, AMBER);
+    }
     if let Some((words, _)) = whose {
-        o.figures(words, [x + r + 10.0 * k, y + 2.0 * k], Align::Left, 15.0 * k, AMBER);
+        o.figures(words, [x + r + 10.0 * k, y + 14.0 * k], Align::Left, 15.0 * k, AMBER);
     }
     o.shade_since(from, EDGE);
 }

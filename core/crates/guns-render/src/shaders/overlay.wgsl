@@ -97,7 +97,8 @@ fn inside(in: Stroke) -> f32 {
     let cover = saturate(0.5 - away);
     let hair = (1.0 - smoothstep(0.0, 1.0, abs(away + 0.5))) * cover;
     let alpha = in.color.a * cover;
-    return vec4f(in.color.rgb * alpha + vec3f(0.2) * hair, alpha);
+    // The hairline goes when the card does, or an empty frame is left standing.
+    return vec4f(in.color.rgb * alpha + vec3f(0.2) * hair * saturate(in.color.a * 4.0), alpha);
   }
   let cover = clamp(inside(in) + 0.5, 0.0, 1.0) * in.color.a;
   return vec4f(in.color.rgb * cover, cover);

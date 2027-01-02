@@ -210,3 +210,31 @@ fn washed(p: vec2f) -> vec2f {
   }
   return push;
 }
+
+// How far the evening has come on: 0 by day, 1 once the lamps are lit.
+fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
+
+// Town and mountain windows share the same coating and small changes of pane angle.
+fn window_sky(n: vec3f, v: vec3f, sun: vec3f, coat: f32, at: vec2f, seed: i32, wide: f32) -> vec3f {
+  let glancing = coat + (0.80 - coat) * pow(1.0 - max(-dot(n, v), 0.0), 5.0);
+  // No two panes hang quite true.
+  let pane = floor(vec2f(at.x / 1.5, at.y / 3.7));
+  let tilt = (chance(mixed(vec2i(pane) + seed, 712u)) - 0.5) * 0.05 * smoothstep(3.0, 0.8, wide);
+  var back = reflect(v, normalize(n + vec3f(0.0, tilt, 0.0)));
+  back.y = max(back.y, 0.015);
+  return sky_mirror(back, 0.05) * glancing + sun * pow(max(dot(n, normalize(frame.sun.xyz - v)), 0.0), 400.0) * 1.5;
+}
+
+fn window_room(n: vec3f, furnishing: vec3f, lamp: vec3f, glow: f32) -> vec3f {
+  return (vec3f(0.018, 0.022, 0.026)+furnishing) * sky_light(n) + lamp * glow;
+}
+
+// Keep wheel spacing and the colour of the compacted snow continuous
+// where traffic leaves the road and crosses a ploughed surface.
+fn tyre_path(wheel: f32, grain: f32) -> f32 {
+  return 1.0 - smoothstep(0.08, 0.48, abs(wheel - 0.81 + (grain - 0.5) * 0.14));
+}
+
+fn packed_snow(grain: f32, ragged: f32, trodden: f32) -> vec3f {
+  return mix(SNOW * (0.84 + 0.12 * grain), vec3f(0.44, 0.455, 0.475) * (0.86 + 0.28 * ragged), trodden * 0.62);
+}

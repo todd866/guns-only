@@ -28,7 +28,7 @@ use guns_flight::helo::jobs::Stage as Job;
 use std::path::{Path, PathBuf};
 
 /// Pictures of the aircraft alone against the sky.
-const STUDIO: [&str; 12] = ["seat", "seat-left", "seat-down", "seat-right", "quarter", "side", "right", "behind", "above", "below", "nose", "parked"];
+const STUDIO: [&str; 17] = ["seat", "seat-left", "seat-down", "seat-right", "seat-up", "seat-back", "seat-lean", "seat-dusk", "seat-night", "quarter", "side", "right", "behind", "above", "below", "nose", "parked"];
 
 pub fn folder() -> PathBuf {
     std::env::var_os("HELO_MODELS").map_or_else(models, PathBuf::from)
@@ -75,6 +75,9 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "time") {
         return time(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "turntable") {
+        return turntable(&args[1..]);
+    }
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all\nflights: {}", STUDIO.join(", "), FILMS.map(|f| f.name).join(", "));
         std::process::exit(2);
@@ -120,11 +123,20 @@ fn studio(stage: &mut Stage, name: &str, dir: &str) {
             "seat-left" => (-62.0, -8.0),
             "seat-down" => (-8.0, -32.0),
             "seat-right" => (48.0, -24.0),
+            "seat-up" => (-22.0, 28.0),
+            "seat-back" => (-145.0, -6.0),
+            "seat-lean" => (4.0, -17.0),
             _ => (0.0, -7.0),
         };
-        let camera = Camera { eye: middle + att.rotate(stage.eye(JetKind::Heron).unwrap()), att: att * Quat::from_heading_pitch_bank(deg(side), deg(up), 0.0), fov_y: deg(64.0), near: 0.05 };
+        let lean = if name == "seat-lean" { v3(0.02, 0.17, 0.20) } else { V3::ZERO };
+        let sun = match name {
+            "seat-dusk" => V3::from_heading(deg(80.0), deg(2.5)),
+            "seat-night" => V3::from_heading(deg(80.0), deg(-10.0)),
+            _ => V3::from_heading(deg(80.0), deg(38.0)),
+        };
+        let camera = Camera { eye: middle + att.rotate(stage.eye(JetKind::Heron).unwrap() + lean), att: att * Quat::from_heading_pitch_bank(deg(side), deg(up), 0.0), fov_y: deg(64.0), near: 0.05 };
         let frame = Frame { player, ..Default::default() };
-        let scene = Scene { camera, seat: Seat::Cockpit, light: Light { sun: V3::from_heading(deg(80.0), deg(38.0)) }, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame };
+        let scene = Scene { camera, seat: Seat::Cockpit, light: Light { sun }, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame };
         return stage.picture(&scene).save(&format!("{dir}/{name}.png"));
     }
     let player = heron(middle, att, livery, rotors);
@@ -567,30 +579,50 @@ fn time(args: &[String]) {
 pub fn gunship(args: &[String]) {
     let dir = args.first().expect("a picture directory");
     std::fs::create_dir_all(dir).unwrap();
+    let mut size = (1280u32, 720u32);
+    let mut rest: Vec<&str> = Vec::new();
+    for a in &args[1..] {
+        if let Some((w, h)) = a.split_once('x')
+            && let (Ok(w), Ok(h)) = (w.parse(), h.parse())
+        {
+            size = (w, h);
+        } else {
+            rest.push(a.as_str());
+        }
+    }
+    let want_q = rest.first().copied();
+    let want_d = rest.get(1).copied();
+    let want_v: Vec<&str> = if rest.len() > 2 { rest[2..].to_vec() } else { Vec::new() };
+    let inspect_all = want_v.contains(&"inspect");
     for (quality, label) in [(Quality::TV, "tv"), (Quality::MAC, "mac")] {
-        if args.get(1).is_some_and(|s| s != label) { continue }
-        let mut stage = Stage::open((1280,720), Quality { scale: 1.0, ..quality });
+        if want_q.is_some_and(|s| s != "all" && s != label) { continue }
+        let mut stage = Stage::open(size, Quality { scale: 1.0, ..quality });
         load(&mut stage, &folder());
         let files = |file: &str| read(&folder(), None, "gunship", file);
         load_aircraft(&mut stage, JetKind::Gunship, "gunship", files, &[(Livery::Army, "gunship_color.webp".into())]).unwrap();
         load_land(&mut stage, &assets(), &maps::ALASKA);
         stage.load_cockpit_of(JetKind::Gunship, &CockpitFiles {
-            model: &files("gunship_cockpit.glb").unwrap(), color: &files("gunship_color.webp").unwrap(),
-            detail: &files("gunship_detail.webp").unwrap(),
+            model: &files("gunship_cockpit.glb").unwrap(), color: &files("gunship_cockpit_color.webp").unwrap(),
+            detail: &files("gunship_cockpit_detail.webp").unwrap(),
         }).unwrap();
         let ground = stage.land().ground().unwrap().clone();
         for (day, winter, elevation) in [("snow",1.0,23.0),("dusk",1.0,3.0),("summer",0.0,45.0),("night",1.0,-9.0)] {
-            if args.get(1).is_some_and(|s| s != label) || args.get(2).is_some_and(|s| s != day) { continue }
+            if want_d.is_some_and(|s| s != "all" && !s.split(',').any(|d| d == day)) { continue }
             stage.land().season = Season { winter, snow_line: 300.0, ..Season::of(&maps::ALASKA) };
             for (name, from, height) in [
-                ("pilot",V3::ZERO,35.0), ("front",V3::ZERO,35.0),
+                ("pilot",V3::ZERO,35.0), ("pilot-dl",V3::ZERO,35.0), ("pilot-dr",V3::ZERO,35.0), ("pilot-up",V3::ZERO,35.0),
+                ("front",V3::ZERO,35.0), ("front-dl",V3::ZERO,35.0), ("front-dr",V3::ZERO,35.0), ("front-up",V3::ZERO,35.0),
+                ("split",V3::ZERO,35.0),
+                ("pilot-down",V3::ZERO,35.0), ("turntable",V3::ZERO,35.0), ("front-turntable",V3::ZERO,35.0),
                 ("quarter",v3(-9.0,2.4,11.0),0.0), ("side",v3(15.0,1.3,-1.0),0.0),
                 ("rear",v3(-8.0,2.7,-14.0),0.0), ("turn",v3(4.0,4.0,-17.0),24.0),
                 ("nose",v3(0.0,0.2,14.0),31.0), ("below",v3(5.0,-13.0,6.0),32.0),
                 ("hover",v3(8.0,1.0,13.0),6.0), ("landing",v3(-12.0,0.5,4.0),0.25),
                 ("pair",v3(-43.0,4.0,55.0),120.0),
             ] {
-                if args.len() > 3 && !args[3..].iter().any(|s| s == name) { continue }
+                let is_inspect = matches!(name, "pilot" | "pilot-dl" | "pilot-dr" | "pilot-up" | "front" | "front-dl" | "front-dr" | "front-up" | "split");
+                if !want_v.is_empty() && !want_v.contains(&name) && !(inspect_all && is_inspect) { continue }
+                if want_v.is_empty() && matches!(name, "pilot-dl" | "pilot-dr" | "pilot-up" | "front-dl" | "front-dr" | "front-up" | "split" | "pilot-down" | "turntable" | "front-turntable") { continue }
                 let (x,z) = if height > 10.0 { (-26952.0,-37100.0) } else { Sortie::APRON };
                 let pos = v3(x,ground.height(x,z)+1.78+height,z);
                 let mut rotors = if height == 0.0 { Rotors::default() } else { turning(0.35) };
@@ -602,12 +634,48 @@ pub fn gunship(args: &[String]) {
                 if name == "pair" {
                     frame.others.push(JetFrame { id: JetId(2), ..heron(pos+v3(23.0,1.0,0.0),att,Livery::Navy,turning(0.8)) });
                 }
-                let camera = Camera { eye: pos+from, att: Quat::look(v3(0.0,0.2,-1.6)-from,V3::UP), fov_y: deg(44.0), near: 0.05 };
                 let light = Light { sun: V3::from_heading(deg(-52.0),deg(elevation)) };
-                let mut overlay = Overlay::new((1280,720));
+                if name == "split" {
+                    let (cam_l, seat_l) = guns_app::helo_view::tandem(&player, Default::default(), false);
+                    let (cam_r, seat_r) = guns_app::helo_view::tandem(&player, Default::default(), true);
+                    let scenes = [
+                        Scene { camera: cam_l, seat: seat_l, light, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame },
+                        Scene { camera: cam_r, seat: seat_r, light, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame },
+                    ];
+                    stage.split(2);
+                    let path = format!("{dir}/{label}-{day}-{name}.png");
+                    stage.panes_under(&scenes, &Overlay::new(size)).save(&path);
+                    stage.split(1);
+                    println!("{path}");
+                    continue;
+                }
+                if name == "turntable" || name == "front-turntable" {
+                    let is_front = name == "front-turntable";
+                    for k in 0..8 {
+                        let yaw = deg(f64::from(k) * 45.0);
+                        let look = guns_app::hands::Look { right: yaw, up: deg(-10.0) };
+                        let (camera, seat) = guns_app::helo_view::tandem(&player, look, is_front);
+                        let scene = Scene { camera, seat, light, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame };
+                        let path = format!("{dir}/{label}-{day}-{name}-{:03}.png", k * 45);
+                        stage.picture(&scene).save(&path);
+                        println!("{path}");
+                    }
+                    continue;
+                }
+                let camera = Camera { eye: pos+from, att: Quat::look(v3(0.0,0.2,-1.6)-from,V3::UP), fov_y: deg(44.0), near: 0.05 };
+                let mut overlay = Overlay::new(size);
                 let (camera,seat) = if from == V3::ZERO {
-                    let view = guns_app::helo_view::tandem(&player, Default::default(), name == "front");
-                    guns_app::helo_view::helmet(&mut overlay,&player,&view.0);
+                    let look = match name {
+                        "pilot-down" => guns_app::hands::Look { right: 0.0, up: deg(-26.0) },
+                        "pilot-dl" | "front-dl" => guns_app::hands::Look { right: deg(-36.0), up: deg(-26.0) },
+                        "pilot-dr" | "front-dr" => guns_app::hands::Look { right: deg(36.0), up: deg(-26.0) },
+                        "pilot-up" | "front-up" => guns_app::hands::Look { right: 0.0, up: deg(26.0) },
+                        _ => Default::default(),
+                    };
+                    let view = guns_app::helo_view::tandem(&player, look, name.starts_with("front"));
+                    if matches!(name, "pilot" | "front") {
+                        guns_app::helo_view::helmet(&mut overlay,&player,&view.0);
+                    }
                     view
                 } else { (camera,Seat::Outside) };
                 let scene = Scene { camera, seat, light, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame };
@@ -617,5 +685,60 @@ pub fn gunship(args: &[String]) {
             }
         }
 
+    }
+}
+
+/// `guns helo turntable DIRECTORY [WIDTHxHEIGHT] [detail]`: eight directions from the pilot eye plus panel, overhead,
+/// leaning, dusk and night shots, all in one stage load.
+fn turntable(args: &[String]) {
+    let [dir, rest @ ..] = args else { panic!("a folder for the turntable") };
+    std::fs::create_dir_all(dir).expect("turntable folder");
+    let size = crate::size(rest.first());
+    let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
+    let quality = Quality { scale: 1.0, ..if detail == 0 { Quality::TV } else { Quality::MAC } };
+    let mut stage = Stage::open(size, quality);
+    load(&mut stage, &folder());
+    let middle = v3(0.0, 1200.0, 0.0);
+    let att = Quat::from_heading_pitch_bank(deg(20.0), deg(2.0), deg(-4.0));
+    let mut player = heron(middle, att, Livery::Army, turning(0.4));
+    (player.cas, player.vel.y, player.agl, player.throttle, player.power) = (41.0, 2.0, 62.0, 0.52, 0.71);
+    player.dials.fuel = 1850.0;
+    let frame = Frame { player, ..Default::default() };
+    let eye_base = stage.eye(JetKind::Heron).expect("heron eye");
+    let shots: [(&str, f64, f64, V3, f64); 14] = [
+        ("dir-000-fwd", 0.0, -7.0, V3::ZERO, 38.0),
+        ("dir-045-fr", 45.0, -10.0, V3::ZERO, 38.0),
+        ("dir-090-right", 90.0, -22.0, V3::ZERO, 38.0),
+        ("dir-135-br", 135.0, -8.0, V3::ZERO, 38.0),
+        ("dir-180-back", 180.0, -8.0, V3::ZERO, 38.0),
+        ("dir-225-bl", -135.0, -8.0, V3::ZERO, 38.0),
+        ("dir-270-left", -90.0, -8.0, V3::ZERO, 38.0),
+        ("dir-315-fl", -45.0, -8.0, V3::ZERO, 38.0),
+        ("panel", -8.0, -30.0, V3::ZERO, 38.0),
+        ("overhead", -20.0, 28.0, V3::ZERO, 38.0),
+        ("lean", 4.0, -17.0, v3(0.02, 0.17, 0.20), 38.0),
+        ("dusk", -4.0, -12.0, V3::ZERO, 2.0),
+        ("night", -4.0, -16.0, V3::ZERO, -10.0),
+        ("console", -26.0, -48.0, V3::ZERO, 38.0),
+    ];
+    for (name, yaw, pitch, off, sun_el) in shots {
+        let camera = Camera {
+            eye: middle + att.rotate(eye_base + off),
+            att: att * Quat::from_heading_pitch_bank(deg(yaw), deg(pitch), 0.0),
+            fov_y: deg(64.0),
+            near: 0.05,
+        };
+        let scene = Scene {
+            camera,
+            seat: Seat::Cockpit,
+            light: Light { sun: V3::from_heading(deg(80.0), deg(sun_el)) },
+            weather: Weather::default(),
+            time: 2.0,
+            exposure: 1.0,
+            frame: &frame,
+        };
+        let path = format!("{dir}/{name}.png");
+        stage.picture(&scene).save(&path);
+        println!("{path}");
     }
 }

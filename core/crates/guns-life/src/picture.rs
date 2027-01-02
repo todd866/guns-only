@@ -12,7 +12,7 @@ pub fn reef_radius(angle:f64, down:f64)->f64 {
 
 /// The models. The renderer makes them; see guns-models/src/living.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
+#[repr(u16)]
 pub enum Shape {
     Car,
     Pickup,
@@ -150,11 +150,62 @@ pub enum Shape {
     /// Only in car parks: see guns-models/src/living/parked.rs.
     Plough, GritBin, PloughTrim, PloughGear, PloughGlass, Blade, Beacon, Chains, RoadSnow, SnowPost, ServiceStar, Yard, YardLit, Wagon, WagonSnow, CarSnow, PickupSnow, KartTyre, Kerb, KartSign, ParkedTandem,
     SledHull, SledTrack, SledSki, SledBars, SledCoat, SledHelmet, SledBoot, SledSleeve, SledSnow, SledDial, SledTrailer, SledBoard,
+    SkiChair, SkiPair, Skier, Boarder, SkiWalk, PowderTurn,
     KartStand,
+    JumpSnow, JumpEarth, JumpBoard, JumpSign,
+    // Drone-race machines and parts: see guns-models/src/living/derby_machines.rs.
+    DerbyPickupKit, DerbyMonsterWheel, DerbySledKit, DerbyQuad, DerbyQuadBars, DerbyQuadWheel,
+    DerbyKartKit, DerbyBuggyKit, DerbyRcKit, DerbyTransmitter,
+    // Drone-race drivers and crowd: see guns-models/src/living/derby_people.rs.
+    DerbyDriverBeard, DerbyDriverWelder, DerbyDriverGoggles, DerbyDriverHiVis, DerbyDriverSnowsuit, DerbyDriverGown,
+    DerbyCrowdCheer, DerbyCrowdWarm, DerbyCrowdPhone,
+    // Drone-race drones, place props and loose crash parts: see guns-models/src/living/derby.rs.
+    DerbyDroneChaser, DerbyDroneSplatter, DerbyDroneTow, DerbyDroneUmbrella,
+    DerbyBarn, DerbyStartArch, DerbyTyreWall, DerbyBaleWall, DerbyFireDrum,
+    DerbyLampString, DerbyCampChair, DerbySledge, DerbySoupTrailer,
+    DerbyLooseFurHat, DerbyLooseCap, DerbyLooseHubCap, DerbyLooseBumper,
+    DerbyLooseDoor, DerbyLooseChair, DerbyLooseBale,
+    // ---- Raiders (added together at the end of Shape; see guns-models/src/living/raiders.rs) ----
+    /// 6 m industrial arctic walker (reverse knees, clawed ice feet, engine-house body, twin shoulder guns, turning red-lit head).
+    /// `pose`: `[0]` walk/step phase (rad), `[1]` gait (`-1..0` firing crouch, `0..1` forward walk, `1..2` turn-on-spot step),
+    /// `[2]` head aim yaw (rad, `-1.2..1.2`), `[3]` damage/stagger/fall (`0` intact, `±0.05` hit plate off, `±0.5` stagger, `±1..±2` fall right/left to ground).
+    /// `tint`: unused (factory worn red baked in; pass `[1.0; 3]`).
+    RaiderWalker,
+    /// 12 m amphibious tracked landing hull (chined boat bow, animated tracks, folding bow ramp, open well deck for 2 walkers, top gun on ring).
+    /// `pose`: `[0]` track travel (m, wraps continuously), `[1]` bow ramp (`0` raised, `1` folded flat to ground),
+    /// `[2]` top gun ring yaw (rad), `[3]` damage (`0` intact, `>=0.5` starboard armour plate gone; sparks at `HULL_SPARK_AT`, water runoff at `HULL_RUNOFF`).
+    RaiderHull,
+    /// 3 m tri-rotor ducted gun drone (three shrouded rotor rings, slung wasp body, chin gun, turning red light, leans into flight).
+    /// `pose`: `[0]` forward pitch lean (rad, positive leans nose down into flight), `[1]` bank/roll lean (rad),
+    /// `[2]` eye & chin gun yaw (rad, `-1.2..1.2`), `[3]` damage (`0` intact, `>=0.5` starboard cowling gone; sparks at `DRONE_SPARK_AT`).
+    RaiderDrone,
+    /// 14 m telescoping four-legged defence tower (four screw-auger legs in mud, 3-part telescoping mast, turning head with twin long barrels & dish, power cable to generator box).
+    /// `pose`: `[0]` mast extension (`0` stowed ~6 m, `1` full 14 m height), `[1]` head yaw (rad),
+    /// `[2]` twin-barrel pitch elevation (rad, `-0.2..1.25`), `[3]` damage (`0` intact, `>=0.5` base shroud plate gone; sparks at `TOWER_SPARK_AT`).
+    RaiderTower,
+    /// 32 m ten-storey four-legged dockside walker crane (straddles road & railway, glowing hit-target knees, wheelhouse, front boom with grab & lights, swinging cables).
+    /// `pose`: `[0]` 4-beat crawl walk phase (rad, lifts one leg at a time: FL->RR->FR->RL),
+    /// `[1]` four knee states encoded base-3 (`fl + 3*fr + 9*rl + 27*rr`, each `0`=whole bright glow, `1`=hit dim flicker, `2`=broken dark; >=2 broken kneels, 4 broken collapses with boom across road),
+    /// `[2]` upper deck & boom slew yaw (rad), `[3]` smooth collapse override (`0` follows knee count, `0..1` lowers boom across road).
+    RaiderCrane,
+    /// Collapsed scorched wrecks lying on the ground for each of the five red machines (`pose` unused).
+    RaiderWalkerWreck,
+    RaiderHullWreck,
+    RaiderDroneWreck,
+    RaiderTowerWreck,
+    RaiderCraneWreck,
+    /// Loose flying/fallen debris parts (`pose` unused; `RaiderPartHead` keeps its narrow pale red light on).
+    RaiderPartFoot,
+    RaiderPartPlate,
+    RaiderPartBarrel,
+    RaiderPartRing,
+    RaiderPartHead,
+    /// The silver of the pickup's rear mirror, for the cab that brings its own frame.
+    TruckMirror,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 233] = [
+    pub const ALL: [Shape; 298] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
@@ -183,7 +234,34 @@ impl Shape {
         Shape::RoughSign, Shape::TrailRock, Shape::Ruts, Shape::Ford, Shape::TimberBridge, Shape::LookoutBench,
         Shape::Plough, Shape::GritBin, Shape::PloughTrim, Shape::PloughGear, Shape::PloughGlass, Shape::Blade, Shape::Beacon, Shape::Chains, Shape::RoadSnow, Shape::SnowPost, Shape::ServiceStar, Shape::Yard, Shape::YardLit, Shape::Wagon, Shape::WagonSnow, Shape::CarSnow, Shape::PickupSnow, Shape::KartTyre, Shape::Kerb, Shape::KartSign, Shape::ParkedTandem,
         Shape::SledHull, Shape::SledTrack, Shape::SledSki, Shape::SledBars, Shape::SledCoat, Shape::SledHelmet, Shape::SledBoot, Shape::SledSleeve, Shape::SledSnow, Shape::SledDial, Shape::SledTrailer, Shape::SledBoard,
+        Shape::SkiChair, Shape::SkiPair, Shape::Skier, Shape::Boarder, Shape::SkiWalk, Shape::PowderTurn,
         Shape::KartStand,
+        Shape::JumpSnow, Shape::JumpEarth, Shape::JumpBoard, Shape::JumpSign,
+        Shape::DerbyPickupKit, Shape::DerbyMonsterWheel, Shape::DerbySledKit, Shape::DerbyQuad, Shape::DerbyQuadBars, Shape::DerbyQuadWheel,
+        Shape::DerbyKartKit, Shape::DerbyBuggyKit, Shape::DerbyRcKit, Shape::DerbyTransmitter,
+        Shape::DerbyDriverBeard, Shape::DerbyDriverWelder, Shape::DerbyDriverGoggles, Shape::DerbyDriverHiVis, Shape::DerbyDriverSnowsuit, Shape::DerbyDriverGown,
+        Shape::DerbyCrowdCheer, Shape::DerbyCrowdWarm, Shape::DerbyCrowdPhone,
+        Shape::DerbyDroneChaser, Shape::DerbyDroneSplatter, Shape::DerbyDroneTow, Shape::DerbyDroneUmbrella,
+        Shape::DerbyBarn, Shape::DerbyStartArch, Shape::DerbyTyreWall, Shape::DerbyBaleWall, Shape::DerbyFireDrum,
+        Shape::DerbyLampString, Shape::DerbyCampChair, Shape::DerbySledge, Shape::DerbySoupTrailer,
+        Shape::DerbyLooseFurHat, Shape::DerbyLooseCap, Shape::DerbyLooseHubCap, Shape::DerbyLooseBumper,
+        Shape::DerbyLooseDoor, Shape::DerbyLooseChair, Shape::DerbyLooseBale,
+        Shape::RaiderWalker,
+        Shape::RaiderHull,
+        Shape::RaiderDrone,
+        Shape::RaiderTower,
+        Shape::RaiderCrane,
+        Shape::RaiderWalkerWreck,
+        Shape::RaiderHullWreck,
+        Shape::RaiderDroneWreck,
+        Shape::RaiderTowerWreck,
+        Shape::RaiderCraneWreck,
+        Shape::RaiderPartFoot,
+        Shape::RaiderPartPlate,
+        Shape::RaiderPartBarrel,
+        Shape::RaiderPartRing,
+        Shape::RaiderPartHead,
+        Shape::TruckMirror,
     ];
 
     /// These shell batches reserve pose[1] for road film. Only the clear
@@ -208,9 +286,16 @@ impl Shape {
         matches!(self, Shape::SledHull | Shape::SledTrack | Shape::SledSki | Shape::SledBars | Shape::SledCoat
             | Shape::SledHelmet | Shape::SledBoot | Shape::SledSleeve | Shape::SledSnow | Shape::SledDial | Shape::SledTrailer | Shape::SledBoard
             | Shape::Plough | Shape::GritBin | Shape::PloughTrim | Shape::PloughGear | Shape::PloughGlass
-            | Shape::Blade | Shape::Chains | Shape::Beacon | Shape::ServiceStar)
-            || (Shape::OwnTug as u8..=Shape::StageArch as u8).contains(&(self as u8))
-            || (Shape::Seiner as u8..=Shape::TruckFittings as u8).contains(&(self as u8))
+            | Shape::Blade | Shape::Chains | Shape::Beacon | Shape::ServiceStar
+            | Shape::DerbyPickupKit | Shape::DerbyMonsterWheel | Shape::DerbySledKit | Shape::DerbyQuad | Shape::DerbyQuadBars | Shape::DerbyQuadWheel
+            | Shape::DerbyKartKit | Shape::DerbyBuggyKit | Shape::DerbyRcKit | Shape::DerbyTransmitter | Shape::TruckMirror)
+            || (Shape::OwnTug as u16..=Shape::StageArch as u16).contains(&(self as u16))
+            || (Shape::Seiner as u16..=Shape::TruckFittings as u16).contains(&(self as u16))
+    }
+
+    /// The red arctic machines, their wrecks and loose flying parts.
+    pub fn is_raider(self) -> bool {
+        (Shape::RaiderWalker as u16..=Shape::RaiderPartHead as u16).contains(&(self as u16))
     }
 
     /// Lies on the ground and is no thicker than paint.
@@ -220,16 +305,24 @@ impl Shape {
 
     /// Whether it has headlamps, for which the fourth number of a pose is kept.
     pub fn has_lamps(self) -> bool {
-        (self as u8) <= Shape::Engine as u8 || self.is_aircraft()
+        (self as u16) <= Shape::Engine as u16 || self.is_aircraft()
     }
 
     pub fn is_aircraft(self) -> bool {
-        (Shape::Jumbo as u8..=Shape::Rotorcraft as u8).contains(&(self as u8)) || self == Shape::FloatPlane
+        (Shape::Jumbo as u16..=Shape::Rotorcraft as u16).contains(&(self as u16)) || self == Shape::FloatPlane
     }
 
     /// Metres from its middle to its farthest part, near enough to tell whether it can be seen.
     pub fn reach(self) -> f64 {
         match self {
+            Shape::RaiderWalker | Shape::RaiderWalkerWreck => 6.0,
+            Shape::RaiderHull | Shape::RaiderHullWreck => 9.5,
+            Shape::RaiderDrone | Shape::RaiderDroneWreck => 3.5,
+            Shape::RaiderTower | Shape::RaiderTowerWreck => 15.5,
+            Shape::RaiderCrane | Shape::RaiderCraneWreck => 34.0,
+            Shape::RaiderPartFoot | Shape::RaiderPartPlate | Shape::RaiderPartBarrel
+            | Shape::RaiderPartRing | Shape::RaiderPartHead => 2.5,
+            Shape::JumpSnow | Shape::JumpEarth => 25.,
             Shape::Ford => 16., Shape::TimberBridge => 10.,
             Shape::DeepSub => 52.0, Shape::Reef => 148.0,
             Shape::Freighter => 42.0,
@@ -241,8 +334,8 @@ impl Shape {
             Shape::Airliner => 20.0,
             Shape::FishingDock | Shape::Lander => 16.0,
             Shape::Commuter => 14.0,
-            Shape::HouseOuter | Shape::HouseInside | Shape::ShopOuter | Shape::ShopInside => 10.0,
-            Shape::Glider | Shape::FuelIsland => 7.5,
+            Shape::HouseOuter | Shape::HouseInside | Shape::ShopOuter | Shape::ShopInside | Shape::DerbyBarn => 10.0,
+            Shape::Glider | Shape::FuelIsland | Shape::DerbyStartArch | Shape::DerbyLampString => 7.5,
             _ => 5.5,
         }
     }
@@ -273,7 +366,9 @@ impl Body {
     /// Off the ground, however far: it throws no shadow at its own feet. Somebody under a canopy has a stride less than none.
     pub fn is_aloft(&self) -> bool {
         match self.shape {
-            Shape::RescueChute | Shape::RescueSeat => true,
+            Shape::RescueChute | Shape::RescueSeat
+            | Shape::DerbyDroneChaser | Shape::DerbyDroneSplatter | Shape::DerbyDroneTow | Shape::DerbyDroneUmbrella => true,
+            Shape::RaiderDrone => self.pose[0].abs() > 0.01 || self.pose[1].abs() > 0.01,
             Shape::Explorer => self.pose[1] < 0.0,
             shape => shape.is_bird() || shape.is_aircraft() && self.pose[2] > 0.5,
         }
@@ -387,5 +482,5 @@ fn render_batches_follow_shape_discriminants() {
     for (index, shape) in Shape::ALL.into_iter().enumerate() {
         assert_eq!(shape as usize, index, "wrong batch for {shape:?}");
     }
-    assert_eq!(Shape::ALL.len(), Shape::KartStand as usize + 1);
+    assert_eq!(Shape::ALL.len(), Shape::TruckMirror as usize + 1);
 }

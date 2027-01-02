@@ -165,7 +165,8 @@ pub fn run(args: &[String]) {
     let quality = if args.get(2).is_some_and(|s| s == "mac") { guns_render::Quality::MAC } else { guns_render::Quality::TV };
     let mut stage = Stage::open(size, quality);
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let saved = b"begun yes\nover alaska-drive\n";
+    let saved = crate::player::known("begun yes\nover alaska-drive\n");
+    let saved = saved.as_bytes();
     let land = stage.load_all(&Assets::read_for(&folder, saved).expect("the game's files")).expect("land");
     let phone = size.1 < 500;
     for what in args.iter().skip(3) {

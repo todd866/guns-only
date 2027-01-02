@@ -77,6 +77,9 @@ pub struct Square {
     first: u32,
     last: u32,
     radius: f32,
+    /// Relative to the grid origin. Used only for frustum rejection.
+    low: [f32;3],
+    high: [f32;3],
     /// Its middle from the square's own.
     at: [f32; 3],
 }
@@ -111,7 +114,7 @@ fn indices() -> Vec<u16> {
     v
 }
 
-pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, towns: &Towns) {
+pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, towns: &Towns, drives: &[super::driveways::Driveway]) {
     const _: () = assert!(COUNT <= 1024);
     type Placement = (V3, Building, u8, u16);
     let mut squares: Vec<Vec<Placement>> = vec![Vec::new(); COUNT];
@@ -180,12 +183,29 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
             continue;
         }
         if b.build == Build::House {
-            let (floor,depth,reverse) = b.house_base(|x,z| ground.height(x,z));
+            let (floor,depth,reverse) = if coast {
+                b.house_base(|x,z| ground.height(x,z))
+            } else {
+                b.house_front(|x,z| ground.height(x,z), roads)
+            };
             let mut house = *b;
             if reverse { house.heading += if b.heading > 0. { -core::f32::consts::PI } else { core::f32::consts::PI }; }
             let kind = if coast && at[1] < -40_000. { 26 } else if coast && at[0] > 20_000. && at[0] < 35_000. { 25 }
                 else { b.build as u8 };
-            push(V3 { x:at[0],y:floor,z:at[1] },house,kind,(depth*8.).ceil() as u16+1);
+            let foundation = (depth*8.).ceil() as u16+1;
+            if !coast && let Some(split) = b.house_split(reverse) {
+                // Codes 64..192 encode split house main/garage, join end, and 32 shared palettes.
+                let main_kind = if split.garage_end > 0 { 64 } else { 96 } + split.palette;
+                let garage_kind = if split.garage_end > 0 { 128 } else { 160 } + split.palette;
+                push(V3 { x: f64::from(split.main.at[0]), y: floor, z: f64::from(split.main.at[1]) }, split.main, main_kind, foundation);
+                push(V3 { x: f64::from(split.garage.at[0]), y: floor, z: f64::from(split.garage.at[1]) }, split.garage, garage_kind, foundation);
+                if *ground.map() == guns_world::maps::ALASKA && super::neighbourhood::in_neighbourhood(at)
+                    && !super::neighbourhood::furnished(b) {
+                    chimney(floor, &split.main, &mut |a, b, k| push(a, b, k, 0));
+                }
+                continue;
+            }
+            push(V3 { x:at[0],y:floor,z:at[1] },house,kind,foundation);
             if *ground.map() == guns_world::maps::ALASKA && super::neighbourhood::in_neighbourhood(at)
                 && !super::neighbourhood::furnished(b) {
                 chimney(floor,b,&mut |a,b,k|push(a,b,k,0));
@@ -260,6 +280,16 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
             slopes.insert(at.map(f64::to_bits),[pitch,bank]);
             car_boxes(at,heading,(front+rear)*0.5,&mut put);
         });
+        for d in drives {
+            if let Some((at, heading)) = d.car {
+                let k = square_of(at);
+                let pos = V3 { x: at[0], y: ground.height(at[0], at[1]), z: at[1] };
+                let p = pos - middles[k];
+                let mut car = Parked::new(ground, pos, heading, [fine(p.x), fine(p.z)]);
+                car.driveway();
+                laid.parked.push(car);
+            }
+        }
         towns.lots.iter().filter(|l| !l.apron).for_each(|l| cars(ground, roads, l, &mut put));
     }
     // Rails and cars are small, and neither is worth drawing from far off.
@@ -279,15 +309,27 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
         let middle = middles[k];
         let small = |p: &Placement| size(&p.1, p.2) < SMALL;
         let split = list.iter().filter(|p| small(p)).count() > MANY;
+        let halves = *ground.map() == guns_world::maps::ALASKA && list.len() > 5_000;
         let cell = |p: &Placement| {
-            let n = |v: f64| ((v + 0.5 * SQUARE) / CELL).floor();
-            if split && (small(p) || *ground.map() == guns_world::maps::PACIFIC) { (1, n(p.0.z - middle.z) as i32, n(p.0.x - middle.x) as i32) } else { (0, 0, 0) }
+            let n = |v: f64, step: f64| ((v + 0.5 * SQUARE) / step).floor();
+            if split && (small(p) || *ground.map() == guns_world::maps::PACIFIC) {
+                (1, n(p.0.z - middle.z, CELL) as i32, n(p.0.x - middle.x, CELL) as i32)
+            } else if halves {
+                (2, i32::from(p.0.z >= middle.z), 0)
+            } else {
+                (0, 0, 0)
+            }
         };
         list.sort_by(|a, b| cell(a).cmp(&cell(b)).then(size(&b.1, b.2).total_cmp(&size(&a.1, a.2))));
         for group in list.chunk_by(|a, b| cell(a) == cell(b)) {
             let top = |p: &Placement| p.1.height as f64 + f64::from(p.3)*0.125;
             let (at, reach, far) = match cell(&group[0]) {
                 (0, ..) => (V3::ZERO, REACH, group.iter().map(|p| (p.0.y - middle.y).abs() + top(p)).fold(0.0, f64::max)),
+                (2, z, _) => {
+                    let (low, high) = group.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.0.y - top(p)), h.max(p.0.y + top(p))));
+                    let cz = (f64::from(z) - 0.5) * 0.5 * SQUARE;
+                    (V3 { x: 0.0, y: (low + high) * 0.5 - middle.y, z: cz }, (0.5 * SQUARE).hypot(0.25 * SQUARE) + 80.0, (high - low) * 0.5)
+                }
                 (_, z, x) => {
                     let (low, high) = group.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.0.y - top(p)), h.max(p.0.y + top(p))));
                     let n = |v: i32| (f64::from(v) + 0.5) * CELL - 0.5 * SQUARE;
@@ -295,7 +337,21 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
                 }
             };
             let first = laid.groups.last().map_or(0, |g: &Square| g.last);
-            laid.groups.push(Square { number: k as u32, first, last: first + group.len() as u32, radius: reach.hypot(far) as f32, at: at.to_f32() });
+            // Some cells at the edge of town contain only a single street.
+            // Keep the original radius for distance, detail and draw order.
+            let mut low = [f32::MAX;3];
+            let mut high = [f32::MIN;3];
+            for p in group {
+                let half = (p.1.width+p.1.length)*0.5+3.;
+                let rise = top(p) as f32+half;
+                let centre = (p.0-middle).to_f32();
+                for (i,r) in [half,rise,half].into_iter().enumerate() {
+                    low[i] = low[i].min(centre[i]-r);
+                    high[i] = high[i].max(centre[i]+r);
+                }
+            }
+            laid.groups.push(Square { number:k as u32, first, last:first+group.len() as u32,
+                radius:reach.hypot(far) as f32, at:at.to_f32(), low, high });
         }
         for (at, b, build,base) in &list {
             let p = *at - middle;
@@ -368,7 +424,13 @@ impl Buildings {
             let (middle, radius) = (middles[s.number as usize] + v3(s.at), s.radius as f64);
             let away = ((middle - view.eye).length() - radius).max(0.0);
             if away < budget.buildings as f64 && view.holds(middle - V3::UP * super::fallen(away), radius) {
-                near.push((away, s));
+                let (low,high) = (v3(s.low),v3(s.high));
+                let d = middles[s.number as usize]-view.eye+(low+high)*0.5;
+                let r = (high-low)*0.5;
+                let pad = 2.+super::fallen(d.length()+r.length());
+                if view.sides.iter().all(|n| n.dot(d)+n.x.abs()*r.x+n.y.abs()*r.y+n.z.abs()*r.z >= -pad) {
+                    near.push((away, s));
+                }
             }
         }
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -376,7 +438,12 @@ impl Buildings {
             let sizes = &self.sizes[s.first as usize..s.last as usize];
             let seen = sizes.partition_point(|size| *size > away as f32 * budget.least);
             if seen > 0 {
-                self.draws[(away > WHOLE) as usize].push(s.first..s.first + seen as u32);
+                let draws = &mut self.draws[(away > WHOLE) as usize];
+                if let Some(last) = draws.last_mut().filter(|r| r.end==s.first) {
+                    last.end += seen as u32;
+                } else {
+                    draws.push(s.first..s.first+seen as u32);
+                }
             }
         }
     }

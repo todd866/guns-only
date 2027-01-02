@@ -48,6 +48,7 @@ struct Snap {
     gear_down: bool,
     camera_fwd: [i64; 3],
     seat: bool,
+    helicopter: Option<[i64; 7]>,
     overlay_strokes: usize,
 }
 
@@ -65,6 +66,8 @@ fn snap(app: &App) -> Snap {
         gear_down: f.player.surfaces.gear > 0.01,
         camera_fwd: [q(fwd.x), q(fwd.y), q(fwd.z)],
         seat: matches!(drawn.seat, guns_render::Seat::Cockpit),
+        // It stands on its wheels at first, and only leans on them a little.
+        helicopter: app.helicopter().map(|h| (h.flight.helo.att, h.flight.helo.pos)).map(|(a, p)| [a.x, a.y, a.z, a.w, p.x, p.y, p.z].map(|v| (v * 1e9).round() as i64)),
         overlay_strokes: app.overlay((1920, 1080)).mark(),
     }
 }
@@ -136,7 +139,7 @@ fn pad_slot_does_something(make: &dyn Fn() -> App, slot: PadSlot) -> bool {
 fn remote_slot_does_something(make: &dyn Fn() -> App, slot: RemoteSlot) -> bool {
     let run = |probe: DeviceInput| {
         let mut app = make();
-        let mut t = 1.0;
+        let mut t = 14.0;
         let idle = DeviceInput { device: Device::Remote as u32, ..Default::default() };
         for _ in 0..10 {
             t += 1.0 / 60.0;
@@ -230,6 +233,15 @@ fn helicopter_picture_matches_real_bindings_both_ways() {
         assert_ne!(shown & used.bit(), 0, "Helicopter picture missing active slot {used:?}");
     }
     // And on Remote, every slot in Part::Helicopter matches real input.
+    // On the ground there is nothing to go down to, and while it still climbs down is the same as nothing for a moment.
+    let make = || {
+        let mut app = make();
+        for i in 0..60 * 14 {
+            let buttons = if i < 60 * 3 { button::CLICK } else { 0 };
+            app.advance(f64::from(i) / 60.0, &DeviceInput { device: Device::Remote as u32, buttons, ..Default::default() });
+        }
+        app
+    };
     let mut app = make();
     app.advance(1.0, &DeviceInput { device: Device::Remote as u32, ..Default::default() });
     let mapped = app.diagram_mapped();
@@ -298,6 +310,32 @@ fn picture_switches_hardware_fades_and_returns() {
     step_all(&mut app, &[pad(eight_bit_do, DeviceInput { buttons: button::MENU, pressed: button::MENU, ..Default::default() })], 1);
     assert_eq!(app.page(), Page::Paused);
     assert_eq!(app.diagram_view().alpha, 1.0, "pausing brings controller picture back");
+}
+
+/// A mode's controls are drawn the first time it is ever used. Whoever has seen them is not shown them again, today or on
+/// another day, until they ask.
+#[test]
+fn what_has_been_shown_is_not_shown_again() {
+    let mut app = new_app("flying stick\nview cockpit");
+    let mut t = 1.0;
+    let mut step = |app: &mut App, input: DeviceInput, frames: u32| {
+        for _ in 0..frames {
+            t += 1.0 / 60.0;
+            app.advance_all(t, &[pad(10, input)]);
+        }
+        app.diagram_view().alpha
+    };
+    app.fly_to(Go::About, &DeviceInput::default());
+    assert_eq!(step(&mut app, DeviceInput::default(), 10), 1.0, "the first time it is drawn");
+    step(&mut app, DeviceInput { left: [0.5, 0.0], ..Default::default() }, 30);
+    assert_eq!(step(&mut app, DeviceInput::default(), 60 * 18), 0.0);
+    let saved = app.unsaved().expect("what is known is kept");
+    app.fly_to(Go::About, &DeviceInput::default());
+    assert_eq!(step(&mut app, DeviceInput::default(), 10), 0.0, "the second time it is not");
+    let mut later = new_app(&saved);
+    later.fly_to(Go::About, &DeviceInput::default());
+    assert_eq!(step(&mut later, DeviceInput::default(), 10), 0.0, "nor on another day");
+    assert_eq!(step(&mut later, DeviceInput { buttons: button::L3, pressed: button::L3, ..Default::default() }, 1), 1.0, "asked for, it is");
 }
 
 /// In a fight he looks at the other jet. The controller is drawn when he asks for it, and while the game is paused.

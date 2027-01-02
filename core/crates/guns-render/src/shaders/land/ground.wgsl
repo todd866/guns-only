@@ -342,6 +342,34 @@ const snow_country = array<f32,64>(
 
 fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.0 - 1.0; }
 
+// A vehicle aisle through the portal bends towards the parked row. The
+// smaller trail crosses the aisle from the cars to the foot of the stairs.
+fn ski_lot(p: vec2f, wide: f32, snow: vec3f) -> vec3f {
+  let grain = textureSampleLevel(strokes,repeats,p/23.,log2(max(wide*22.,1.))).rg;
+  let fine = textureSampleLevel(strokes,repeats,p/2.4,log2(max(wide*180.,1.))).rg;
+  let ragged = 0.74*grain.x+0.26*fine.g;
+  let edge = 1.-smoothstep(20.,23.,max(abs(p.x),abs(p.y+9.))+ragged);
+  let bend = length(vec2f(max(p.x+9.,0.),min(p.y+10.,0.)))-9.;
+  let across = abs(bend+0.55*(grain.y-0.5));
+  let lane = 1.-smoothstep(2.5,3.8,across+ragged);
+  let wheel = abs(across-1.65);
+  let tracks = tyre_path(wheel,grain.r)*(1.-smoothstep(0.15,0.65,wide));
+  let packed = packed_snow(grain.g,ragged,1.);
+  let road = packed*(0.78+0.27*ragged-tracks*(0.31+0.21*fine.r));
+  let tread = vec2f(5.1,-42.4);
+  let walk = p-tread;
+  let axis = normalize(vec2f(-18.,13.));
+  let along = clamp(dot(walk,axis),0.,22.);
+  let spur = vec2f(0.6,42.);
+  let to_truck = walk-spur*clamp(dot(walk,spur)/dot(spur,spur),0.,1.);
+  let dist = min(length(walk-along*axis),length(to_truck));
+  let path = 1.-smoothstep(0.55,1.4,dist+0.69*(fine.x-0.5)+0.65*(ragged-0.5));
+  let prints = chance(mixed(vec2i(floor(walk*vec2f(4.,3.))),734u));
+  let feet = 0.65+0.24*fine.y+0.25*(prints-0.5)*(1.-smoothstep(0.05,0.27,wide));
+  let lot = mix(snow,road,edge*lane);
+  return mix(snow,mix(lot,packed*feet,path),winter_at(p+vec2f(2054.,-39128.))*(1.-smoothstep(0.4,1.6,wide)));
+}
+
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let away = length(in.p);
   let v = in.p / away;
@@ -412,6 +440,10 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
     let fade = 1.-smoothstep(0.6,3.,wide);
     albedo = mix(albedo,trail.rgb,fade);
     dirt_bump += q/max(length(q),0.01)*trail.a*fade;
+  }
+  let lot = place-vec2f(2054.,-39128.);
+  if (NORTHERN && all(abs(lot+vec2f(0.,15.))<vec2f(25.,31.)) && wide<1.6) {
+    albedo = ski_lot(lot,wide,albedo);
   }
   albedo = mix(albedo, paved.rgb, paved.a);
   let smooth_ground = 1.0 - paved.a;

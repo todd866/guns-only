@@ -136,7 +136,7 @@
 # ---- The hover practice, on a controller or on keys ----
 # The real aircraft: one control at a time, with the instructor on the rest, then all four.
 [practice.lever] INSTRUCTOR
- | I have the cyclic and the pedals. You have the lever: raise it slowly to ten feet.
+ | I have the stick and the pedals. You have the lever: raise it slowly to ten feet.
 [practice.lever.hint] INSTRUCTOR
  | A little at a time, and stop when the wheels are ten feet up.
 [practice.high] INSTRUCTOR
@@ -146,13 +146,13 @@
 [practice.lever.done] INSTRUCTOR
  | Hold it there.
 [practice.pedals] INSTRUCTOR
- | Now you have the pedals. I have the cyclic and the lever.
+ | Now you have the pedals. I have the stick and the lever.
 [practice.pedals.left] INSTRUCTOR
  | Left pedal. Turn the nose thirty degrees left.
 [practice.pedals.right] INSTRUCTOR
  | Now right pedal, thirty degrees past where you began.
 [practice.cyclic] INSTRUCTOR
- | Now the cyclic. I have the lever and the pedals.
+ | Now the stick. I have the lever and the pedals.
 [practice.cyclic.right] INSTRUCTOR
  | Move one square to the right and stop over it.
 [practice.cyclic.gentle] INSTRUCTOR

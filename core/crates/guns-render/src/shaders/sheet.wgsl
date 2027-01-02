@@ -1,6 +1,6 @@
 // Apply the very same display programs to the model's texture rectangles.
 // The atlas is stored top row first. The flight deck uses the same convention.
-@group(0) @binding(0) var<uniform> panel: array<vec4f,7>;
+@group(0) @binding(0) var<uniform> panel: array<vec4f,8>;
 
 struct Page {
   @builtin(position) position: vec4f,
@@ -19,7 +19,7 @@ struct Page {
     let uv = (p.uv-face.xy)/face.zw;
     if (all(uv>=vec2f(0.0)) && all(uv<vec2f(1.0))) {
       let step = pixel/face.zw;
-      return vec4f(flight_display(uv,i,max(step.x,step.y),panel[3].xyz,panel[0],panel[1],panel[2],panel[4],panel[5],panel[6]),1.0);
+      return vec4f(flight_display(uv,i,max(step.x,step.y),panel[3].xyz,panel[0],panel[1],panel[2],panel[4],panel[5],panel[6],panel[7]),1.0);
     }
   }
   return vec4f(0.0,0.0,0.0,1.0);

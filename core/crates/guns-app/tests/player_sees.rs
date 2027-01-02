@@ -192,6 +192,39 @@ fn the_forward_glass_and_air_data_fit_through_a_roll_and_pull() {
         }
     }
 }
+
+/// A call that names a speed is no use to somebody who cannot see how fast they go, whatever they have been taught so far.
+#[test]
+fn whoever_is_told_a_speed_to_lift_at_sees_their_own() {
+    let call = guns_app::words::shown("ROTATE AT").into_owned();
+    for view in ["cockpit", "chase"] {
+        for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
+            let size = if device == Device::Touch { (844, 390) } else { (1920, 1080) };
+            let mut input = DeviceInput { device: device as u32, ..Default::default() };
+            match device {
+                Device::Keyboard => input.keys = key::W,
+                Device::Pad => (input.pads, input.triggers) = (1, [0.0, 1.0]),
+                _ => {}
+            }
+            let mut app = App::new(Box::new(country("world")), format!("begun yes\nview {view}\n").as_bytes(), false);
+            app.set_shape(size);
+            app.advance(0.0, &DeviceInput { device: device as u32, ..Default::default() });
+            app.fly_to(Go::TakeOff, &DeviceInput { device: device as u32, ..Default::default() });
+            let mut told = 0;
+            for i in 1..30 * 60 {
+                app.advance(f64::from(i) / 60.0, &input);
+                if i % 30 != 0 { continue; }
+                let seen = words_of(&app.overlay(size));
+                if !seen.iter().any(|w| w.starts_with(&call)) { continue; }
+                let speed = format!("{:.0}", guns_core::units::to_kt(app.scene().frame.player.cas));
+                assert!(seen.contains(&speed), "{view} {device:?}: told when to lift, and not that it goes {speed}: {seen:?}");
+                told += 1;
+            }
+            assert!(told > 2 || matches!(device, Device::Remote | Device::Touch), "{view} {device:?}: told {told} times");
+        }
+    }
+}
+
 /// Every other thing there is to do, for its first half minute with somebody's hands on it, and the pause over it.
 #[test]
 fn every_activity_can_be_read() {
@@ -223,6 +256,44 @@ fn every_activity_can_be_read() {
     }
     for (what, times) in &found { println!("{times:5} {what}"); }
     assert!(found.is_empty(), "{} things cannot be read", found.len());
+}
+
+/// Whoever has played before is not told how to move, look, go or stop, in anything there is to do, until they ask for it or the
+/// flight is a lesson. A button may still stand beside what it does here and now: a door, a hook, a sign to the crew.
+#[test]
+fn whoever_knows_the_controls_is_not_told_them() {
+    let lands = [country("world"), alaska()];
+    let known = format!("begun yes\nsat jet trainer helicopter pilot hoist lead two back ramp wheels wing\ndrive-lessons 127 127\nknows {0} {0} {0} {0}\n", u32::MAX);
+    let moves = ["L STICK", "R STICK", "STICK", "RING", "WASD", "W A S D", "W", "S", "A D", "ARROWS", "RT", "LT", "SELECT: CONTROLS",
+        "TAB: CONTROLS", "BACK: MENU", "HOLD TO FOLLOW ARROW"].map(guns_app::words::shown);
+    let mut found = BTreeMap::<String, u32>::new();
+    for device in [Device::Pad, Device::Keyboard, Device::Remote] {
+        for go in Go::all().filter(|go| *go != Go::Day) {
+            let word = go.word().unwrap_or("?");
+            if word.contains("-school-") || matches!(go, Go::First | Go::Still) { continue; }
+            let land = lands.iter().find(|l| guns_app::Land::map(*l) == go.map()).unwrap().clone();
+            let mut app = App::new(Box::new(land), known.as_bytes(), false);
+            app.set_shape((1920, 1080));
+            app.advance(0.0, &hands(device, 8.0));
+            app.fly_to(go, &hands(device, 8.0));
+            for craft in Craft::LATER { app.arrives(craft, true); }
+            for frame in 1..1500 {
+                let t = f64::from(frame) / 60.0;
+                // A foot on the pedal: whoever pushes at everything else is told where it is.
+                let mut input = hands(device, t);
+                if device == Device::Pad { input.triggers[1] = 0.7 }
+                app.advance(t, &input);
+                if frame % 60 != 0 || app.page() != Page::Flying { continue; }
+                let o = app.overlay((1920, 1080));
+                for (n, (text, _)) in o.labels().iter().enumerate().filter(|(_, (text, _))| moves.iter().any(|m| m == text)) {
+                    let what = o.labels().get(n + 1).map_or("", |(t, _)| t.as_str());
+                    *found.entry(format!("{word} {device:?}: {text} {what}")).or_default() += 1;
+                }
+            }
+        }
+    }
+    for (what, times) in &found { println!("{times:5} {what}"); }
+    assert!(found.is_empty(), "{} controls are said to somebody who knows them", found.len());
 }
 
 /// From the cold jet to the runway behind somebody else: whatever is written on the way can be read.
@@ -433,7 +504,7 @@ fn the_tower_does_not_speak_to_the_next_flight() {
     }
 }
 
-/// What somebody new to Free Drive is shown on the way: the two caps in the corner, the strip of what is to be learned, the strip
+/// What somebody new to Free Drive is shown on the way: the two caps in the corner, GO when they sit there, the strip
 /// of cars and BACK ON THE ROAD. All of it can be read, nothing of it is cut off or over anything else that is written, and none of
 /// it is over the car. The telephone's sizes, a laptop's and a phone's, on keys, a pad, the remote and a thumb.
 #[test]
@@ -474,11 +545,14 @@ fn the_first_drive_can_be_read() {
                 look(app);
             }
         };
-        // The first pictures: the two caps in the corner, and GO, BRAKE and STEER to be learned.
+        // The first picture has the two caps in the corner and no lesson. After three seconds of nothing it says GO.
         frames(&mut app, &mut time, input, 8, &mut |_| {});
+        assert!(!words_of(&app.overlay(size)).contains(&guns_app::words::shown("GO").to_string()), "{at}: a lesson on the first picture");
+        frames(&mut app, &mut time, input, 200, &mut |_| {});
         let o = app.overlay(size);
         read_labels(&o, &at, &mut found);
-        for word in ["GO", "BRAKE", "STEER", "CAR", "MAP"] {
+        // With the remote the car goes by itself, and there is nothing to say.
+        for &word in if device == Device::Remote { &["CAR", "MAP"][..] } else { &["GO", "CAR", "MAP"] } {
             assert!(o.labels().iter().any(|(t, _)| t.as_str() == guns_app::words::shown(word).as_ref() || t.as_str() == word), "{at}: {word} is not shown: {:?}", words_of(&o));
         }
         assert_eq!(o.labels().iter().filter(|(t, _)| t == &guns_app::words::shown("CAR")).count(), 1, "{at}: CAR is said twice");

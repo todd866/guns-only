@@ -1,6 +1,6 @@
 //! Spend spare instance slots on the closest visible cars. Leave the
 //! simulation picture untouched across cameras, shadows and repeated draws.
-use super::{BODIES, Body, KINDS, Shape, V3};
+use super::{BODIES, Body, KINDS, Shape, TIERS, V3};
 use guns_core::{Quat, v3};
 
 #[derive(Default)]
@@ -11,7 +11,7 @@ pub(super) struct Traffic {
 
 impl Traffic {
     /// `parked` are the cars in the car parks, which nobody simulates, and which of their models each is, if it can be seen.
-    pub fn prepare(&mut self, bodies: &[Body], chosen: &mut Vec<u16>, counts: &mut [u32; KINDS * 2], eye: V3, rich: bool, parked: impl Iterator<Item = (Body, u16)>) {
+    pub fn prepare(&mut self, bodies: &[Body], chosen: &mut Vec<u16>, counts: &mut [u32; KINDS * TIERS], eye: V3, rich: bool, parked: impl Iterator<Item = (Body, u16)>) {
         self.parts.clear();
         self.candidates.clear();
         let space = BODIES.saturating_sub(counts.iter().sum::<u32>() as usize);
@@ -46,7 +46,7 @@ impl Traffic {
                 break;
             }
             counts[chosen[i] as usize] -= 1;
-            chosen[i] = (Shape::Saloon as u16) * 2;
+            chosen[i] = (Shape::Saloon as u16) * TIERS as u16;
             counts[chosen[i] as usize] += 1;
             self.parts.push(Body { shape: Shape::SaloonTrim, ..car });
             self.parts.push(Body { shape: Shape::SaloonGlass, ..car });
@@ -76,7 +76,7 @@ impl Traffic {
             }
         }
         for b in &self.parts[stood..] {
-            let batch = b.shape as usize * 2;
+            let batch = b.shape as usize * TIERS;
             chosen.push(batch as u16);
             counts[batch] += 1;
         }
@@ -103,23 +103,23 @@ mod tests {
     fn near_cars_are_complete_or_keep_the_original_slot() {
         let mut traffic = Traffic::default();
         let cars = [car(20.), car(8.), car(1.), car(90.)];
-        let base = Shape::Car as usize * 2;
+        let base = Shape::Car as usize * TIERS;
         for room in [6, 5, 12, 0, 6] {
-            let mut batches = [0; KINDS * 2];
+            let mut batches = [0; KINDS * TIERS];
             batches[base] = 3;
-            batches[Shape::Bus as usize * 2] = (BODIES - 3 - room) as u32;
+            batches[Shape::Bus as usize * TIERS] = (BODIES - 3 - room) as u32;
             let mut chosen = vec![base as u16; cars.len()];
             chosen[2] = u16::MAX;
             traffic.prepare(&cars, &mut chosen, &mut batches, V3::ZERO, true, core::iter::empty());
             let detailed = room / 6;
             assert_eq!(traffic.parts.len(), 6 * detailed);
             assert_eq!(chosen.len(), cars.len() + traffic.parts.len());
-            assert_eq!(chosen[1] == Shape::Saloon as u16 * 2, room >= 6);
-            assert_eq!(chosen[0] == Shape::Saloon as u16 * 2, room >= 12);
+            assert_eq!(chosen[1] == Shape::Saloon as u16 * TIERS as u16, room >= 6);
+            assert_eq!(chosen[0] == Shape::Saloon as u16 * TIERS as u16, room >= 12);
             assert_eq!(chosen[2], u16::MAX);
             assert_eq!(chosen[3], base as u16);
             assert_eq!(batches.iter().sum::<u32>() as usize, BODIES - room + 6 * detailed);
-            assert_eq!(batches[Shape::SaloonWheel as usize * 2], 4 * detailed as u32);
+            assert_eq!(batches[Shape::SaloonWheel as usize * TIERS], 4 * detailed as u32);
         }
     }
 
@@ -129,10 +129,10 @@ mod tests {
         b.pose[1] = 1.;
         let mut traffic = Traffic::default();
         for room in [7, 6] {
-            let mut batches = [0; KINDS * 2];
-            let base = Shape::Car as usize * 2;
+            let mut batches = [0; KINDS * TIERS];
+            let base = Shape::Car as usize * TIERS;
             batches[base] = 1;
-            batches[Shape::Bus as usize * 2] = (BODIES - 1 - room) as u32;
+            batches[Shape::Bus as usize * TIERS] = (BODIES - 1 - room) as u32;
             traffic.prepare(&[b], &mut vec![base as u16], &mut batches, V3::ZERO, true, core::iter::empty());
             if room == 6 {
                 assert!(traffic.parts.is_empty());
@@ -151,8 +151,8 @@ mod tests {
         let mut b = car(0.);
         b.turn = Quat::from_heading_pitch_bank(1.4, 0.08, -0.12);
         for eye in [V3::ZERO, V3::FORWARD * 80., V3::RIGHT * 5.] {
-            let mut batches = [0; KINDS * 2];
-            let base = Shape::Car as usize * 2;
+            let mut batches = [0; KINDS * TIERS];
+            let base = Shape::Car as usize * TIERS;
             batches[base] = 1;
             traffic.prepare(&[b], &mut vec![base as u16], &mut batches, eye, false, core::iter::empty());
             if eye.z > 54. {

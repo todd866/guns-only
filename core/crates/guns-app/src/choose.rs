@@ -329,6 +329,7 @@ fn craft_name(craft: Craft) -> &'static str {
         Craft::Heron => "HELICOPTER",
         Craft::Gunship => crate::words::TANDEM,
         Craft::Cub => "SMALL AEROPLANE",
+        Craft::Pickup => "PICKUP",
     }
 }
 /// What the player is in. Not everything is an aircraft that somebody flies.

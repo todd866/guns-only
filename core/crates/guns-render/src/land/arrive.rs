@@ -110,7 +110,15 @@ impl Prepared {
 
     /// Put the map's roads and towns on it: the files `Map::roads` and `Map::towns`.
     pub fn lay(&self, [roads, towns]: [&[u8]; 2]) -> Result<Laid, LandError> {
-        Ok(Laid::new(&self.ground, &Roads::read(roads)?, &Towns::read(towns)?))
+        let half = self.baked.near.iter().position(|(side, _)| *side == plants::SIDE).unwrap_or(0);
+        let channel = plants::tint_channel(self.ground.map());
+        let soil = Soil {
+            green: self.baked.near[half].1.iter().map(|t| t[channel]).collect(),
+            wet: plants::wet(&self.baked.cover[0].1).collect(),
+            cover: self.baked.cover[half].1.clone(),
+            kinds: self.baked.kinds[0].1.clone(),
+        };
+        Ok(Laid::new_with_soil(&self.ground, Some(&soil), &Roads::read(roads)?, &Towns::read(towns)?))
     }
 
     /// Everything as plain bytes, for [`Arrival::give`].
@@ -155,11 +163,21 @@ pub fn hand_over(world: &[u8], built: Option<[&[u8]; 2]>, sun: V3, mut give: imp
     let first = |picture: usize| pictures[..picture].iter().map(|p| p.3).sum::<usize>();
     // The largest first, while there is nothing else.
     let [cover, kinds] = bake::cover_land(&pack)?;
+    let soil_cover = built.map(|_| {
+        let half = cover.iter().position(|(side, _)| *side == plants::SIDE).unwrap_or(0);
+        (plants::wet(&cover[0].1).collect::<Vec<_>>(), cover[half].1.clone(), kinds[0].1.clone())
+    });
     all(give, first(3), cover);
     all(give, first(7), kinds);
     let ground = Ground::read(&pack)?;
     let coarser = bake::coarser_near_heights(&pack)?;
-    all(give, first(2), bake::near_land(&pack, &ground, &coarser[0].1)?);
+    let near = bake::near_land(&pack, &ground, &coarser[0].1)?;
+    let soil = soil_cover.map(|(wet, cover, kinds)| {
+        let half = near.iter().position(|(side, _)| *side == plants::SIDE).unwrap_or(0);
+        let channel = plants::tint_channel(pack.map());
+        Soil { green: near[half].1.iter().map(|t| t[channel]).collect(), wet, cover, kinds }
+    });
+    all(give, first(2), near);
     give(first(0), bytemuck::cast_slice(&ground.near));
     let outlook = bake::outlook(&coarser[1].1, pack.map());
     all(give, first(0) + 1, coarser);
@@ -181,7 +199,7 @@ pub fn hand_over(world: &[u8], built: Option<[&[u8]; 2]>, sun: V3, mut give: imp
     alone.iter().enumerate().for_each(|(i, bytes)| give(count + i, bytes));
     if let Some([roads, towns]) = built {
         drop((outlook, shade));
-        let laid = Laid::new(&ground, &Roads::read(roads)?, &Towns::read(towns)?);
+        let laid = Laid::new_with_soil(&ground, soil.as_ref(), &Roads::read(roads)?, &Towns::read(towns)?);
         laid.columns().iter().enumerate().for_each(|(i, bytes)| give(count + 5 + i, bytes));
     }
     Ok(())

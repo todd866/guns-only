@@ -21,6 +21,7 @@ mod navigation;
 mod places;
 mod plough;
 mod yard;
+pub(crate) mod skibase;
 mod sled;
 mod bowl;
 pub mod explore;
@@ -37,6 +38,7 @@ mod stamps;
 pub mod stages;
 pub mod strip;
 pub mod karting;
+pub mod jumps;
 pub mod rough;
 pub mod supplies;
 #[allow(clippy::disallowed_methods)]
@@ -214,8 +216,9 @@ fn note(doing: &mut [bool; 7], pressed: &mut bool, input: &DeviceInput, view: bo
     doing[Lesson::Car as usize] |= car;
     doing[Lesson::Map as usize] |= map;
     doing[Lesson::Horn as usize] |= horn;
+    // A thumb that only rests on the remote has pressed nothing.
     *pressed |= input.pressed | input.keys_pressed | input.buttons | input.keys != 0 || input.triggers[0] > 0.1 || input.triggers[1] > 0.1
-        || input.left[0].abs() > 0.2 || input.left[1].abs() > 0.2 || input.touching != 0;
+        || input.left[0].abs() > 0.2 || input.left[1].abs() > 0.2;
 }
 
 /// A second player driving alongside in split screen.
@@ -462,11 +465,11 @@ impl Companion {
     #[cfg(test)]
     fn tick(&mut self, land:&dyn Land, country:Option<&dyn Country>, solids:&[Solid], taken:&[[f64;2]],
             (time,lead):(f64,&Trail), sky:DriveSky) {
-        self.drive(land,country,solids,taken,(time,lead,&plough::Snow::default()),sky);
+        self.drive(land,country,solids,taken,(time,lead,&plough::Snow::default(),&jumps::Jumps::default()),sky);
     }
 
     fn drive(&mut self, land:&dyn Land, country:Option<&dyn Country>, solids:&[Solid], taken:&[[f64;2]],
-             (time,lead,job):(f64,&Trail,&plough::Snow), sky:DriveSky) {
+             (time,lead,job,jumps):(f64,&Trail,&plough::Snow,&jumps::Jumps), sky:DriveSky) {
         let (snow,wet) = road_weather(sky, self.car.pos, country);
         if let Some(mut person) = self.walk.person {
             self.near.look(person.pos, land);
@@ -487,13 +490,14 @@ impl Companion {
         }
         let mut pedals = self.hands.driving(&self.car,self.device,self.which);
         if *land.map() == maps::ALASKA { rough::assist(&self.car,&mut pedals,self.hands.gentle); }
+        jumps.assist(&self.car, &mut pedals, self.hands.gentle);
         self.learn(&pedals, country, self.near.paved_here([self.car.pos.x, self.car.pos.z], land), DT);
         self.near.look(self.car.pos, land);
         let (near, high) = (&self.near, self.car.floor().y);
         let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
         let packed = |p| self.trail.packed(p,time).max(lead.packed(p,time));
         self.car.step_on(&pedals, &|x, z| {
-            let patch=near.driven_patch([x,z],high,land,country,packed,snow);
+            let patch = jumps.patch(x, z, snow, near.driven_patch([x, z], high, land, country, packed, snow));
             if self.which==Which::Snowmobile {
                 return contact(guns_flight::car::sled::surface(patch,snow,speed),wet,speed,[x,z])
             }
@@ -533,7 +537,9 @@ impl Companion {
         // The brake counts while the car is moving or only just beginning to go back: a car brought to a stop has been braked.
         let [go, brake] = [pedals.go > 0.2, speed > -0.5 && (pedals.go < -0.2 || pedals.brake > 0.3)];
         let doing = [go, brake, steer, self.doing[3], self.doing[4], self.doing[5], self.doing[6]];
-        self.lessons.watch(doing, self.pressed, self.device, dt);
+        // Nobody is told about a pedal in the middle of a jump.
+        let busy = self.cars.shown() || self.stuck.line() || self.car.wheels.iter().all(|w| w.load <= 0.0);
+        self.lessons.watch(&lessons::Doing { what: doing, pressed: self.pressed, speed, busy }, self.device, dt);
         (self.doing, self.pressed) = ([false; 7], false);
         let cover = country.map(|c| c.cover(self.car.pos.x, self.car.pos.z));
         self.stuck.watch(
@@ -741,7 +747,7 @@ fn road_film_follows_loaded_tyres_and_stays_off_the_glass() {
         (Which::Buggy, Shape::HarePanels), (Which::Flux, Shape::HarePanels),
     ] {
         let car = Car::new(which.make(), [0.;2], 0., 0.);
-        let shell = |wear| car_bodies(which, &Pose::of(&car), false, true, None, &car, Finish { wear, buggy: SUNSET });
+        let shell = |wear| car_bodies(which, &Pose::of(&car), false, true, None, &car, Finish { wear, buggy: SUNSET, textured_cab: false });
         let dirty = shell(0.7);
         assert!(dirty.iter().any(|b| b.shape == tail && b.pose[1] == 0.7));
         for (a, b) in dirty.iter().zip(shell(0.)) {
@@ -759,7 +765,7 @@ fn pickup_tyres_keep_the_patch_under_load_and_release_in_flight() {
     let car = Car::new(which.make(), [0.;2], 0., 0.);
     let mut p = Pose::of(&car);
     p.loads = [0., 2750., 5500., 50_000.];
-    let parts = car_bodies(which, &p, false, true, None, &car, Finish { wear: 0., buggy: SUNSET });
+    let parts = car_bodies(which, &p, false, true, None, &car, Finish { wear: 0., buggy: SUNSET, textured_cab: false });
     let wheels: Vec<_> = parts.iter().filter(|part| part.shape == Shape::TrailWheel).collect();
     assert_eq!(wheels.len(),4);
     for (i, wheel) in wheels.iter().enumerate() {
@@ -779,7 +785,7 @@ fn pickup_reverse_is_independent_of_dirt_and_the_brake_pedal() {
     for (occupied, reverse, brake) in [(true,false,1.), (true,true,0.), (true,true,1.), (false,true,0.)] {
         car.pressure = brake;
         let parts = car_bodies(which, &Pose::of(&car), false, occupied, Some((&motor, reverse)), &car,
-            Finish { wear: 0.4, buggy: SUNSET });
+            Finish { wear: 0.4, buggy: SUNSET, textured_cab: false });
         let bed = parts.iter().find(|part| part.shape == Shape::TruckBed).unwrap();
         assert_eq!(bed.pose[0] > 0., occupied && reverse);
         assert_eq!(bed.pose[1], 0.4);
@@ -913,7 +919,7 @@ fn road_car_clock_faces_clear_the_rim_and_hub_from_the_drivers_eye() {
     }
 }
 
-struct Finish { wear: f32, buggy: [f32; 3] }
+struct Finish { wear: f32, buggy: [f32; 3], textured_cab: bool }
 
 const SUNSET: [f32; 3] = [0.94, 0.19, 0.019];
 const GLACIER: [f32; 3] = [0.012, 0.42, 0.83];
@@ -954,7 +960,8 @@ fn rain_screen_only_for_the_wet_driver_and_wraps_on_simulation_time() {
 }
 
 fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Option<(&Motor, bool)>, car: &Car, finish: Finish) -> Vec<Body> {
-    let Finish { wear, buggy } = finish;
+    let Finish { wear, buggy, textured_cab } = finish;
+    let truck_glb_inside = which == Which::Truck && inside && textured_cab;
     if which==Which::Snowmobile { return sled::bodies(p,car,inside,occupied,buggy) }
     let body = |shape, at: V3, turn: Quat, tint| Body { shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: p.vel };
     let place = |right: f64, up: f64, ahead: f64| p.floor + p.att.rotate(v3(right, up, ahead));
@@ -1003,7 +1010,8 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
                 all.push(part);
             }
             if !inside { all.push(body(Shape::TruckFittings, p.floor, p.att, WHITE)); }
-            all.push(body(if inside { Shape::TruckCab } else { Shape::TruckGlass }, p.floor, p.att, WHITE));
+            let within = if truck_glb_inside { Shape::TruckMirror } else if inside { Shape::TruckCab } else { Shape::TruckGlass };
+            all.push(body(within, p.floor, p.att, WHITE));
             (place(-0.40, 1.122, 0.34), 24.0)
         }
         Which::Rally => {
@@ -1102,7 +1110,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
     let mut wheel = body(rim, hand, grip, WHITE);
     if which == Which::Kart { wheel.scale = 0.72; }
     let reach = if works { 0.186 } else { 0.19 } * f64::from(wheel.scale);
-    all.push(wheel);
+    if !truck_glb_inside { all.push(wheel); }
     if occupied {
         let seat = match which {
             Which::Plough => place(-0.52,1.61,1.14),
@@ -1165,7 +1173,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
             all.push(driver);
         }
     }
-    if occupied && inside && let Some((motor, reverse)) = motor {
+    if occupied && inside && !truck_glb_inside && let Some((motor, reverse)) = motor {
         let gears = gears(which);
         let dash = match which {
             Which::Plough => v3(-0.16,1.17,1.57),
@@ -1387,7 +1395,11 @@ pub struct Wheels {
     world: Option<OpenWorld>,
     /// The rally stages as places, and who is in one.
     pub(crate) stages: stages::Stages,
+    pub(crate) jumps: jumps::Jumps,
+    /// What whoever joins as the second driver has learned on other days.
+    pub(crate) second_knows: u8,
     strip: strip::Strip,
+    ski_bases: Vec<skibase::Stop>,
     track: Option<Box<karting::Track>>,
     pickup: Option<pickup::Pickup>,
     /// The jet he came in, where it was parked.
@@ -1478,6 +1490,7 @@ impl Wheels {
             w.explore.events.records=s.roadside;
             w.explore.events.stamps.bits=s.stamps;
             w.lessons = lessons::Lessons::saved(s.lessons);
+            w.second_knows = s.second_lessons;
         }
         // The pictures of the cars are made before anybody asks for them.
         cars::keep_all();
@@ -1488,6 +1501,10 @@ impl Wheels {
         if !pacific && *land.map() == maps::ALASKA {
             w.strip = strip::Strip::lay(land);
             w.track = Some(Box::new(karting::Track::lay(land)));
+            w.jumps = jumps::Jumps::lay(land);
+            if let Some(s) = saved.filter(|s| s.has_saved) {
+                w.jumps.records = s.jumps;
+            }
             w.snow_job=plough::Snow::lay(land);
             if let Some(s)=saved {
                 w.snow_job.star=s.plough_star;
@@ -1523,6 +1540,7 @@ impl Wheels {
                 }
             }
             w.roadside.extend(bowl::furniture());
+            w.ski_bases = skibase::furniture(land,&mut w.roadside);
             w.parked.extend_from_slice(&w.roadside);
         }
         // Park alternative vehicles at the Elmendorf ramp so walking up to them there always works too.
@@ -1629,7 +1647,10 @@ impl Wheels {
             radio: DriveRadio::default(),
             world: None,
             stages: stages::Stages::default(),
+            jumps: jumps::Jumps::default(),
+            second_knows: 0,
             strip: strip::Strip::default(),
+            ski_bases:Vec::new(),
             track: None,
         }
     }
@@ -1910,7 +1931,9 @@ impl Wheels {
         DriveSave {
             sled_stars:[self.sled_star(0),self.sled_star(1)],
             plough:self.cars.plough, plough_star:self.snow_job.star, snow_cuts:self.snow_job.cuts(),
+            jumps:self.jumps.records,
             charge:self.car.charge, level, lessons:self.lessons.done, stages:self.stages.records.clone(),
+            second_lessons:self.second_knows | self.companion().map_or(0, |c| c.lessons.done),
             ..DriveSave::capture(at,heading,self.which,self.wear,self.sky,&self.radio,&self.explore)
         }
     }
@@ -1923,9 +1946,11 @@ impl Wheels {
             None => [self.car.pos.x, self.car.pos.z],
         };
         let moved = sq(cur[0] - w.saved_at[0]) + sq(cur[1] - w.saved_at[1]) > 20.0 * 20.0;
-        if !(w.save_dirty || self.explore.dirty || moved || self.lessons.learned(w.saved_lessons)) {
+        let second = self.second_knows | w.companion.as_ref().map_or(0, |c| c.lessons.done);
+        if !(w.save_dirty || self.explore.dirty || moved || self.lessons.learned(w.saved_lessons) || second != self.second_knows) {
             return None;
         }
+        self.second_knows = second;
         w.saved_lessons = self.lessons.done;
         w.saved_at = cur;
         w.save_dirty = false;
@@ -1967,6 +1992,14 @@ impl Wheels {
 
     pub fn companion(&self) -> Option<&Companion> {
         self.world.as_ref().and_then(|w| w.companion.as_deref())
+    }
+
+    pub fn companion_mut(&mut self) -> Option<&mut Companion> {
+        self.world.as_mut().and_then(|w| w.companion.as_deref_mut())
+    }
+
+    pub fn jumps_result(&self, pane: usize) -> Option<(usize, u32)> {
+        self.jumps.drivers.get(pane)?.result.map(|(id, m, _)| (id, m))
     }
 
     pub(crate) fn set_pads(&mut self, pads: [crate::couch::LocalPad; 2]) {
@@ -2071,6 +2104,7 @@ impl Wheels {
                 .chain(self.world.iter().flat_map(|world| world.fleet.iter().map(Parked::solid))).collect();
             comp.walk.leave(&comp.car, &comp.near, &obstacles, land);
         }
+        comp.lessons = lessons::Lessons::saved(self.second_knows);
         if let Some(w) = &mut self.world {
             w.companion = Some(Box::new(comp));
             w.cut = true;
@@ -2132,6 +2166,7 @@ impl Wheels {
             out = highway::roadside_bodies(eye, land);
             out.extend(self.explore.bodies(eye, land));
             out.extend(doors::bodies(eye, land));
+            for stop in &self.ski_bases { stop.draw(self,eye,land,&mut out); }
             self.explore.events.markers(eye,land,&mut out);
         } else if *land.map() != maps::PACIFIC { return out; }
         else if let Some(built) = land.built() {
@@ -2149,6 +2184,7 @@ impl Wheels {
                 self.snow_job.draw(eye,land,&drivers,&mut out);
             }
             self.bowl_scene(eye,land,&mut out);
+            self.jumps.draw(eye,self.sky.snowy(),&mut out);
             rough::draw(eye,land,self.sky.road_weather(eye).0 as f32,&mut out);
             out.extend(stages::confetti(self, eye));
         }
@@ -2275,7 +2311,7 @@ impl Wheels {
         }
     }
 
-    fn get_out(&mut self, land: &dyn Land) {
+    pub fn get_out(&mut self, land: &dyn Land) {
         let Some(w) = &mut self.world else { return };
         w.walk.leave(&self.car, &self.near, &self.parked, land);
         w.cut = true;
@@ -2777,7 +2813,7 @@ impl Wheels {
             let solids: Vec<_> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid))
                 .chain([car_solid(&self.car)]).collect();
             if let Some(c) = &mut w.companion {
-                c.drive(land, country, &solids, &w.taken, (self.time,&self.trail,&self.snow_job), self.sky);
+                c.drive(land, country, &solids, &w.taken, (self.time,&self.trail,&self.snow_job,&self.jumps), self.sky);
             }
             self.sky.step(DT);
             self.events_tick();
@@ -2798,6 +2834,7 @@ impl Wheels {
             solids.extend(self.strip.nearby(person.pos));
             solids.extend(karting::nearby(&self.track,person.pos));
             if self.strip.present() { solids.extend(rough::furniture(person.pos)); }
+            solids.extend(self.jumps.nearby(person.pos));
             solids.push(car_solid(&self.car));
             solids.extend(w.fleet.iter().map(Parked::solid));
             if let Some(c) = w.companion.as_deref().or_else(|| w.parked_pilot()) {
@@ -2811,8 +2848,9 @@ impl Wheels {
             let p2_at = if let Some(c) = &mut w.companion {
                 let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).chain([car_solid(&self.car)])
                     .chain(self.strip.nearby(c.position()).chain(karting::nearby(&self.track,c.position())))
-                    .chain(rough::furniture(c.position()).filter(|_| self.strip.present())).collect();
-                c.drive(land, country, &p2_solids, &w.taken, (time,&self.trail,&self.snow_job), self.sky);
+                    .chain(rough::furniture(c.position()).filter(|_| self.strip.present()))
+                    .chain(self.jumps.nearby(c.position())).collect();
+                c.drive(land, country, &p2_solids, &w.taken, (time,&self.trail,&self.snow_job,&self.jumps), self.sky);
                 Some([c.position().x, c.position().z])
             } else {
                 None
@@ -2830,6 +2868,7 @@ impl Wheels {
         self.hands.cruise = self.is_open_world();
         let mut pedals = self.hands.driving(&self.car,self.device,self.which);
         if *land.map() == maps::ALASKA { rough::assist(&self.car,&mut pedals,self.hands.gentle); }
+        self.jumps.assist(&self.car, &mut pedals, self.hands.gentle);
         self.learn(&pedals, country, self.near.paved_here([self.car.pos.x, self.car.pos.z], land), DT);
         self.go(&pedals, land, country, others);
     }
@@ -2845,7 +2884,9 @@ impl Wheels {
         // The brake counts while the car is moving or only just beginning to go back: a car brought to a stop has been braked.
         let [go, brake] = [pedals.go > 0.2, speed > -0.5 && (pedals.go < -0.2 || pedals.brake > 0.3)];
         let doing = [go, brake, steer, self.doing[3], self.doing[4], self.doing[5], self.doing[6]];
-        self.lessons.watch(doing, self.pressed, self.device, dt);
+        // Nobody is told about a pedal in the middle of a jump.
+        let busy = self.cars.shown() || self.stuck.line() || self.car.wheels.iter().all(|w| w.load <= 0.0);
+        self.lessons.watch(&lessons::Doing { what: doing, pressed: self.pressed, speed, busy }, self.device, dt);
         (self.doing, self.pressed) = ([false; 7], false);
         let cover = country.map(|c| c.cover(self.car.pos.x, self.car.pos.z));
         self.stuck.watch(
@@ -2871,6 +2912,7 @@ impl Wheels {
         standing.extend(self.strip.nearby(was));
         standing.extend(karting::nearby(&self.track,was));
         if self.strip.present() { standing.extend(rough::furniture(was)); }
+        standing.extend(self.jumps.nearby(was));
         let joined: Vec<Solid> = if standing.is_empty() { Vec::new() } else { others.iter().copied().chain(standing).collect() };
         let others = if joined.is_empty() { others } else { &joined[..] };
         self.near.look(self.car.pos, land);
@@ -2885,7 +2927,7 @@ impl Wheels {
         let packed = |p| self.trail.packed(p,self.time).max(guest.map_or(0.,|c| c.trail.packed(p,self.time)));
         let landing = self.marines.is_some();
         self.car.step_on(&pedals, &|x, z| {
-            let patch=near.driven_patch([x,z],high,land,country,packed,snow);
+            let patch = self.jumps.patch(x, z, snow, near.driven_patch([x, z], high, land, country, packed, snow));
             if self.which==Which::Snowmobile {
                 return contact(guns_flight::car::sled::surface(patch,snow,speed),wet,speed,[x,z])
             }
@@ -2910,9 +2952,9 @@ impl Wheels {
         }
         let p2_at = if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
             let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid))
-                .chain(self.strip.nearby(c.position()).chain(karting::nearby(&self.track,c.position())).chain(rough::furniture(c.position()).filter(|_| self.strip.present()))
+                .chain(self.strip.nearby(c.position()).chain(karting::nearby(&self.track,c.position())).chain(rough::furniture(c.position()).filter(|_| self.strip.present())).chain(self.jumps.nearby(c.position()))
                     .filter(|s| sq(s.at[0]-was.x)+sq(s.at[1]-was.z) >= sq(30.))).collect();
-            c.drive(land, country, &p2_solids, &w.taken, (self.time,&self.trail,&self.snow_job), self.sky);
+            c.drive(land, country, &p2_solids, &w.taken, (self.time,&self.trail,&self.snow_job,&self.jumps), self.sky);
             if c.person().is_some() {
                 run_into(&mut self.car, &car_solid(&c.car));
             } else {
@@ -3213,22 +3255,85 @@ impl Wheels {
     /// A second driver sees the occupied car, never the dashboard camera or its trails.
     pub fn exterior(&self) -> Vec<Body> {
         car_bodies(self.which, &self.shown, false, true, Some((&self.motor, self.hands.back)), &self.car,
-            Finish { wear: self.wear, buggy: SUNSET })
+            Finish { wear: self.wear, buggy: SUNSET, textured_cab: false })
+    }
+
+    /// Live pickup cab state for `pane` when seated inside `Which::Truck`.
+    pub(crate) fn cab_pose(&self, pane: usize, walking: bool, radio_freq10: f64, rain: f64, snow: bool) -> Option<guns_render::jets::CabPose> {
+        if self.marines.is_some() || self.jet_for(pane).is_some() {
+            return None;
+        }
+        let (which, inside, shown, car, motor, hands) = if pane == 1 {
+            let c = self.companion()?;
+            if c.person().is_some() {
+                return None;
+            }
+            (c.which, c.inside, &c.shown, &c.car, &c.motor, &c.hands)
+        } else {
+            if walking || self.craft().is_some() {
+                return None;
+            }
+            (self.which, self.inside, &self.shown, &self.car, &self.motor, &self.hands)
+        };
+        if which != Which::Truck || !inside {
+            return None;
+        }
+        let speed_mps = shown.vel.dot(shown.att.forward()).abs();
+        let mut h = *hands;
+        let pedals = h.pedals(car.speed());
+        let inv_mg = 1.0 / (car.make.weight * guns_core::math::G0).max(1.0);
+        let lateral_g = car.wheels.iter().map(|w| w.push.dot(car.att.right())).sum::<f64>() * inv_mg;
+        let forward_g = car.wheels.iter().map(|w| w.push.dot(car.att.forward())).sum::<f64>() * inv_mg;
+        let indicator = if shown.steer.abs() > 0.14 { shown.steer.signum() } else { 0.0 };
+        let wipers_on = rain > 0.001 || snow;
+        Some(guns_render::jets::CabPose {
+            floor: shown.floor,
+            att: shown.att,
+            eye: v3(-0.40, 1.46, -0.22),
+            wheel_lock: -9.0 * shown.steer,
+            speed_mph: (speed_mps / 0.44704).min(120.0),
+            rpm: (motor.revs * 60.0).clamp(0.0, 5000.0),
+            fuel: 0.78,
+            temp: 0.48,
+            gear: if hands.back { 0 } else { (motor.gear() as u8).clamp(1, 5) },
+            four_wd: true,
+            brake: pedals.brake.max(car.stop_lamps()).clamp(0.0, 1.0),
+            gas: car.push.clamp(0.0, 1.0),
+            clutch: motor.shift_clutch(),
+            handbrake: if pedals.handbrake { 1.0 } else { 0.0 },
+            indicator,
+            wipers_on,
+            wiper_phase: (self.time * 0.8).fract(),
+            lateral_g,
+            forward_g,
+            odometer_miles: 148_293.0 + shown.floor.flat().length() * 0.000_621_371,
+            radio_freq10,
+            time: self.time,
+        })
     }
 
     pub fn bodies_for(&self, pane: usize) -> Vec<Body> {
+        self.bodies_for_cab(pane, false)
+    }
+
+    pub(crate) fn bodies_for_cab(&self, pane: usize, textured_cab: bool) -> Vec<Body> {
         if let Some(m) = &self.marines { return m.bodies(&self.shown,self.time,pane); }
-        self.draw_cars(pane, self.is_walking(), None)
+        self.draw_cars(pane, self.is_walking(), None, textured_cab)
     }
 
     // The errand game keeps its own walker outside the open world.
-    pub(crate) fn errand_truck(&self, driving: bool) -> Vec<Body> {
-        self.draw_cars(0, !driving, None)
+    pub(crate) fn errand_truck_cab(&self, driving: bool, textured_cab: bool) -> Vec<Body> {
+        self.draw_cars(0, !driving, None, textured_cab)
     }
 
     // Only split off the partner when the chase sightline needs it.
     // Leave trails, rain, walkers and parked fleet in their usual passes.
+    #[cfg(test)]
     pub(crate) fn split_cars(&self, pane: usize, eye: V3) -> (Vec<Body>, Option<(Vec<Body>, f32)>) {
+        self.split_cars_cab(pane, eye, false)
+    }
+
+    pub(crate) fn split_cars_cab(&self, pane: usize, eye: V3, textured_cab: bool) -> (Vec<Body>, Option<(Vec<Body>, f32)>) {
         if let Some(c) = self.companion()
             && self.marines.is_none() && self.craft().is_none()
             && self.jet_for(0).is_none() && self.jet_for(1).is_none()
@@ -3241,14 +3346,14 @@ impl Wheels {
             };
             if opacity < 1. {
                 let mut partner = Vec::new();
-                let bodies = self.draw_cars(pane, false, Some(&mut partner));
+                let bodies = self.draw_cars(pane, false, Some(&mut partner), textured_cab);
                 return (bodies, Some((partner, opacity)));
             }
         }
-        (self.bodies_for(pane), None)
+        (self.bodies_for_cab(pane, textured_cab), None)
     }
 
-    fn draw_cars(&self, pane: usize, walking: bool, mut partner: Option<&mut Vec<Body>>) -> Vec<Body> {
+    fn draw_cars(&self, pane: usize, walking: bool, mut partner: Option<&mut Vec<Body>>, textured_cab: bool) -> Vec<Body> {
         let mut all: Vec<Body> = self.trail.lines(self.time).chain(self.trail.stones(self.time)).collect();
         if let Some(stand) = self.world.as_ref().and_then(|w| w.stand) { all.push(stand.body()); }
         if let Some(v) = self.world.as_ref().and_then(|w| w.vessel.as_ref()) { v.bodies(&mut all); }
@@ -3290,7 +3395,7 @@ impl Wheels {
             }
         };
         add(&mut all, 0, car_bodies(self.which, &self.shown, p1_inside, driving || self.is_fetched(), Some((&self.motor, self.hands.back)), &self.car,
-            Finish { wear: self.wear, buggy: if self.panes() == 2 { GLACIER } else { SUNSET } }));
+            Finish { wear: self.wear, buggy: if self.panes() == 2 { GLACIER } else { SUNSET }, textured_cab: textured_cab && pane == 0 }));
         if let Some(w) = &self.world {
             let rain = if self.is_open_world() { self.sky.road_weather(self.car.pos).1 } else { 0. };
             all.extend(rain_screen(self.which, &self.shown, p1_inside, rain, self.time));
@@ -3300,17 +3405,17 @@ impl Wheels {
                 all.extend(rain_screen(c.which, &c.shown, p2_inside, self.sky.road_weather(c.car.pos).1, self.time));
                 if c.person().is_some() { all.push(c.walk.shown.explorer([0.85, 0.22, 0.025])); }
                 add(&mut all, 1, car_bodies(c.which, &c.shown, p2_inside, c.person().is_none(), Some((&c.motor, c.hands.back)), &c.car,
-                    Finish { wear: c.wear, buggy: SUNSET }));
+                    Finish { wear: c.wear, buggy: SUNSET, textured_cab: textured_cab && pane == 1 }));
             }
             if let Some(c) = w.parked_pilot() {
                 all.extend(car_bodies(c.which, &c.shown, false, false, None, &c.car,
-                    Finish { wear: c.wear, buggy: SUNSET }));
+                    Finish { wear: c.wear, buggy: SUNSET, textured_cab: false }));
             }
             for p in &w.fleet {
                 if matches!(p.which,Which::Plough|Which::Snowmobile) && (p.car.pos-self.car.pos).length()>350.
                     && !w.companion.as_ref().is_some_and(|c| (c.car.pos-p.car.pos).length()<350.) { continue }
                 let buggy=if p.which==Which::Snowmobile && p.car.pos.z>51660. {GLACIER}else{SUNSET};
-                all.extend(car_bodies(p.which, &Pose::of(&p.car), false, false, None, &p.car, Finish { wear:0.,buggy }));
+                all.extend(car_bodies(p.which, &Pose::of(&p.car), false, false, None, &p.car, Finish { wear:0.,buggy, textured_cab: false }));
             }
             if walking && (pane != 0 || !self.inside) {
                 all.push(w.walk.shown.explorer([0.012, 0.19, 0.45]));
@@ -3400,7 +3505,7 @@ impl Wheels {
 
 fn moving_solids(life: &Life, time: f64, traffic: impl Iterator<Item = (Shape,V3,V3)>) -> Vec<Solid> {
     let jets = life.taxiing(time).flat_map(|j| aircraft(j.kind, j.pos, j.att.forward().heading(), j.vel, j.id.0));
-    let cars = traffic.filter(|(shape, ..)| *shape as u8 <= Shape::Tug as u8).map(|(shape, at, vel)| {
+    let cars = traffic.filter(|(shape, ..)| *shape as u16 <= Shape::Tug as u16).map(|(shape, at, vel)| {
         let (front, long) = size(shape);
         let back = V3::from_heading(vel.heading(), 0.0) * (0.5 * long - front);
         Solid { at: [at.x - back.x, at.z - back.z], heading: vel.heading(), half: [1.0, 0.5 * long], top: at.y + 2.0, vel, who: 1 }

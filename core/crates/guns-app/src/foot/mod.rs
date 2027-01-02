@@ -557,8 +557,12 @@ impl Foot {
     }
 
     pub fn bodies(&self) -> Vec<Body> {
+        self.bodies_with_cab(false)
+    }
+
+    pub(crate) fn bodies_with_cab(&self, textured_cab: bool) -> Vec<Body> {
         // Nobody sits in it while he walks.
-        let mut all = self.truck.errand_truck(self.drives);
+        let mut all = self.truck.errand_truck_cab(self.drives, textured_cab);
         let here = self.here();
         all.extend(self.gates.iter().filter(|g| (g.guard() - here).length() < 900.0).flat_map(Gate::bodies));
         // With a wall at his back the eye is nearly in his head.

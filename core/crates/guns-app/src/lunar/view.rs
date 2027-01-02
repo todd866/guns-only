@@ -413,7 +413,7 @@ impl Trip {
                     let brake=match self.devices[self.players-1] {Device::Keyboard=>"W",Device::Remote=>"UP",_=>"RT"};
                     let (a,b)=if self.players==2 {("P1  ","P2  ")}else{("","")};
                     // How to come down: a key cap with a word, for each of the two.
-                    crate::sheet::keys(&mut o,mid,low,max,k,&[(drift,&format!("{a}STEER")),(brake,&format!("{b}SLOW DESCENT"))]);
+                    if !self.taught {crate::sheet::keys(&mut o,mid,low,max,k,&[(drift,&format!("{a}STEER")),(brake,&format!("{b}SLOW DESCENT"))]);}
                 }
                 continue
             }
@@ -439,7 +439,9 @@ impl Trip {
                 else if d<9. && target==HOME && r.sample.is_none() && self.bank<7 {("","WAITING FOR SAMPLE".into())}
                 else if d<9. {
                     (work,holding(if target!=HOME {if matches!(self.world,Go::Venus|Go::Astronaut) {"COLLECT"}else{"DRILL"}}else if r.sample.is_some() {"UNLOAD"}else {"BOARD"}))
-                } else if phone.is_some() {("","SLIDE TO DRIVE TOWARD THE ARROW".into())}
+                } else if phone.is_some() && !self.taught {("","SLIDE TO DRIVE TOWARD THE ARROW".into())}
+                // The easy way there is said until it has been used once.
+                else if self.taught || r.followed {("",String::new())}
                 else {(guide,holding("FOLLOW ARROW"))};
             if phone.is_some() {
                 sheet::cue(&mut o,&action.1,false,k);
@@ -477,7 +479,7 @@ impl Trip {
                 line(&mut o,mid,over,max,&format!("{what}   {why}"),23.*k,white);
             } else if r.spent==PULSES && !r.airborne && r.service==0 {
                 line(&mut o,mid,over,max,"FOR GAS   STOP AT LANDER",23.*k,white);
-            } else if self.bank==0 && r.sample.is_none() && (r.p-self.dock(i)).flat().length()<14. {
+            } else if !self.taught && self.bank==0 && r.sample.is_none() && (r.p-self.dock(i)).flat().length()<14. {
                 crate::sheet::keys(&mut o,mid,over,max,k,drive);
             }
             // How fast, and under it the four hops that are left, as the fuel is for a car.

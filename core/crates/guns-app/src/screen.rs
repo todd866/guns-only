@@ -237,15 +237,17 @@ impl Screen {
 
     /// The files of an aircraft, read on another thread when they are asked for.
     fn fetch(&mut self, app: &mut App) {
-        if self.folder.is_some() && let Some(of) = app.wants() {
-            let folder = self.folder.clone().expect("asked above");
-            self.reading.push((of, std::thread::spawn(move || CraftAssets::read(of, &folder)?.prepared())));
+        if let Some(folder) = self.folder.clone() {
+            for of in [app.wants(), app.wants_cab()].into_iter().flatten() {
+                let folder = folder.clone();
+                self.reading.push((of, std::thread::spawn(move || CraftAssets::read(of, &folder)?.prepared())));
+            }
         }
         if let Some(i) = self.reading.iter().position(|(_, r)| r.is_finished()) {
             let (of, reading) = self.reading.swap_remove(i);
             self.waiting.push((of, reading.join().unwrap_or_else(|_| Err("reading them failed".into()))));
         }
-        if let Some(i) = self.waiting.iter().position(|(of, _)| app.waits_for(*of)) {
+        if let Some(i) = self.waiting.iter().position(|(of, _)| app.waits_for(*of) || *of == Craft::Pickup) {
             let (of, files) = self.waiting.swap_remove(i);
             self.bring(app, of, files);
         }
@@ -265,8 +267,10 @@ impl Screen {
         app.arrives(of, came.is_ok());
         match came {
             Ok(()) => {
-                self.renderer.sea.level = app.sea();
-                self.rehearse(app);
+                if of != Craft::Pickup {
+                    self.renderer.sea.level = app.sea();
+                    self.rehearse(app);
+                }
                 log::info!("the {of:?} is ready after {:.0} ms", milliseconds(start));
             }
             Err(why) => log::error!("no {of:?}: {why}"),

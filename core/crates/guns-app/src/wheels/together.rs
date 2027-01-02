@@ -24,6 +24,11 @@ impl Walk {
         let [left, right] = [side(-1.), side(1.)];
         let clear_lane = |p: V3| (-6..=6).all(|metres| free(&(p + car.att.forward() * f64::from(metres))));
         let at = if !free(&left) || (!clear_lane(left) && clear_lane(right)) { right } else { left };
+        // Between two parked cars, walk round the bumper if neither door has space.
+        let at = if free(&at) { at } else {
+            (1..=16).flat_map(|i| [left,right].into_iter().flat_map(move |p| [-1.,1.].map(|sign|
+                p+car.att.forward()*(sign*f64::from(i)*0.5)))).find(free).unwrap_or(at)
+        };
         let mut person = Person::at([at.x, at.z], heading, land);
         // Stand on the surface beside the door, independent of suspension travel.
         person.pos.y = near.footing([at.x, at.z], car.floor().y + 0.6, land, None).height;

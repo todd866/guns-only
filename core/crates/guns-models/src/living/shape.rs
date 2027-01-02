@@ -106,6 +106,13 @@ pub enum Joint {
     Banner,
     /// Bolted edge of a rubber gravel guard.
     Flap { rail: [f32;3] },
+    /// Derby animated part driven by pose[0] (0..1) or season in pose[1].
+    /// mode: 0=extend +Z (chaser spring/glove), 1=tip around X (splatter bucket),
+    /// 2=drop -Y (tow hook/cable), 3=umbrella open/fold, 4=blinking lamp,
+    /// 5=winter snow cap (hidden when pose[1] > 0.5), 6=fast blurred rotor spin.
+    DerbyAction { pivot: [f32; 3], mode: u8, weight: u8 },
+    /// Articulated part of a red raider machine (machine 0..4 => joint kind 40..44, sub-part in `joint[2]`).
+    Raider { machine: u8, part: u8, pivot: [f32; 3] },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -165,6 +172,7 @@ impl Solid {
         let joint = if joint == Joint::Fixed { self.joint.unwrap_or(joint) } else { joint };
         let moved = |p: P| [p[0] + s[0], p[1] + s[1], p[2] + s[2]];
         let mut late = 0;
+        let mut strength = 255;
         let (pivot, kind) = match joint {
             Joint::Fixed => ([0.0; 3], 0),
             Joint::Leg { hip, late: share } => {
@@ -184,6 +192,15 @@ impl Solid {
             Joint::ObservationCabin { pin } => (moved(pin), 21),
             Joint::Banner => ([0.;3], 22),
             Joint::Flap { rail } => (moved(rail), 19),
+            Joint::DerbyAction { pivot, mode, weight } => {
+                late = mode;
+                strength = weight;
+                (moved(pivot), 26)
+            }
+            Joint::Raider { machine, part, pivot } => {
+                late = part;
+                (moved(pivot), 40 + machine)
+            }
             Joint::Wing { out, up } => ([out, up + s[1], 0.0], 1),
             Joint::Tip { out, up, elbow } => ([out, up + s[1], elbow], 2),
         };
@@ -192,7 +209,7 @@ impl Solid {
             normal: [n[0], n[1], n[2], ink.stuff as i8],
             color: [byte(ink.color[0].sqrt()), byte(ink.color[1].sqrt()), byte(ink.color[2].sqrt()), byte(ink.open)],
             pivot,
-            joint: [kind, byte(ink.own), late, 255],
+            joint: [kind, byte(ink.own), late, strength],
         });
         self.corners.len() as u32 - 1
     }

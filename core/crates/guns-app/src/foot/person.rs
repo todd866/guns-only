@@ -1,6 +1,7 @@
 //! Somebody on foot: where he goes when a stick is pushed, and what stops him.
 
 use crate::land::Land;
+use crate::wheels::skibase;
 use crate::wheels::under::{Near, Solid};
 use guns_core::math::{PI, cos, lag, sin, sin_cos, smoothstep, sq, wrap_pi};
 use guns_core::{DT, Quat, V3, v3};
@@ -68,7 +69,8 @@ impl Person {
             }
         }
         for _ in 0..2 {
-            for solid in near.rails_at(from.y).chain(&near.solids).chain(solids).filter(|s| s.top > from.y + 0.4) {
+            for solid in near.rails_at(from.y).chain(&near.solids).chain(solids).filter(|s| s.top > from.y + 0.4
+                && !matches!(s.who,skibase::DECK|skibase::STAIRS)) {
                 let wide = Solid { half: solid.half.map(|h| h + ROUND), ..*solid };
                 if let Some((deep, out)) = wide.holds(next) {
                     next += out * deep;
@@ -78,6 +80,7 @@ impl Person {
             }
         }
         let floor = near.footing([next.x, next.z], from.y + 0.6, land, country).height;
+        let floor = skibase::floor(solids,next,floor);
         // Finish settling on a slope. A stationary walker must keep the same
         // world position across invitations, pauses and returns from a game.
         next.y = if (floor - from.y).abs() < 0.00001 { floor } else { from.y + (floor - from.y) * lag(DT, 0.05) };

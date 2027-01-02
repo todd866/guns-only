@@ -12,65 +12,7 @@ const COL_STEEL:[f32;3]=[0.27,0.29,0.32];
 const COL_STEEL_DARK:[f32;3]=[0.09,0.10,0.115];
 const COL_SEAT_PAD:[f32;3]=[0.045,0.055,0.075];
 const COL_SAFETY_RED:[f32;3]=[0.58,0.045,0.035];
-#[derive(Clone, Copy)]
-struct Frame {
-    o: V3,
-    rx: V3,
-    ry: V3,
-    rz: V3,
-}
-
-impl Frame {
-    // Right-handed horizontal frame rotated around +Y by yaw radians.
-    // yaw = 0 => rx = +X, ry = +Y, rz = +Z (front/downhill).
-    #[inline]
-    fn yaw(o: V3, yaw: f64) -> Self {
-        let (s, c) = (yaw.sin(), yaw.cos());
-        Self { o, rx: v3(c, 0.0, s), ry: v3(0.0, 1.0, 0.0), rz: v3(-s, 0.0, c) }
-    }
-
-    #[inline]
-    fn basis(o: V3, rx: V3, ry: V3, rz: V3) -> Self {
-        Self { o, rx, ry, rz }
-    }
-
-    #[inline]
-    fn p(&self, x: f64, y: f64, z: f64) -> V3 {
-        v3(
-            self.o.x + self.rx.x * x + self.ry.x * y + self.rz.x * z,
-            self.o.y + self.rx.y * x + self.ry.y * y + self.rz.y * z,
-            self.o.z + self.rx.z * x + self.ry.z * y + self.rz.z * z,
-        )
-    }
-}
-
-#[inline]
-fn quad(m: &mut Mesh, a: V3, b: V3, c: V3, d: V3, rgb: [f32; 3]) {
-    m.tri(a, b, c, rgb);
-    m.tri(a, c, d, rgb);
-}
-
-// Axis-aligned box in local Frame coordinates [x0..x1, y0..y1, z0..z1].
-#[allow(clippy::too_many_arguments)] // three pairs of box limits in the local frame
-fn fbox(m: &mut Mesh, f: &Frame, x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64, rgb: [f32; 3], bottom: bool) {
-    let p000 = f.p(x0, y0, z0);
-    let p100 = f.p(x1, y0, z0);
-    let p101 = f.p(x1, y0, z1);
-    let p001 = f.p(x0, y0, z1);
-    let p010 = f.p(x0, y1, z0);
-    let p110 = f.p(x1, y1, z0);
-    let p111 = f.p(x1, y1, z1);
-    let p011 = f.p(x0, y1, z1);
-    // +Z, -Z, +X, -X, +Y
-    quad(m, p001, p101, p111, p011, rgb);
-    quad(m, p100, p000, p010, p110, rgb);
-    quad(m, p101, p100, p110, p111, rgb);
-    quad(m, p000, p001, p011, p010, rgb);
-    quad(m, p010, p011, p111, p110, rgb);
-    if bottom {
-        quad(m, p000, p100, p101, p001, rgb);
-    }
-}
+use guns_render::models::lodge::{Frame, quad, fbox};
 
 fn beam(m:&mut Mesh,a:V3,b:V3,width:f64,col:[f32;3]) {
     let d=(b-a).unit_or(V3::UP);

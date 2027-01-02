@@ -107,7 +107,7 @@ impl Soil {
         texel(&self.kinds, east, north).map(|v| v as f32 / 255.0)
     }
 
-    fn is_wet(&self, east: f64, north: f64) -> bool {
+    pub(super) fn is_wet(&self, east: f64, north: f64) -> bool {
         let side = (self.wet.len() * 8).isqrt();
         let at = |v: f64| (((v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64) as usize).min(side - 1);
         let k = at(north) * side + at(east);
@@ -129,6 +129,7 @@ fn texel<T: Copy>(map: &[T], east: f64, north: f64) -> T {
 struct Kinds {
     spruce: [u8; 2],
     young_spruce: [u8; 2],
+    black_spruce: [u8; 2],
     beech: [u8; 2],
     oak: [u8; 2],
     birch: [u8; 2],
@@ -142,6 +143,7 @@ struct Kinds {
 
 pub struct Plants {
     pub(super) clearing: Option<([f64;2],[f64;2])>,
+    pub(super) specimens: Vec<(usize, [f64; 2], f32, [f32; 3])>,
     kinds: Kinds,
     coast: Option<[u8; 4]>,
     /// Height, half width, whether it is a conifer, lowest mesh vertex y, and whether it is a low bush.
@@ -204,16 +206,22 @@ impl Plants {
         (self.settled, self.ready) = (None, None);
     }
 
+    pub(super) fn refresh_sizes(&mut self, kit: &Kit) {
+        self.sizes = kit.items.iter().map(|i| (i.height(), i.spread(), i.name.starts_with("spruce"), i.low[1], i.name.starts_with("bush"))).collect();
+    }
+
     pub fn new(kit: &Kit, snow_line: f64) -> Result<Plants, LandError> {
         let pair = |name: &str| -> Result<[u8; 2], LandError> { Ok([kit.find(&format!("{name}_a"))? as u8, kit.find(&format!("{name}_b"))? as u8]) };
         Ok(Plants {
             clearing:None,
+            specimens: Vec::new(),
             coast: if let Ok(id) = kit.find("redwood") {
                 Some([id as u8, kit.find("yucca")? as u8, kit.find("palm")? as u8, kit.find("bush_sage")? as u8])
             } else { None },
             kinds: Kinds {
                 spruce: pair("spruce_tall")?,
                 young_spruce: pair("spruce_young")?,
+                black_spruce: pair("spruce_black")?,
                 beech: pair("beech")?,
                 oak: pair("oak")?,
                 birch: pair("birch")?,
@@ -424,6 +432,11 @@ impl Plants {
                     }
                 }
             }
+            for &(item, p, scale, color) in &self.specimens {
+                if (corner[0]..corner[0] + SQUARE).contains(&p[0]) && (corner[1]..corner[1] + SQUARE).contains(&p[1]) {
+                    plants.push(garden.specimen(p, item as u8, scale, color));
+                }
+            }
         }
         let reach = |p: &Plant| p.placed.tint[3] & 127;
         plants.sort_by_key(|p| (p.item, core::cmp::Reverse(reach(p))));
@@ -445,6 +458,86 @@ impl Plants {
             groups,
         }
     }
+}
+
+/// Whether an Alaskan tree (matching `Garden::northern_tree` on the 7.5 m planting grid) stands
+/// within `clearance` metres of the segment `from..to`. Never cuts or alters any tree.
+pub(super) fn has_alaska_tree_near(
+    from: [f64; 2],
+    to: [f64; 2],
+    clearance: f64,
+    soil: &Soil,
+    ground: &Ground,
+    roads: &guns_world::roads::Roads,
+    towns: &guns_world::towns::Towns,
+) -> bool {
+    let min_x = from[0].min(to[0]) - clearance;
+    let max_x = from[0].max(to[0]) + clearance;
+    let min_z = from[1].min(to[1]) - clearance;
+    let max_z = from[1].max(to[1]) + clearance;
+    let gx0 = (min_x / APART).floor() as i32 - 1;
+    let gx1 = (max_x / APART).ceil() as i32 + 1;
+    let gy0 = (min_z / APART).floor() as i32 - 1;
+    let gy1 = (max_z / APART).ceil() as i32 + 1;
+    let snow_line = ground.map().snow_line;
+    for gy in gy0..=gy1 {
+        for gx in gx0..=gx1 {
+            let pick = |seed: u32| chance(hash(gx, gy, 900 + seed));
+            let p = [(gx as f64 + 0.1 + 0.8 * f64::from(pick(0))) * APART, (gy as f64 + 0.1 + 0.8 * f64::from(pick(1))) * APART];
+            if guns_world::roads::to_line(p, from, to) >= clearance {
+                continue;
+            }
+            if soil.is_wet(p[0], p[1]) {
+                continue;
+            }
+            let [forest, field, water, gravel] = soil.cover_at(p[0], p[1]);
+            let height = ground.height(p[0], p[1]);
+            if water > 0.35 || height > snow_line + 100.0 {
+                continue;
+            }
+            let normal = ground.normal(p[0], p[1]);
+            let steep = ((1.0 - normal.y * normal.y).max(0.0).sqrt() / normal.y) as f32;
+            let town = soil.kinds_at(p[0], p[1])[2];
+            let bog = soil.kinds_at(p[0], p[1])[3];
+            let would_grow = if forest + (pick(3) - 0.5) * 0.35 > 0.5 {
+                true
+            } else if gravel > 0.3 && town < 0.3 || steep > 1.0 || height > 900.0 {
+                false
+            } else {
+                let stand = |across: f64, seed: u32| chance(hash((p[0] / across).floor() as i32, (p[1] / across).floor() as i32, seed));
+                let clump = (stand(95.0, 77) - 0.62).max(0.0);
+                let high = ((height as f32 - 350.0) / 350.0).clamp(0.0, 1.0);
+                let likely = 0.006 + 0.30 * clump + 0.5 * (forest - 0.12).max(0.0) + 0.16 * town + 0.10 * bog * stand(60.0, 78);
+                let grown = if field > 0.5 { 0.03 } else { 1.0 };
+                pick(2) <= likely * grown * (1.0 - high * 0.8)
+            };
+            if !would_grow {
+                continue;
+            }
+            // Mirrors Clear::new: trees do not grow on roads or within 2 m of buildings.
+            let on_building = towns.over(p, 2.0).next().is_some();
+            if on_building {
+                continue;
+            }
+            let on_road = roads.near(p, 18.0).into_iter().any(|w| {
+                let way = &roads.ways[w];
+                if way.tunnel { return false; }
+                let verge = match way.kind {
+                    guns_world::roads::Kind::Motorway | guns_world::roads::Kind::Trunk | guns_world::roads::Kind::Rail => 11.0,
+                    guns_world::roads::Kind::Primary | guns_world::roads::Kind::Secondary => 5.0,
+                    guns_world::roads::Kind::Taxiway => 35.0,
+                    guns_world::roads::Kind::Track | guns_world::roads::Kind::Service => 1.5,
+                    guns_world::roads::Kind::Street => 1.8,
+                    _ => 2.5,
+                };
+                roads.away(w, p) < way.width * 0.5 + verge
+            });
+            if !on_road {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Metres from the eye to the nearest part of a square, on the level.
@@ -651,21 +744,27 @@ impl Garden<'_> {
         let turned = 0.30 + 0.5 * pick(5) + 0.25 * stand(75.0, 5);
         let high = ((s.height as f32 - 350.0) / 350.0).clamp(0.0, 1.0);
         let spruce = ((s.green - 0.25) / 0.5).clamp(0.05, 0.97);
+        let bog = self.soil.kinds_at(p[0], p[1])[3];
         if s.forest + (pick(3) - 0.5) * 0.35 > 0.5 {
             let (item, scale, color) = if pick(4) < spruce {
-                if pick(9) < 0.8 { (one(kinds.spruce), 0.40 + 0.32 * pick(6), NEEDLES) } else { (one(kinds.young_spruce), 1.0 + 0.6 * pick(6), NEEDLES) }
+                if bog > 0.28 || high > 0.42 || stand(120.0, 19) < 0.26 {
+                    (one(kinds.black_spruce), 0.62 + 0.44 * pick(6), NEEDLES)
+                } else if pick(9) < 0.8 {
+                    (one(kinds.spruce), 0.40 + 0.32 * pick(6), NEEDLES)
+                } else {
+                    (one(kinds.young_spruce), 1.0 + 0.6 * pick(6), NEEDLES)
+                }
             } else if stand(170.0, 6) < 0.16 {
                 (one(kinds.poplar), 0.55 + 0.3 * pick(6), gold(turned * 0.9))
             } else {
                 (one(kinds.birch), 0.62 + 0.42 * pick(6), gold(turned))
             };
-            let conical = item == kinds.spruce[0] || item == kinds.spruce[1];
+            let conical = item == kinds.spruce[0] || item == kinds.spruce[1] || item == kinds.black_spruce[0] || item == kinds.black_spruce[1];
             // The land's heights include the canopy: see `tree`.
             let inside = if self.plants.coast.is_some() { 0.0 } else { ((s.forest - 0.45) / 0.4).clamp(0.0, 1.0) };
             let late = ((pick(10) - FINAL_SHARE) / (1.0 - FINAL_SHARE)).max(0.0);
             return self.plant(p, item, scale * (1.0 - 0.35 * high), color, if conical { 0.42 } else { 0.68 } * inside, 1.0 - (1.0 - DENSE) * late, true);
         }
-        let bog = self.soil.kinds_at(p[0], p[1])[3];
         // Bare ground grows nothing, unless it is a town, where every yard has a birch.
         if s.gravel > 0.3 && s.town < 0.3 || s.steep > 1.0 {
             return None;
@@ -683,8 +782,8 @@ impl Garden<'_> {
                 k if k < 0.72 => (one(kinds.spruce), 0.34 + 0.34 * pick(6), NEEDLES, 1.0),
                 _ => (one(kinds.bush), 0.5 + 0.5 * pick(6), gold(turned * pick(8)), 0.6),
             },
-            // Black spruce in a bog is thin and never tall.
-            k if bog > 0.4 && k < 0.75 => (one(kinds.spruce), 0.16 + 0.18 * pick(6), NEEDLES, 0.7),
+            // Black spruce in a bog is thin, crooked and crowned with a club top.
+            k if bog > 0.4 && k < 0.75 => (one(kinds.black_spruce), 0.36 + 0.40 * pick(6), NEEDLES, 0.7),
             k if k < 0.55 => (one(kinds.bush), 0.45 + 0.9 * pick(6) * pick(7), gold(turned * pick(8) * 1.3), 0.55 + 0.25 * pick(6)),
             k if k < 0.80 => (one(kinds.young_spruce), 0.45 + 0.7 * pick(6), NEEDLES, 0.8),
             _ => (one(kinds.birch), 0.35 + 0.5 * pick(6), gold(turned), 1.0),
@@ -730,6 +829,18 @@ impl Garden<'_> {
             return self.plant(p, one(kinds.oak), 0.45 + 0.3 * pick(4), color, 0.0, 1.0, false);
         }
         self.plant(p, one(kinds.bush), 0.65 + 0.85 * pick(4), color, 0.0, 0.72, false)
+    }
+
+    fn specimen(&self, p: [f64; 2], item: u8, scale: f32, color: Color) -> Plant {
+        let (height, spread, pointed, low_y, bush) = self.plants.sizes[item as usize];
+        let tall = height * scale;
+        let ground = self.ground.height(p[0], p[1]) as f32;
+        let foot_y = ground - low_y.max(0.0) * scale - 0.12;
+        let [r, g, b] = color.map(|v| (v.clamp(0.0, 1.0).sqrt() * 255.0) as u8);
+        let (east, north) = ((p[0] - self.corner[0]) as f32, (p[1] - self.corner[1]) as f32);
+        let shade = Some(Shade { from: [east, north], shown: tall, half_width: spread * scale, pointed, bush });
+        let placed = Placed { at: [east, foot_y, north], scale, turn: turned(0.4), tint: [r, g, b, seen_from(1.0, false)], tall, origin: self.origin };
+        Plant { placed, item: item as usize, shade }
     }
 
     #[allow(clippy::too_many_arguments)]

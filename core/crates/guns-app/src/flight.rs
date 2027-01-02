@@ -954,6 +954,11 @@ impl Flight {
         // The tail moves with the pitch it is asked for, and trims nose-up as the wing works harder.
         let tail = -(0.10 * (self.command.g - 1.0) - 0.8 * jet.rates.y).clamp(-0.8, 0.8);
         let pair = |both: f64, right: f64| [(both + right) as f32, (both - right) as f32];
+        let dry = jet.fuel.is_some_and(|lb| lb <= 0.0);
+        let eng_out = [dry || self.hurt.engines[0] <= 0.0, dry || self.hurt.engines[1] <= 0.0];
+        let running = self.startup.map_or(1.0, |s| s.frame().turning);
+        let spool = (power * 0.5).clamp(0.0, 1.0) as f32;
+        let eng_rpm = |k: usize| if eng_out[k] || running < 0.05 { 0.0 } else { (0.62 + 0.38 * spool) * self.hurt.engines[k] as f32 * running };
         let mut frame = JetFrame {
             id: PLAYER,
             pos: jet.pos,
@@ -964,6 +969,7 @@ impl Flight {
             // Centre the approach index on this wing's reference incidence.
             dials: guns_core::frame::Dials {
                 gauge: (0.6 + 0.02*to_deg(alpha-jet.on_speed())) as f32,
+                rpm: [eng_rpm(0), eng_rpm(1)],
                 // Zero is a dry tank. A training flight with unlimited fuel has no quantity to show.
                 fuel: jet.fuel.unwrap_or(-1.0) as f32,
                 ..Default::default()
@@ -991,6 +997,7 @@ impl Flight {
                 brake: jet.brake as f32,
                 gear: jet.gear.leg as f32,
                 gear_indication: Some(jet.gear.indication()),
+                engines_out: eng_out,
                 gun_door: 0.0,
                 head: self.head,
                 ..Default::default()
@@ -998,7 +1005,7 @@ impl Flight {
             alive: self.crashed.is_none(),
             health: (1.0 - self.hurt.done / crate::dogfight::hurt::DOWN).max(0.0),
             on_ground: self.rollout.is_some() || self.taxi.is_some(),
-            running: self.startup.map_or(1.0, |s| s.frame().turning),
+            running,
             ..Default::default()
         };
         if let Some(v) = &self.viper { v.surfaces(&mut frame); }

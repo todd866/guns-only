@@ -398,6 +398,20 @@ impl Near {
             };
             let half = if b.build == Build::Mast || b.build == Build::Pylon { half.map(|h| h.max(0.3)) } else { half };
             self.solids.push(Solid { at, heading: b.heading.into(), half, top: land.height(at[0], at[1]) + f64::from(b.height), vel: V3::ZERO, who: 0 });
+            if b.build == Build::House && guns_render::guns_life::streets::furnished_house(b) {
+                for item in guns_render::guns_life::streets::house_yard_items(b, |x, z| land.height(x, z), net, towns) {
+                    if let Some(yhalf) = item.solid_half {
+                        self.solids.push(Solid {
+                            at: item.at,
+                            heading: item.heading,
+                            half: yhalf,
+                            top: land.height(item.at[0], item.at[1]) + item.solid_height,
+                            vel: V3::ZERO,
+                            who: 0,
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -560,7 +574,11 @@ impl Near {
         let (grip, soft, rough) = if cover.water > 0.5 { (0.4, 0.55, 0.01) } else if cover.gravel > 0.5 { (0.62, 0.05, 0.02) } else if cover.forest > 0.5 { (0.55, 0.14, 0.045) } else { (0.60, 0.055, 0.022) };
         let mut foot = Footing { height:ground, normal:normal(), grip, soft, rough };
         if *land.map()==maps::ALASKA { super::rough::patch(x,z,land,&mut foot); }
-        blend(foot,1.)
+        let mut out = blend(foot, 1.);
+        if *land.map() == maps::ALASKA {
+            super::jumps::alaska_patch(x, z, land, snow, &mut out);
+        }
+        out
     }
 
     /// Runways and the great areas of concrete.
@@ -1062,5 +1080,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn solid_yard_items_stop_a_car_off_the_road() {
+        let read = |name: &str| std::fs::read(format!("{}/../../assets/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let world = read("world/alaska.gwp");
+        let pack = guns_render::guns_world::Pack::open(&world).unwrap();
+        let ground = guns_render::guns_world::Ground::read(&pack).unwrap();
+        let roads = Arc::new(Roads::read(&read("world/alaska.gwr")).unwrap());
+        let towns = Arc::new(Towns::read(&read("world/alaska.gwt")).unwrap());
+        let built = Built { roads: roads.clone(), towns: towns.clone(), kerb: Arc::from([]), curbside: Arc::from([]) };
+        struct G(guns_render::guns_world::Ground, Built);
+        impl Land for G {
+            fn height(&self, east: f64, north: f64) -> f64 { self.0.height(east, north) }
+            fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 { self.0.ceiling(east, north, reach) }
+            fn built(&self) -> Option<&Built> { Some(&self.1) }
+            fn map(&self) -> &'static maps::Map { self.0.map() }
+        }
+        let land = G(ground, built);
+        let here = [-37_900.0, -8_850.0];
+        let mut near = Near::default();
+        near.look(v3(here[0], land.height(here[0], here[1]), here[1]), &land);
+        let mut checked = 0usize;
+        for b in towns.near(here, 70.0) {
+            if b.build == Build::House && guns_render::guns_life::streets::furnished_house(b) {
+                for item in guns_render::guns_life::streets::house_yard_items(b, |x, z| land.height(x, z), &roads, &towns) {
+                    if item.solid_half.is_some() {
+                        let p = v3(item.at[0], land.height(item.at[0], item.at[1]) + 0.3, item.at[1]);
+                        assert!(near.solids.iter().any(|s| s.holds(p).is_some()), "missing solid for {:?}", item.prop);
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        println!("verified {checked} solid yard props in Near::solids");
+        // What a car that goes along the street waits for, every 30 m.
+        let looks = std::time::Instant::now();
+        for n in 0..100 {
+            let at = [here[0] + 31.0 * n as f64, here[1]];
+            near.look(v3(at[0], land.height(at[0], at[1]), at[1]), &land);
+        }
+        println!("looking round for what is solid: {:.2} ms each time", looks.elapsed().as_secs_f64() * 10.0);
+        assert!(checked >= 5);
     }
 }

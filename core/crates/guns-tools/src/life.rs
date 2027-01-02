@@ -172,7 +172,7 @@ fn scene(set: &mut Set<'_>, name: &str) {
             let at = set.above(guns_world::runway::THRESHOLD + V3::from_heading(deg(340.0), 0.0) * 1_200.0, 0.0);
             let away = if birds { 5.0 } else if beasts { 9.0 } else { 46.0 };
             let step = if birds { 1.7 } else if beasts { 2.4 } else { 7.2 };
-            let shapes: Vec<Shape> = Shape::ALL.into_iter().filter(|s| if birds { s.is_bird() } else { !s.is_bird() && (*s as u8 >= Shape::Cow as u8) == beasts }).collect();
+            let shapes: Vec<Shape> = Shape::ALL.into_iter().filter(|s| if birds { s.is_bird() } else { !s.is_bird() && (*s as u16 >= Shape::Cow as u16) == beasts }).collect();
             let along = V3::from_heading(deg(340.0), 0.0);
             let across = v3(along.z, 0.0, -along.x);
             for (k, turn) in [deg(150.0), deg(35.0)].into_iter().enumerate() {

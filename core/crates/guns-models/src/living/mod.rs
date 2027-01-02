@@ -6,6 +6,7 @@
 mod aircraft;
 mod rescue;
 mod driven;
+mod alpine;
 mod sled;
 mod explorer;
 mod kodiak;
@@ -14,11 +15,17 @@ mod marine;
 mod moraine;
 mod parked;
 mod lander;
+mod leap;
+pub mod derby;
+pub mod derby_machines;
+pub mod derby_people;
 mod saloon;
 pub mod hangar;
 pub mod homestead;
 pub mod props;
 mod pump;
+pub mod raider_parts;
+pub mod raiders;
 pub mod shape;
 
 use shape::{Ink, Joint, Solid, Stuff, ink, own};
@@ -38,6 +45,7 @@ pub type Block = [f32; 6];
 
 pub struct Model {
     pub near: Solid,
+    pub mid: Option<Solid>,
     pub far: Solid,
     /// Metres to the farthest corner.
     pub reach: f32,
@@ -53,7 +61,15 @@ pub fn model(shape: Shape) -> Model {
 
 /// Presentation only. The distant mesh and physical attachments stay identical.
 pub fn model_at(shape: Shape, detail: u32) -> Model {
-    let (near, far, shade) = match shape {
+    if let Some(m) = raider(shape) { return m; }
+    let (mut near, mut far, shade) = raw_model_at(shape, detail);
+    shade_living(shape, detail, &mut near, &mut far);
+    let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
+    Model { near, mid: None, far, reach, shade }
+}
+
+fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
+    match shape {
         Shape::Saloon => (saloon::shell(), Solid::default(), [NOTHING; 2]),
         Shape::SaloonTrim => (saloon::trim(), Solid::default(), [NOTHING; 2]),
         Shape::SaloonGlass => (saloon::glass(), Solid::default(), [NOTHING; 2]),
@@ -146,6 +162,7 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::TruckGlass => (driven::truck_glass(), driven::truck_glass(), [NOTHING; 2]),
         Shape::TruckFittings => (driven::fittings(true), driven::fittings(false), [NOTHING; 2]),
         Shape::TruckCab => (driven::cab(detail > 0), driven::cab(false), [NOTHING; 2]),
+        Shape::TruckMirror => (driven::mirror_glass(), driven::mirror_glass(), [NOTHING; 2]),
         Shape::RallyCar => (driven::seven::shell(), driven::seven::shell(), [[0.88, 0.28, 1.96, 0.56, 0.0, 1.0], [0.62, 0.26, 0.86, 1.08, -0.30, 1.0]]),
         Shape::RallySkins => (driven::seven::sides(), driven::seven::sides(), [NOTHING; 2]),
         Shape::GravelWheel => (driven::seven::wheel(), driven::seven::wheel(), [NOTHING; 2]),
@@ -273,6 +290,8 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::KartTyre => (driven::kart_tyre(true), driven::kart_tyre(false), [NOTHING; 2]),
         Shape::Kerb => (driven::kerb(), driven::kerb(), [NOTHING; 2]),
         Shape::KartSign => (driven::kart_sign(), driven::kart_sign(), [NOTHING; 2]),
+        Shape::SkiChair | Shape::SkiPair | Shape::Skier | Shape::Boarder | Shape::SkiWalk | Shape::PowderTurn =>
+            (alpine::model(shape,true),alpine::model(shape,false),[NOTHING;2]),
         Shape::KartStand => (driven::kart_stand(true), driven::kart_stand(false), [NOTHING; 2]),
         Shape::StripLine => (driven::strip_line(), driven::strip_line(), [NOTHING; 2]),
         Shape::StripTurn => (driven::strip_sign(true), driven::strip_sign(true), [NOTHING; 2]),
@@ -281,6 +300,49 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::TalusA | Shape::TalusB | Shape::TalusC | Shape::TalusD |
         Shape::TrailRock | Shape::Ruts | Shape::Ford | Shape::TimberBridge =>
             (driven::rough(shape), driven::rough(shape), [NOTHING; 2]),
+        Shape::JumpSnow => (leap::snow(true), leap::snow(false), [NOTHING; 2]),
+        Shape::JumpEarth => (leap::earth(true), leap::earth(false), [NOTHING; 2]),
+        Shape::JumpBoard => (leap::board(), leap::board(), [[0.58, 0.45, 0.08, 0.45, 0.0, 0.9], NOTHING]),
+        Shape::JumpSign => (leap::sign(), leap::sign(), [NOTHING; 2]),
+        Shape::DerbyPickupKit => (derby_machines::pickup_kit(derby_machines::Lod::from_detail(detail)), derby_machines::pickup_kit(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyMonsterWheel => (derby_machines::monster_wheel(derby_machines::Lod::from_detail(detail)), derby_machines::monster_wheel(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbySledKit => (derby_machines::sled_kit(derby_machines::Lod::from_detail(detail)), derby_machines::sled_kit(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyQuad => (derby_machines::quad(derby_machines::Lod::from_detail(detail)), derby_machines::quad(derby_machines::Lod::Far), [[0.58, 0.34, 0.98, 0.56, 0.0, 1.0], NOTHING]),
+        Shape::DerbyQuadBars => (derby_machines::quad_bars(derby_machines::Lod::from_detail(detail)), derby_machines::quad_bars(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyQuadWheel => (derby_machines::quad_wheel(derby_machines::Lod::from_detail(detail)), derby_machines::quad_wheel(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyKartKit => (derby_machines::kart_kit(derby_machines::Lod::from_detail(detail)), derby_machines::kart_kit(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyBuggyKit => (derby_machines::buggy_kit(derby_machines::Lod::from_detail(detail)), derby_machines::buggy_kit(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyRcKit => (derby_machines::rc_kit(derby_machines::Lod::from_detail(detail)), derby_machines::rc_kit(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyTransmitter => (derby_machines::transmitter(derby_machines::Lod::from_detail(detail)), derby_machines::transmitter(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyDriverBeard => (derby_people::driver_beard(derby_machines::Lod::from_detail(detail)), derby_people::driver_beard(derby_machines::Lod::Far), [[0.28, 0.36, 0.22, 1.15, 0.0, 1.0], [0.18, 0.88, 0.16, 0.88, 0.0, 0.9]]),
+        Shape::DerbyDriverWelder => (derby_people::driver_welder(derby_machines::Lod::from_detail(detail)), derby_people::driver_welder(derby_machines::Lod::Far), [[0.24, 0.34, 0.18, 1.10, 0.0, 1.0], [0.16, 0.86, 0.14, 0.86, 0.0, 0.9]]),
+        Shape::DerbyDriverGoggles => (derby_people::driver_goggles(derby_machines::Lod::from_detail(detail)), derby_people::driver_goggles(derby_machines::Lod::Far), [[0.20, 0.40, 0.14, 1.24, 0.0, 1.0], [0.14, 0.96, 0.12, 0.96, 0.0, 0.9]]),
+        Shape::DerbyDriverHiVis => (derby_people::driver_hivis(derby_machines::Lod::from_detail(detail)), derby_people::driver_hivis(derby_machines::Lod::Far), [[0.34, 0.36, 0.28, 1.12, 0.0, 1.0], [0.22, 0.86, 0.18, 0.86, 0.0, 0.9]]),
+        Shape::DerbyDriverSnowsuit => (derby_people::driver_snowsuit(derby_machines::Lod::from_detail(detail)), derby_people::driver_snowsuit(derby_machines::Lod::Far), [[0.24, 0.34, 0.18, 1.08, 0.0, 1.0], [0.16, 0.84, 0.14, 0.84, 0.0, 0.9]]),
+        Shape::DerbyDriverGown => (derby_people::driver_gown(derby_machines::Lod::from_detail(detail)), derby_people::driver_gown(derby_machines::Lod::Far), [[0.25, 0.36, 0.20, 1.08, 0.0, 1.0], [0.17, 0.84, 0.15, 0.84, 0.0, 0.9]]),
+        Shape::DerbyCrowdCheer => (derby_people::crowd(derby_people::CrowdPose::Cheer, derby_machines::Lod::from_detail(detail)), derby_people::crowd(derby_people::CrowdPose::Cheer, derby_machines::Lod::Far), [[0.24, 0.36, 0.16, 1.15, 0.0, 1.0], [0.16, 0.86, 0.14, 0.86, 0.0, 0.9]]),
+        Shape::DerbyCrowdWarm => (derby_people::crowd(derby_people::CrowdPose::Warm, derby_machines::Lod::from_detail(detail)), derby_people::crowd(derby_people::CrowdPose::Warm, derby_machines::Lod::Far), [[0.24, 0.36, 0.18, 1.12, 0.0, 1.0], [0.16, 0.86, 0.14, 0.86, 0.0, 0.9]]),
+        Shape::DerbyCrowdPhone => (derby_people::crowd(derby_people::CrowdPose::Phone, derby_machines::Lod::from_detail(detail)), derby_people::crowd(derby_people::CrowdPose::Phone, derby_machines::Lod::Far), [[0.24, 0.36, 0.18, 1.15, 0.0, 1.0], [0.16, 0.86, 0.14, 0.86, 0.0, 0.9]]),
+        Shape::DerbyDroneChaser => (derby::drone_chaser(derby_machines::Lod::from_detail(detail)), derby::drone_chaser(derby_machines::Lod::Far), [[0.48, 0.14, 0.56, 0.05, 0.12, 0.8], NOTHING]),
+        Shape::DerbyDroneSplatter => (derby::drone_splatter(derby_machines::Lod::from_detail(detail)), derby::drone_splatter(derby_machines::Lod::Far), [[0.48, 0.25, 0.48, -0.15, 0.0, 0.8], NOTHING]),
+        Shape::DerbyDroneTow => (derby::drone_tow(derby_machines::Lod::from_detail(detail)), derby::drone_tow(derby_machines::Lod::Far), [[0.48, 0.38, 0.48, -0.25, 0.0, 0.8], NOTHING]),
+        Shape::DerbyDroneUmbrella => (derby::drone_umbrella(derby_machines::Lod::from_detail(detail)), derby::drone_umbrella(derby_machines::Lod::Far), [[0.64, 0.20, 0.64, 0.32, 0.0, 0.9], NOTHING]),
+        Shape::DerbyBarn => (derby::barn(derby_machines::Lod::from_detail(detail)), derby::barn(derby_machines::Lod::Far), [[3.2, 2.9, 5.4, 2.9, 0.0, 1.0], NOTHING]),
+        Shape::DerbyStartArch => (derby::start_arch(derby_machines::Lod::from_detail(detail)), derby::start_arch(derby_machines::Lod::Far), [[3.8, 2.3, 0.3, 2.3, 0.0, 0.6], NOTHING]),
+        Shape::DerbyTyreWall => (derby::tyre_wall(derby_machines::Lod::from_detail(detail)), derby::tyre_wall(derby_machines::Lod::Far), [[1.56, 0.40, 0.45, 0.40, 0.0, 1.0], NOTHING]),
+        Shape::DerbyBaleWall => (derby::bale_wall(derby_machines::Lod::from_detail(detail)), derby::bale_wall(derby_machines::Lod::Far), [[1.56, 0.56, 0.38, 0.56, 0.0, 1.0], NOTHING]),
+        Shape::DerbyFireDrum => (derby::fire_drum(derby_machines::Lod::from_detail(detail)), derby::fire_drum(derby_machines::Lod::Far), [[0.38, 0.34, 0.38, 0.34, 0.0, 1.0], NOTHING]),
+        Shape::DerbyLampString => (derby::lamp_string(derby_machines::Lod::from_detail(detail)), derby::lamp_string(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyCampChair => (derby::camp_chair(derby_machines::Lod::from_detail(detail)), derby::camp_chair(derby_machines::Lod::Far), [[0.30, 0.44, 0.30, 0.44, 0.0, 0.7], NOTHING]),
+        Shape::DerbySledge => (derby::sledge(derby_machines::Lod::from_detail(detail)), derby::sledge(derby_machines::Lod::Far), [[0.26, 0.12, 0.58, 0.12, 0.0, 0.8], NOTHING]),
+        Shape::DerbySoupTrailer => (derby::soup_trailer(derby_machines::Lod::from_detail(detail)), derby::soup_trailer(derby_machines::Lod::Far), [[1.04, 1.18, 1.60, 1.24, 0.0, 1.0], NOTHING]),
+        Shape::DerbyLooseFurHat => (derby::loose_fur_hat(derby_machines::Lod::from_detail(detail)), derby::loose_fur_hat(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyLooseCap => (derby::loose_cap(derby_machines::Lod::from_detail(detail)), derby::loose_cap(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyLooseHubCap => (derby::loose_hub_cap(derby_machines::Lod::from_detail(detail)), derby::loose_hub_cap(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyLooseBumper => (derby::loose_bumper(derby_machines::Lod::from_detail(detail)), derby::loose_bumper(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyLooseDoor => (derby::loose_door(derby_machines::Lod::from_detail(detail)), derby::loose_door(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyLooseChair => (derby::loose_chair(derby_machines::Lod::from_detail(detail)), derby::loose_chair(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::DerbyLooseBale => (derby::loose_bale(derby_machines::Lod::from_detail(detail)), derby::loose_bale(derby_machines::Lod::Far), [[0.50, 0.28, 0.34, 0.28, 0.0, 0.9], NOTHING]),
         Shape::StripSign => (driven::strip_sign(false), driven::strip_sign(false), [NOTHING; 2]),
         Shape::StageArch => (driven::stage_arch(), driven::stage_arch(), [[5.6, 2.4, 0.45, 2.4, 0.0, 0.6], NOTHING]),
         Shape::RaceSleeve => (driven::gloves::sleeve(false), driven::gloves::sleeve(false), [NOTHING; 2]),
@@ -312,9 +374,406 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
         Shape::FishingBobber => (homestead::fishing_bobber(), homestead::fishing_bobber(), [NOTHING; 2]),
         Shape::Fish => (homestead::fish(true), homestead::fish(false), [NOTHING; 2]),
         Shape::WaterJet => (homestead::water_jet(), homestead::water_jet(), [NOTHING; 2]),
+        Shape::RaiderWalker | Shape::RaiderHull | Shape::RaiderDrone | Shape::RaiderTower | Shape::RaiderCrane
+        | Shape::RaiderWalkerWreck | Shape::RaiderHullWreck | Shape::RaiderDroneWreck | Shape::RaiderTowerWreck | Shape::RaiderCraneWreck
+        | Shape::RaiderPartFoot | Shape::RaiderPartPlate | Shape::RaiderPartBarrel | Shape::RaiderPartRing | Shape::RaiderPartHead => {
+            let m = raider(shape).expect("one of them");
+            (m.near, m.far, m.shade)
+        }
+    }
+}
+
+/// The red machines come in three sizes of detail, and everything else in two.
+fn raider(shape: Shape) -> Option<Model> {
+    Some(match shape {
+        Shape::RaiderWalker => {
+            use raider_parts::Lod;
+            let near = raiders::walker(Lod::Near);
+            let mid = raiders::walker(Lod::Mid);
+            let far = raiders::walker(Lod::Far);
+            let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
+            Model {
+                near,
+                mid: Some(mid),
+                far,
+                reach,
+                shade: [[1.65, 1.35, 1.75, 4.45, -0.15, 1.0], [1.65, 1.75, 1.05, 1.75, -0.15, 0.85]],
+            }
+        }
+        Shape::RaiderHull => {
+            use raider_parts::Lod;
+            let near = raiders::hull(Lod::Near);
+            let mid = raiders::hull(Lod::Mid);
+            let far = raiders::hull(Lod::Far);
+            let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
+            Model {
+                near,
+                mid: Some(mid),
+                far,
+                reach,
+                shade: [[3.05, 1.25, 5.90, 1.25, 0.15, 1.0], [2.70, 0.90, 2.00, 3.05, -3.75, 0.95]],
+            }
+        }
+        Shape::RaiderDrone => {
+            use raider_parts::Lod;
+            let near = raiders::drone(Lod::Near);
+            let mid = raiders::drone(Lod::Mid);
+            let far = raiders::drone(Lod::Far);
+            let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
+            Model {
+                near,
+                mid: Some(mid),
+                far,
+                reach,
+                shade: [[1.48, 0.25, 1.48, 1.08, -0.10, 0.75], [0.45, 0.35, 0.95, 0.55, -0.10, 0.9]],
+            }
+        }
+        Shape::RaiderTower => {
+            use raider_parts::Lod;
+            let near = raiders::tower(Lod::Near);
+            let mid = raiders::tower(Lod::Mid);
+            let far = raiders::tower(Lod::Far);
+            Model {
+                near,
+                mid: Some(mid),
+                far,
+                reach: 15.5,
+                shade: [[2.45, 2.60, 2.45, 2.60, 0.0, 0.9], [0.85, 4.50, 0.85, 9.50, 0.0, 0.85]],
+            }
+        }
+        Shape::RaiderCrane => {
+            use raider_parts::Lod;
+            let near = raiders::crane(Lod::Near);
+            let mid = raiders::crane(Lod::Mid);
+            let far = raiders::crane(Lod::Far);
+            Model {
+                near,
+                mid: Some(mid),
+                far,
+                reach: 34.0,
+                shade: [[5.2, 3.6, 8.2, 20.5, -1.5, 0.95], [1.8, 3.5, 11.5, 24.0, 14.5, 0.8]],
+            }
+        }
+        Shape::RaiderWalkerWreck | Shape::RaiderHullWreck | Shape::RaiderDroneWreck
+        | Shape::RaiderTowerWreck | Shape::RaiderCraneWreck
+        | Shape::RaiderPartFoot | Shape::RaiderPartPlate | Shape::RaiderPartBarrel
+        | Shape::RaiderPartRing | Shape::RaiderPartHead => {
+            use raider_parts::Lod;
+            let build = |lod: Lod| match shape {
+                Shape::RaiderWalkerWreck => raiders::walker_wreck(lod),
+                Shape::RaiderHullWreck => raiders::hull_wreck(lod),
+                Shape::RaiderDroneWreck => raiders::drone_wreck(lod),
+                Shape::RaiderTowerWreck => raiders::tower_wreck(lod),
+                Shape::RaiderCraneWreck => raiders::crane_wreck(lod),
+                Shape::RaiderPartFoot => raider_parts::part_foot(lod),
+                Shape::RaiderPartPlate => raider_parts::part_plate(lod),
+                Shape::RaiderPartBarrel => raider_parts::part_barrel(lod),
+                Shape::RaiderPartRing => raider_parts::part_ring(lod),
+                _ => raider_parts::part_head(lod),
+            };
+            let (near, mid, far) = (build(Lod::Near), build(Lod::Mid), build(Lod::Far));
+            let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
+            let shade = match shape {
+                Shape::RaiderWalkerWreck => [[2.2, 1.0, 1.8, 1.0, 0.0, 0.9], NOTHING],
+                Shape::RaiderHullWreck => [[3.1, 1.4, 5.8, 1.4, 0.0, 0.95], NOTHING],
+                Shape::RaiderDroneWreck => [[1.4, 0.4, 1.2, 0.4, 0.0, 0.85], NOTHING],
+                Shape::RaiderTowerWreck => [[2.2, 1.4, 2.2, 1.4, 0.0, 0.9], [0.8, 0.6, 5.5, 0.6, 6.2, 0.8]],
+                Shape::RaiderCraneWreck => [[6.0, 2.6, 8.0, 2.6, -1.5, 0.95], [2.2, 1.4, 10.5, 1.4, 15.0, 0.85]],
+                _ => [NOTHING; 2],
+            };
+            Model { near, mid: Some(mid), far, reach, shade }
+        }
+        _ => return None,
+    })
+}
+
+static LIVING_SHADE: &[u8] = include_bytes!("living_shade.bin");
+
+struct LivingShadeSpec {
+    occluders: Vec<(Solid, [f32; 3])>,
+    near_opts: crate::shade::SolidShadeOpts,
+    far_opts: crate::shade::SolidShadeOpts,
+    /// True when Mac (`detail > 0`) uses different shade/subdivision options than TV.
+    detail_differs: bool,
+}
+
+fn shade_spec(shape: Shape, detail: u32, near: &Solid, far: &Solid, full_rays: bool) -> Option<LivingShadeSpec> {
+    use crate::shade::SolidShadeOpts;
+
+    let (rays, bounce_rays) = if full_rays { (256, 64) } else { (64, 16) };
+    let (fast_rays, fast_bounce) = if full_rays { (256, 64) } else { (48, 12) };
+    let (traffic_rays, traffic_bounce) = if full_rays { (128, 32) } else { (32, 8) };
+    let room = |s: &Solid, cap: usize| Some(cap.saturating_sub(s.indices.len() / 3));
+    let cabin_near = |s: &Solid, mac_extra: usize| SolidShadeOpts {
+        rays,
+        bounce_rays,
+        reach: 2.5,
+        subdivide: true,
+        max_tri_growth: 0.15,
+        max_added_tris: if detail > 0 { Some(mac_extra) } else { room(s, 700) },
+        include_limbs: false,
     };
-    let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
-    Model { near, far, reach, shade }
+    let fast_no_sub = SolidShadeOpts {
+        rays: fast_rays,
+        bounce_rays: fast_bounce,
+        reach: 2.5,
+        subdivide: false,
+        max_tri_growth: 0.0,
+        max_added_tris: Some(0),
+        include_limbs: false,
+    };
+
+    let spec = match shape {
+        Shape::TruckCab => {
+            let near_opts = cabin_near(near, 160);
+            let far_opts = SolidShadeOpts { max_added_tris: room(far, 700), ..near_opts };
+            LivingShadeSpec {
+                occluders: vec![
+                    (driven::truck(false), [0.0; 3]),
+                    (driven::works::pickup(false), [-0.04, 0.30, 0.09]),
+                    (driven::truck_glass(), [0.0; 3]),
+                ],
+                near_opts,
+                far_opts,
+                detail_differs: true,
+            }
+        }
+        Shape::TruckInstruments => LivingShadeSpec {
+            occluders: vec![(driven::cab(false), [0.04, -0.30, -0.09])],
+            near_opts: fast_no_sub,
+            far_opts: fast_no_sub,
+            detail_differs: true,
+        },
+        Shape::RallyCab => {
+            let near_opts = SolidShadeOpts { max_added_tris: Some(if detail > 0 { 100 } else { 0 }), ..cabin_near(near, 100) };
+            LivingShadeSpec {
+                occluders: vec![
+                    (driven::seven::shell(), [0.0; 3]),
+                    (driven::works::binnacle(), [0.0; 3]),
+                    (driven::works::trim(), [0.0; 3]),
+                    (driven::seven::glass(), [0.0; 3]),
+                ],
+                near_opts,
+                far_opts: fast_no_sub,
+                detail_differs: true,
+            }
+        }
+        Shape::WorksBinnacle => LivingShadeSpec {
+            occluders: vec![(driven::rally_cab(false), [0.0; 3])],
+            near_opts: fast_no_sub,
+            far_opts: fast_no_sub,
+            detail_differs: false,
+        },
+        Shape::WorksTrim => LivingShadeSpec {
+            occluders: vec![(driven::rally_cab(false), [0.0; 3]), (driven::works::binnacle(), [0.0; 3])],
+            near_opts: fast_no_sub,
+            far_opts: fast_no_sub,
+            detail_differs: false,
+        },
+        Shape::HandWheel | Shape::WorksRim => {
+            let opts = SolidShadeOpts { reach: 0.25, ..fast_no_sub };
+            LivingShadeSpec { occluders: Vec::new(), near_opts: opts, far_opts: opts, detail_differs: shape == Shape::HandWheel }
+        }
+        Shape::TourCab => LivingShadeSpec {
+            occluders: vec![
+                (driven::tour::shell(), [0.0; 3]),
+                (driven::tour::sides(), [0.0; 3]),
+                (driven::tour::glass(), [0.0; 3]),
+                (driven::works::binnacle(), [0.0, 0.055, 0.0]),
+            ],
+            near_opts: cabin_near(near, 100),
+            far_opts: fast_no_sub,
+            detail_differs: true,
+        },
+        Shape::NorthCab => LivingShadeSpec {
+            occluders: vec![
+                (driven::north::shell(), [0.0; 3]),
+                (driven::north::sides(), [0.0; 3]),
+                (driven::north::glass(), [0.0; 3]),
+                (driven::works::binnacle(), [0.0; 3]),
+            ],
+            near_opts: cabin_near(near, 100),
+            far_opts: fast_no_sub,
+            detail_differs: true,
+        },
+        Shape::Plough => {
+            let [_, _, trim, _] = driven::plough(false);
+            let near_opts = SolidShadeOpts { max_added_tris: room(near, 700), ..cabin_near(near, 90) };
+            LivingShadeSpec {
+                occluders: vec![
+                    (driven::works::pickup(false), [-0.16, 1.17, 1.57]),
+                    (driven::plough_glass(), [0.0; 3]),
+                    (trim, [0.0; 3]),
+                ],
+                near_opts,
+                far_opts: fast_no_sub,
+                detail_differs: false,
+            }
+        }
+        Shape::OwnTug | Shape::Boat | Shape::Seiner | Shape::Launch | Shape::HarbourTug => {
+            let near_opts = SolidShadeOpts { max_added_tris: room(near, 700), ..cabin_near(near, 90) };
+            LivingShadeSpec { occluders: Vec::new(), near_opts, far_opts: fast_no_sub, detail_differs: false }
+        }
+        Shape::Kart => {
+            let near_opts = SolidShadeOpts { max_added_tris: room(near, 700), ..cabin_near(near, 90) };
+            LivingShadeSpec { occluders: vec![(driven::kart_tail(), [0.0; 3])], near_opts, far_opts: fast_no_sub, detail_differs: false }
+        }
+        Shape::KartTail => LivingShadeSpec {
+            occluders: vec![(driven::kart(), [0.0; 3])],
+            near_opts: fast_no_sub,
+            far_opts: fast_no_sub,
+            detail_differs: false,
+        },
+        Shape::SledHull => {
+            let near_opts = SolidShadeOpts { max_added_tris: room(near, 700), ..cabin_near(near, 90) };
+            LivingShadeSpec { occluders: vec![(sled::track(), [0.0; 3])], near_opts, far_opts: fast_no_sub, detail_differs: false }
+        }
+        Shape::SledBars | Shape::SledDial | Shape::SledCoat | Shape::SledSleeve | Shape::SledHelmet | Shape::SledBoot => {
+            let opts = SolidShadeOpts { reach: 0.9, ..fast_no_sub };
+            LivingShadeSpec { occluders: Vec::new(), near_opts: opts, far_opts: opts, detail_differs: false }
+        }
+        Shape::OwnTruck | Shape::Buggy | Shape::Freighter | Shape::Barge | Shape::Saloon | Shape::SaloonTrim => {
+            LivingShadeSpec { occluders: Vec::new(), near_opts: fast_no_sub, far_opts: fast_no_sub, detail_differs: false }
+        }
+        Shape::Car | Shape::Wagon | Shape::Pickup | Shape::Lorry | Shape::Bus | Shape::Tractor | Shape::FuelTruck | Shape::Tug => {
+            let traffic = SolidShadeOpts { rays: traffic_rays, bounce_rays: traffic_bounce, ..fast_no_sub };
+            LivingShadeSpec { occluders: Vec::new(), near_opts: traffic, far_opts: traffic, detail_differs: false }
+        }
+        Shape::Explorer | Shape::Person | Shape::Driver | Shape::PickupDriver | Shape::Racer => {
+            let person_opts = SolidShadeOpts {
+                rays: fast_rays,
+                bounce_rays: fast_bounce,
+                reach: 0.9,
+                subdivide: false,
+                max_tri_growth: 0.0,
+                max_added_tris: Some(0),
+                include_limbs: true,
+            };
+            let far_opts = SolidShadeOpts { rays: traffic_rays, bounce_rays: traffic_bounce, ..person_opts };
+            LivingShadeSpec { occluders: Vec::new(), near_opts: person_opts, far_opts, detail_differs: shape == Shape::Explorer }
+        }
+        Shape::LeftGlove | Shape::RightGlove | Shape::RaceCuff | Shape::RaceSleeve => {
+            let opts = SolidShadeOpts { rays: traffic_rays, bounce_rays: traffic_bounce, reach: 0.45, ..fast_no_sub };
+            LivingShadeSpec { occluders: Vec::new(), near_opts: opts, far_opts: opts, detail_differs: false }
+        }
+        _ => return None,
+    };
+    Some(spec)
+}
+
+fn is_shaded_shape(shape: Shape) -> bool {
+    matches!(
+        shape,
+        Shape::TruckCab | Shape::TruckInstruments | Shape::RallyCab | Shape::WorksBinnacle | Shape::WorksTrim
+        | Shape::HandWheel | Shape::WorksRim | Shape::TourCab | Shape::NorthCab | Shape::Plough
+        | Shape::OwnTug | Shape::Boat | Shape::Seiner | Shape::Launch | Shape::HarbourTug
+        | Shape::Kart | Shape::KartTail | Shape::SledHull | Shape::SledBars | Shape::SledDial | Shape::SledCoat
+        | Shape::SledSleeve | Shape::SledHelmet | Shape::SledBoot
+        | Shape::OwnTruck | Shape::Buggy | Shape::Freighter | Shape::Barge | Shape::Saloon | Shape::SaloonTrim
+        | Shape::Car | Shape::Wagon | Shape::Pickup | Shape::Lorry | Shape::Bus | Shape::Tractor | Shape::FuelTruck | Shape::Tug
+        | Shape::Explorer | Shape::Person | Shape::Driver | Shape::PickupDriver | Shape::Racer
+        | Shape::LeftGlove | Shape::RightGlove | Shape::RaceCuff | Shape::RaceSleeve
+    )
+}
+
+fn shade_living(shape: Shape, detail: u32, near: &mut Solid, far: &mut Solid) {
+    if !is_shaded_shape(shape) {
+        return;
+    }
+    let det = u8::from(detail > 0);
+    let near_ok = crate::shade::apply_living_table(LIVING_SHADE, shape as u16, det, false, near);
+    let far_ok = crate::shade::apply_living_table(LIVING_SHADE, shape as u16, 0, true, far);
+    if near_ok && far_ok {
+        return;
+    }
+    let Some(spec) = shade_spec(shape, detail, near, far, false) else { return };
+    let occ: Vec<(&Solid, [f32; 3])> = spec.occluders.iter().map(|(s, p)| (s, *p)).collect();
+    if !near_ok {
+        crate::shade::shade_solid(near, &occ, spec.near_opts);
+    }
+    if !far_ok {
+        crate::shade::shade_solid(far, &occ, spec.far_opts);
+    }
+}
+
+/// Summary of one pre-baked procedural shape entry.
+pub struct LivingBakeStat {
+    pub shape: Shape,
+    pub detail: u8,
+    pub is_far: bool,
+    pub tris_before: usize,
+    pub tris_after: usize,
+    pub verts_after: usize,
+    pub min_open: u8,
+}
+
+/// Bake full-quality (256-ray) shade for every procedural vehicle, boat and person into the
+/// compact binary table embedded as `living_shade.bin`.
+pub fn bake_all_living_shade() -> (Vec<u8>, Vec<LivingBakeStat>) {
+    let mut entries = Vec::new();
+    let mut stats = Vec::new();
+    for shape in Shape::ALL {
+        if !is_shaded_shape(shape) {
+            continue;
+        }
+        let (mut tv_near, mut tv_far, _) = raw_model_at(shape, 0);
+        let Some(spec0) = shade_spec(shape, 0, &tv_near, &tv_far, true) else { continue };
+        let occ0: Vec<(&Solid, [f32; 3])> = spec0.occluders.iter().map(|(s, p)| (s, *p)).collect();
+        let tv_near_fp = crate::shade::solid_fingerprint(&tv_near);
+        let tris0 = tv_near.indices.len() / 3;
+        let baked_near = crate::shade::bake_solid(&mut tv_near, &occ0, spec0.near_opts);
+        let min_open = baked_near.open.iter().copied().min().unwrap_or(255);
+        stats.push(LivingBakeStat {
+            shape,
+            detail: 0,
+            is_far: false,
+            tris_before: tris0,
+            tris_after: tv_near.indices.len() / 3,
+            verts_after: baked_near.open.len(),
+            min_open,
+        });
+        entries.push((shape as u16, 0_u8, 0_u8, baked_near));
+
+        if !tv_far.corners.is_empty() && !tv_far.indices.is_empty() {
+            let far_tris0 = tv_far.indices.len() / 3;
+            let baked_far = crate::shade::bake_solid(&mut tv_far, &occ0, spec0.far_opts);
+            let min_far = baked_far.open.iter().copied().min().unwrap_or(255);
+            stats.push(LivingBakeStat {
+                shape,
+                detail: 0,
+                is_far: true,
+                tris_before: far_tris0,
+                tris_after: tv_far.indices.len() / 3,
+                verts_after: baked_far.open.len(),
+                min_open: min_far,
+            });
+            entries.push((shape as u16, 0_u8, 1_u8, baked_far));
+        }
+
+        if spec0.detail_differs {
+            let (mut mac_near, mac_far, _) = raw_model_at(shape, 1);
+            let mac_fp = crate::shade::solid_fingerprint(&mac_near);
+            let Some(spec1) = shade_spec(shape, 1, &mac_near, &mac_far, true) else { continue };
+            if mac_fp != tv_near_fp || spec1.near_opts.max_added_tris != spec0.near_opts.max_added_tris {
+                let occ1: Vec<(&Solid, [f32; 3])> = spec1.occluders.iter().map(|(s, p)| (s, *p)).collect();
+                let mac_tris0 = mac_near.indices.len() / 3;
+                let baked_mac = crate::shade::bake_solid(&mut mac_near, &occ1, spec1.near_opts);
+                let min_mac = baked_mac.open.iter().copied().min().unwrap_or(255);
+                stats.push(LivingBakeStat {
+                    shape,
+                    detail: 1,
+                    is_far: false,
+                    tris_before: mac_tris0,
+                    tris_after: mac_near.indices.len() / 3,
+                    verts_after: baked_mac.open.len(),
+                    min_open: min_mac,
+                });
+                entries.push((shape as u16, 1_u8, 0_u8, baked_mac));
+            }
+        }
+    }
+    let bytes = crate::shade::encode_living_table(&entries);
+    (bytes, stats)
 }
 
 fn car(near: bool) -> Solid {
@@ -1174,8 +1633,11 @@ mod tests {
             // What the player drives is always near, so it has no lighter copy.
             let driven = shape.is_driven();
             // There is one of each of these, and it is all round whoever looks at it.
-            let around = (Shape::Hangar as u8..=Shape::HangarFloor as u8).contains(&(shape as u8));
-            let fits = if shape == Shape::TruckBed {
+            let around = (Shape::Hangar as u16..=Shape::HangarFloor as u16).contains(&(shape as u16));
+            let fits = if shape.is_raider() {
+                let mid = m.mid.as_ref().map_or(0, |s| s.indices.len() / 3);
+                near <= 16_000 && mid <= 1_500 && far <= 300
+            } else if shape == Shape::TruckBed {
                 // Only the close shell carries the authored tail. Keep the original limit beyond it.
                 near <= 4_000 && far <= 700
             } else if shape == Shape::Explorer { near <= 4_000 && far <= 440 } else if around { near <= 6_000 } else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 };
@@ -1188,5 +1650,28 @@ mod tests {
             }
         }
         assert!(over.is_empty(), "Over triangle budget (shape, near, far): {over:?}");
+    }
+
+    #[test]
+    fn each_shaded_living_model_matches_baked_table() {
+        for shape in Shape::ALL {
+            if !is_shaded_shape(shape) {
+                continue;
+            }
+            for detail in [0_u32, 1] {
+                let (near, far, _) = raw_model_at(shape, detail);
+                let det = u8::from(detail > 0);
+                assert!(
+                    crate::shade::verify_living_entry(LIVING_SHADE, shape as u16, det, false, &near),
+                    "{shape:?} detail={detail} near is missing or stale in living_shade.bin; run `guns shade living`",
+                );
+                if !far.corners.is_empty() && !far.indices.is_empty() {
+                    assert!(
+                        crate::shade::verify_living_entry(LIVING_SHADE, shape as u16, 0, true, &far),
+                        "{shape:?} far is missing or stale in living_shade.bin; run `guns shade living`",
+                    );
+                }
+            }
+        }
     }
 }

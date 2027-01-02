@@ -84,6 +84,8 @@ pub struct Surfaces {
     pub gear: f32,
     /// Command and lock switches, when available independently of leg travel.
     pub gear_indication: Option<GearIndication>,
+    /// Left and right engines failed or shut down (twin-engine aircraft).
+    pub engines_out: [bool; 2],
     pub gun_door: f32,
     /// Where the pilot is looking: right and up, as shares of [`HEAD`].
     pub head: [f32; 2],
@@ -168,6 +170,10 @@ pub struct Rotors {
     pub snow_in: f32,
     /// It is deep and light, and hides everything: 0..1.
     pub snow_deep: f32,
+    /// Stability augmentation engaged.
+    pub sas: bool,
+    /// Rescue hoist fitted and armed.
+    pub hoist_armed: bool,
 }
 
 /// What the round dials of a cockpit show that nothing else in a [`JetFrame`] says.

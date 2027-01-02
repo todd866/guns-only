@@ -155,8 +155,11 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "controls") {
         return controls(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "turntable") {
+        return turntable(&args[1..]);
+    }
     let [name, dir, rest @ ..] = args else {
-        eprintln!("usage: guns cub NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all", STUDIO.join(", "));
+        eprintln!("usage: guns cub NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all, or turntable", STUDIO.join(", "));
         std::process::exit(2);
     };
     let size = crate::size(rest.first());
@@ -168,6 +171,51 @@ pub fn run(args: &[String]) {
         studio(&mut stage, name, dir);
         println!("{dir}/{name}.png");
     }
+}
+
+/// `guns cub turntable DIRECTORY [WIDTHxHEIGHT] [detail]`: 8-direction eye turntable plus detail, dusk and snow views.
+fn turntable(args: &[String]) {
+    let [dir, rest @ ..] = args else { panic!("a folder") };
+    std::fs::create_dir_all(dir).expect("a folder to write in");
+    let size = crate::size(rest.first());
+    let quality = Quality { scale: 1.0, ..if rest.get(1).is_some_and(|d| d == "0") { Quality::TV } else { Quality::MAC } };
+    let mut stage = Stage::open(size, quality);
+    let folder = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets"));
+    CraftAssets::read(Craft::Cub, folder).and_then(CraftAssets::prepared).and_then(|f| stage.fit_out(&f)).unwrap_or_else(|e| panic!("{e}"));
+    let eye = stage.eye(JetKind::Cub).unwrap();
+    let day = Light { sun: V3::from_heading(deg(-55.0), deg(34.0)) };
+    let dusk = Light { sun: V3::from_heading(deg(-110.0), deg(-1.5)) };
+    let snow_w = Weather { visibility: 8_000.0, blanket: Some([600.0, 2_600.0]), ..Weather::default() };
+    let base = cub(Quat::from_heading_pitch_bank(0.0, deg(4.0), deg(-4.0)));
+    let mut shot = |name: &str, yaw: f64, pitch: f64, fov: f64, door: f32, light: Light, weather: Weather| {
+        let mut frame = Frame { player: base, ..Default::default() };
+        frame.player.surfaces.rotors.doors[1] = door;
+        let p = frame.player;
+        let camera = Camera { eye: p.pos + p.att.rotate(eye), att: p.att * Quat::from_heading_pitch_bank(deg(yaw), deg(pitch), 0.0), fov_y: deg(fov), near: 0.04 };
+        let pic = stage.picture(&Scene { camera, seat: Seat::Cockpit, light, weather, time: 2.0, exposure: 1.0, frame: &frame });
+        let path = format!("{dir}/{name}.png");
+        pic.save(&path);
+        println!("{path}");
+        pic
+    };
+    let mut ring = Vec::new();
+    for k in 0..8 {
+        let yaw = f64::from(k) * 45.0;
+        ring.push(shot(&format!("turn-{k}-{yaw:03.0}"), yaw, -10.0, 68.0, 0.0, day, Weather::default()));
+    }
+    crate::picture::Picture::grid(&ring, 4).save(&format!("{dir}/turntable.png"));
+    println!("{dir}/turntable.png");
+    shot("ahead", 0.0, -5.3, 68.0, 0.0, day, Weather::default());
+    shot("panel", 0.0, -24.0, 62.0, 0.0, day, Weather::default());
+    shot("floor", 0.0, -55.0, 72.0, 0.0, day, Weather::default());
+    shot("skylight", 0.0, 42.0, 72.0, 0.0, day, Weather::default());
+    shot("controls-left", -48.0, -28.0, 66.0, 0.0, day, Weather::default());
+    shot("left-wall", -78.0, -40.0, 68.0, 0.0, day, Weather::default());
+    shot("door-closed", 72.0, -26.0, 66.0, 0.0, day, Weather::default());
+    shot("door-open", 72.0, -26.0, 66.0, 1.0, day, Weather::default());
+    shot("back-props", 150.0, -16.0, 68.0, 0.0, day, Weather::default());
+    shot("dusk-panel", 0.0, -22.0, 64.0, 0.0, dusk, Weather::default());
+    shot("snow-ahead", 0.0, -8.0, 68.0, 0.0, day, snow_w);
 }
 
 fn studio(stage: &mut Stage, name: &str, dir: &str) {

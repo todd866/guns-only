@@ -13,8 +13,8 @@ pub fn run(args: &[String]) {
         if args.get(1).is_some_and(|s| s != tier) { continue }
         let mut stage = crate::offscreen::Stage::open(size, Quality { scale: 1., ..quality });
         let land = stage.load_all(&files).expect("Alaska");
-        let mut chase = App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nview chase\n",false);
-        let mut cab = App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nabout cockpit\n",false);
+        let mut chase = App::new(Box::new(land.clone()),crate::player::known("begun yes\nover alaska-drive\nview chase\n").as_bytes(),false);
+        let mut cab = App::new(Box::new(land.clone()),crate::player::known("begun yes\nover alaska-drive\nabout cockpit\n").as_bytes(),false);
         let idle = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
         for app in [&mut chase,&mut cab] {
             app.set_shape(size);

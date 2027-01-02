@@ -215,6 +215,14 @@ flies the existing fighter. No particular operational F-16 block is claimed.
 - The rotor's note goes three times as far up and down as a real one would, so that anybody can hear it. (invented)
 - The gauge's green band, 95 to 105 percent, and all that the instructor says are ours. (invented)
 
+### Rescue helicopter cockpit layout
+
+- The medium twin-turbine rescue helicopter seats two pilots side by side (pilot on the right, co-pilot on the left) inside a 2.36 m (7 ft 9 in) wide fuselage with hinged cockpit doors, twin flat-pane windscreens with wipers, lower chin windows, overhead greenhouse windows, a central radio/avionics pedestal, an overhead switch and twin engine power-control-lever console, and a modern digital instrument panel with four multifunction displays, standby flight instruments and glare-shield master warning/caution panels ([NASA CR-166309](https://ntrs.nasa.gov/citations/19840020737); [UH-60M overview](https://www.lockheedmartin.com/en-us/products/sikorsky-black-hawk-helicopter.html)).
+- Pilot eye (right seat) sits at `(0.61, 0.2235, 3.20)` m in body axes (matching `loc_eye` in `heron_lod0.glb` and `guns-app/src/helo_view.rs`), with the co-pilot eye mirrored at `(-0.61, 0.2235, 3.20)` m (1.22 m lateral seat spacing). (judgement)
+- Inner width between side door sills is 2.18 m (±1.09 m from the aircraft centreline); cockpit floorboards sit 1.06 m below the eye with anti-torque pedals 0.68 to 0.78 m ahead, side sills and centre console sit at thigh height (0.56 to 0.62 m below the eye), and the overhead console lower face sits 0.17 to 0.26 m above the eye. (judgement)
+- Distance from pilot eye to the main instrument panel face is 0.62 m at the display centreline, tilted back 8°; the glare shield lip sits 0.255 m below and 0.56 to 0.72 m ahead of the eye, sloping smoothly into the nose ahead of the windscreen so the pilot gets 22° to 25° of unobstructed downward view over the nose from the neutral seat (over 30° when leaning forward for hoist or snow landings) with no nose cowling plate intruding across the windscreen. (judgement)
+- Four multifunction displays (two per pilot, 0.175 × 0.145 m active screen with 20 bezel soft keys each) plus a central standby row (standby attitude ball, airspeed, altimeter, radar altimeter, HSI compass, torque and rotor needles) show live simulated attitude, calibrated airspeed, radar/baro altitude, vertical speed, heading, torque, rotor RPM and local Alaska shoreline; overhead switches, radio frequencies and caution legends are game artwork rather than operational avionics software. (judgement)
+
 ## Talking with hands
 
 - The signs, that many of them are a sign and then a nod on which both act, that fingers upright are one to five and on their side six to nine, that a fist is nought, and that a hand goes down out of sight between two figures: from the Air Force's pamphlet of cockpit signals, AFPAM 11-205 of 9 August 2018, open to the public ([AFPAM 11-205](https://www.e-publishing.af.mil/)).
@@ -290,6 +298,15 @@ flies the existing fighter. No particular operational F-16 block is claimed.
 - Its big tyres, how gravel drags and grips, and the 92 m it needs on ours with a breeze behind it. (judgement) A real one on such tyres is slower and climbs less well; how much was not found.
 - With the stick hard over from level, ours is on its back in 2.6 s, at about 35 degrees a second, having lost 27 ft; nothing published says how fast a real one rolls. (judgement)
 - The four bars lie on gravel in the survey, in the main channel. Which strip of each is fit to land on, how long it is, the soft end of one, and their names are invented. (invented)
+
+### Bush plane cockpit layout
+
+- The PA-18-150 seats two people in tandem inside a welded steel-tube fuselage covered in fabric, with a two-piece folding door on the right side (upper window hinges up under the wing, lower panel hinges down), an overhead skylight in the wing root, dual tandem control sticks and rudder pedals, left-wall throttle and elevator trim crank, and wing-root fuel sight gauges ([*Super Cub 150 Information Manual*](https://supercubproject.com/downloads/PA-18_Information_Manual.pdf)).
+- Front pilot eye sits at `(0.00, 0.445, 0.07)` m in body axes (right, up, ahead from the centre of gravity), matching `loc_eye` in `cub.glb`, `bush/mod.rs` and `race/mod.rs`. (judgement)
+- Top of the firewall and nose cowling sits at `z = 1.10` m, `y = 0.35` m (`1.03` m ahead and `0.095` m below the eye), giving a `5.3°` downward sightline over the nose along the cowling top. (judgement)
+- Eye to instrument panel face is `0.67` m (`z = 0.74` m), with the padded glareshield crest at `y = 0.302` m (`0.143` m below the eye, `12.6°` below horizontal) so the panel stays well clear of the over-the-nose sightline. (judgement)
+- Cabin inner width between window sills is `0.74` m (`x = ±0.37` m), matching the narrow tandem tube frame; window sills sit at `y = 0.02` m (`0.425` m below the eye), floorboards at `y = -0.52` m (`0.965` m below the eye), side thigh pockets at `y = -0.22` to `-0.08` m, and the wing-root roof and skylight at `y = 0.585` m (`0.14` m above the eye). (judgement)
+- Main panel carries seven working flight and engine instruments (airspeed in mph, altimeter in feet with hundreds and thousands pointers, tachometer in rpm, vertical speed in ft/min, oil pressure/temperature, slip ball inclinometer, and fuel quantity), plus an overhead wet magnetic compass at the top centre of the windscreen, left-root sight-tube fuel gauge, switches, circuit breakers, mixture/carb-heat knobs, left-wall throttle quadrant, elevator trim crank, flap handle, dual sticks in leather boots, thermos, bungee cords and folded Alaska map in a side pocket. Exact positions, switch legends and dial scales beyond the manual's airspeed arcs are game artwork. (judgement)
 
 ## Air race
 
@@ -450,14 +467,7 @@ use the standing height and offset in guns-app/src/runway.rs.
 The seat, gun and tow positions are artwork estimates. The exterior
 retains the simulation's existing camera and ground datum.
 
-## Eagle front display
-
-The [Boeing front cockpit photograph and pilot interview](https://www.twz.com/sponsored-content/what-its-like-to-fly-the-f-15ex-according-to-a-boeing-test-pilot)
-show a wide display under the keypad and a choice of window layouts.
-The display is [19 by 10 inches](https://theaviationist.com/2021/02/10/here-are-all-the-details-we-noticed-in-the-photos-of-the-new-f-15ex-during-its-first-flight/).
-The distance, tilt, mounting, keypad and standby instruments are fits to the game.
-The flight page uses the game's attitude, navigation, control travel and air data.
-It is a working layout for the circuit. The exact operational pages and touch controls are outside this model.
+## The fighter's head-up glass
 
 The [front cockpit photograph and test pilot discussion of the low-profile HUD](https://www.twz.com/sponsored-content/what-its-like-to-fly-the-f-15ex-according-to-a-boeing-test-pilot)
 show a lower and narrower combiner than ours. The game keeps the wide glass
@@ -477,6 +487,18 @@ airspeed. The break adds load factor.
 The gear indication follows the simulated gear state, and final adds the
 runway deviation bars. These are game display choices. The runway cues
 come from the simulated approach, without a model of a radio receiver.
+
+### Fighter cockpit layout
+
+- The fighter's panel is the game's own and copies no one aircraft: two square screens with keys round them, a keypad under the head-up display, and round dials between and beside them for speed, height, attitude, heading, commanded and actual power, and Mach number, with a tape for angle of attack and one for climb beside the attitude ball. What a needle or a figure shows is the aircraft's true state in the game; legends and lamps that belong to systems the game does not have are painted. Twin throttles are on the left, the stick is on the right, and the head-up glass stands between two thin arms. (judgement)
+- Design eye sits at `(0.00, 1.16, 3.05)` m in body axes (`loc_eye` in `f15_lod0.glb`). (judgement)
+
+### Trainer cockpit layout
+
+- Tandem two-seat jet trainer with round flight and engine dials across the front instrument panel, an angle-of-attack indexer above the glare shield, twin throttles on the left console, a centre control stick, canopy bow and intermediate windscreen partition ahead of the rear instructor seat ([USAF T-38A museum cockpit](https://commons.wikimedia.org/wiki/File:T-38A_Talon_cockpit.JPG)).
+- Front design eye sits at `(0.00, 0.93, 3.62)` m in body axes (`loc_eye` in `swift_lod0.glb`), with the attitude indicator centre 0.603 m ahead and 0.314 m below the eye (0.68 m eye-to-panel distance) and the instrument face tilted back 8°. (judgement)
+- Glare shield lip sits 0.20 m below and 0.48 to 0.59 m ahead of the eye, giving about 18° to 22° of clear downward view over the nose (the default trainer camera looks 7° down to keep the top row of dials in sight). (judgement)
+- Inner width between side sills is 0.74 to 0.81 m (`±0.37` to `±0.405` m), side consoles sit 0.42 to 0.58 m below the eye, floorboards and rudder pedals sit 1.08 to 1.14 m below the eye, and the front canopy bow arches 0.174 m above the eye at 0.43 m ahead while the rear partition bow rises 0.344 m above the eye at 0.90 m aft. (judgement)
 
 ## People in town (invented)
 
@@ -551,6 +573,15 @@ Airframe sections, tail blade pairing, seat and eye positions, panel layout, map
 lamp strengths, sight field of view and zoom are judgement. The map is a local sketch
 of the arm for orientation. The displays use simulated position and motion.
 
+### Tandem helicopter cockpit layout
+
+- The crew sits in tandem, pilot aft and co-pilot/gunner forward, separated by a transparent acrylic blast shield inside a flat-pane anti-glint canopy; both stations carry two square multi-purpose displays, an up-front display, a keyboard unit, standby flight instruments, dual power levers, collective and cyclic controls, and the forward station adds the central sensor display with dual handgrips ([Boeing AH-64E](https://www.boeing.com/content/theboeingcompany/us/en/defense/military-rotorcraft/ah-64-apache.html)).
+- Rear pilot eye sits at `(0.00, 0.79, 1.47)` m in body axes and forward co-pilot/gunner eye at `(0.00, 0.37, 2.98)` m (0.42 m lower and 1.51 m forward), matching the flight model and exterior canopy step. (judgement)
+- Rear eye to main display face is 0.72 m tilted back 12°; rear glare shield lip sits 0.255 m below and 0.68 to 0.86 m ahead of the eye, giving 16.5° to 20.5° of clear downward view over the nose and keeping the forward crew helmet below the waterline. (judgement)
+- Forward eye to central sensor display is 0.56 m and to side displays 0.68 m; forward glare shield sits 0.295 m below and 0.62 to 0.78 m ahead of the forward eye, giving 20.7° to 25.4° downward view over the nose. (judgement)
+- Inner width between side sills is 1.02 m in the rear station and 0.94 m in the front station; floorboards sit 0.88 m below each station's eye, consoles at 0.52 m below the eye (thigh height), and canopy roof 0.38 to 0.41 m above each eye. (judgement)
+- Flight, tactical map, engine, up-front and sensor display pages show live game airspeed, radar altitude, heading, attitude, vertical speed, torque, rotor speed and local Turnagain Arm shoreline; page tabs, switch legends and standby scales are game artwork, not operational avionics software. (judgement)
+
 ## Mountain snowmobile in Free Drive
 
 The machine and its performance are game judgements. With a rider it weighs 310 kg
@@ -561,3 +592,15 @@ and has 89 kW, a 36 m/s drive limit and a 6 m/s reverse limit. The belt settles
 The pull-out, route of the slide, crown, flags and trailer are invented.
 The half-second delay, 27 m/s front speed and two seconds under powder
 are game judgements.
+
+## Free Drive ski stops
+
+The roadside day lodges, their dimensions, the lower extensions to the lift lines, chair speeds, arrival gates, car park furniture and guests are invented. The land supplies the elevations. The two entrances still lead to the same playable mountain.
+
+## Cockpit instruments and annunciators
+
+- Needle inertia uses a critically damped second-order filter: 22 rad/s for airspeed, altitude and compass, 16 rad/s for climb rate, torque, rotor speed and engine tachometers, and 10 rad/s for fuel, oil pressure and flap indicators, clamped at each dial's printed mechanical stops. (judgement)
+- Bush plane oil pressure reads 0 PSI with the engine stopped and 25 to 75 PSI across idle to full engine speed on its 0–120 PSI face; its panel radio stays tuned to the fixed Knik / emergency frequencies 122.90 and 121.50 MHz when powered and goes dark when switched off on the ground. (judgement)
+- Rescue helicopter eyebrow and caution/advisory lamps light from live simulation state: rotor RPM caution outside 95–105 % of 27 rad/s, fuel low below 400 lb of the 2,340 lb tank, transmission temperature above 115 % torque, and generator, hydraulic and engine lamps directly from each engine and rotor state. (judgement)
+- Attack helicopter rotor speed references 289 rpm (30.264 rad/s) from the flight model; eyebrow warnings light for engine out, rotor speed outside 95–105 %, torque above 100 %, fire, or fuel below 350 lb of the 1,984 lb tank, and its centre standby horizon, airspeed (0–200 kt, redline 150 kt), altimeter and wet compass follow live flight state. (judgement)
+- Trainer caution lamps light for engine-out oil/generator/hydraulic loss, fuel below 400 lb, and master caution whenever any lamp is lit; its three landing-gear lenses light green only when gear is down and powered. (judgement)

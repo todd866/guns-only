@@ -48,33 +48,53 @@ fn line(k: u32, last: u32, half: f32) -> f32 {
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) size: vec2u, @location(2) kind: vec2u, @location(3) square: u32, @location(4) left: f32) -> V {
+  let split_house = kind.y >= 64u && kind.y < 192u;
+  let is_garage = kind.y >= 128u && kind.y < 192u;
   let h = mixed(vec2i(i32(round(at.x * 32767.0)), i32(round(at.z * 32767.0))), 700u);
-  let a = chance(h);
-  let b = chance(mixed(vec2i(i32(h & 0xffffu), 3), 701u));
+  var a = chance(h);
+  var b = chance(mixed(vec2i(i32(h & 0xffffu), 3), 701u));
+  if (split_house) {
+    let ph = mixed(vec2i(i32(kind.y & 31u), 19), 703u);
+    a = chance(ph);
+    b = chance(mixed(vec2i(i32(ph & 0xffffu), 3), 701u));
+  }
   let turn = at.w * 3.14159265;
   let s = sin(turn); let c = cos(turn);
   let place = at.xyz * 32767.0 / 16.0 + squares[square & 1023u].xyz;
   let half = vec2f(size) / 32.0;
-  let tall = f32(kind.x) * 0.5;
+  var tall = f32(kind.x) * 0.5;
+  if (is_garage) { tall -= 0.35 * fract(a * 5.0); }
   var rise = half.y * 0.09;
-  switch (kind.y) {
-    case HOUSE: { rise = min(half.y * (0.55 + 0.35 * b), tall * 0.45); }
+  let bkind = select(kind.y, HOUSE, split_house);
+  switch (bkind) {
+    case HOUSE: {
+      rise = min(half.y * (0.55 + 0.35 * b), tall * 0.45);
+      if (is_garage) {
+        rise = min(min(half.y * (0.45 + 0.25 * b), tall * 0.42), max(tall - 2.48, 0.35));
+      }
+    }
     case BARN: { rise = min(half.y * 0.75, tall * 0.5); }
     case TRAILER: { rise = 0.35; }
     default: {}
   }
-  let over = select(0.0, 0.45, kind.y == HOUSE || kind.y == BARN);
-  let roof = Roof(half + over, tall, rise / max(half.y, 0.1), mix(0.34, 0.54, fract(a * 13.)) * left * land.look.w, vec2f(a, b));
+  let over = select(0.0, 0.45, bkind == HOUSE || bkind == BARN);
+  // Trim the garage snow overhang to 0 on the end that meets the main house wall.
+  let over_neg = select(over, 0.0, kind.y >= 128u && kind.y < 160u);
+  let over_pos = select(over, 0.0, kind.y >= 160u && kind.y < 192u);
+  let half_x = half.x + 0.5 * (over_neg + over_pos);
+  let shift_x = 0.5 * (over_pos - over_neg);
+  let roof = Roof(vec2f(half_x, half.y + over), tall, rise / max(half.y, 0.1), mix(0.34, 0.54, fract(a * 13.)) * left * land.look.w, vec2f(a, b));
   let cell = i / 6u;
   var corners = array(vec2u(0u, 0u), vec2u(0u, 1u), vec2u(1u, 1u), vec2u(0u, 0u), vec2u(1u, 1u), vec2u(1u, 0u));
   let k = vec2u(cell % ALONG, cell / ALONG) + corners[i % 6u];
   let on = vec2f(line(k.x, ALONG, roof.half.x), line(k.y, ACROSS, roof.half.y));
-  let q = blanket(on, roof);
+  var q = blanket(on, roof);
   let e = 0.03;
   let x = blanket(on + vec2f(e, 0.), roof) - blanket(on - vec2f(e, 0.), roof);
   let z = blanket(on + vec2f(0., e), roof) - blanket(on - vec2f(0., e), roof);
   var n = normalize(cross(z, x));
   n *= select(-1., 1., n.y >= 0.);
+  q.x += shift_x;
   var p = place + vec3f(q.x * s - q.z * c, q.y, q.x * c + q.z * s);
   let height = p.y + frame.eye.y;
   p.y -= fallen(p.xz);

@@ -23,7 +23,7 @@ pub struct Blanket {
 
 /// Whether this sort of building has a pitched roof that holds its snow.
 pub(super) fn holds(build: u8) -> bool {
-    [Build::House, Build::Shed, Build::Barn, Build::Trailer].iter().any(|b| *b as u8 == build)
+    (64..192).contains(&build) || [Build::House, Build::Shed, Build::Barn, Build::Trailer].iter().any(|b| *b as u8 == build)
 }
 
 /// All of a map's, square by square.

@@ -1,14 +1,15 @@
-//! The controls of driving, learned by using them. On a first drive one strip at the bottom, in the look of the strip of cars:
-//! the key caps of whatever is in hand, each with one word. First GO, BRAKE and STEER; six seconds after they are done, CAR and
-//! MAP; then VIEW and HORN. Each goes when it has been done for a second, never more than three are shown at once, and what is
-//! done is kept in the save. When nothing has been pressed for twenty seconds they come back, for whoever has put it down and
-//! forgotten it.
+//! The controls of driving, said once, when they are wanted, one at a time and small: a key and a word at the foot.
+//!
+//! Whoever drives off, turns and slows by themselves is told nothing. GO is said to somebody who has sat still for three
+//! seconds, STEER to somebody who has driven on and never turned, BRAKE the first time the car is going fast, and VIEW and HORN
+//! much later, on a first drive. Each goes as soon as it has been done, or after six seconds, and is not said again: what is
+//! known is kept in the save. GO alone comes back, for somebody who stands still and presses everything else. CAR and MAP are
+//! the two caps in the corner: they stay until both have been used, and from then on are there when the car stands still.
+//! All of it is on the pause page at any time.
 
 use super::cars;
 use crate::sheet;
-use crate::hud::{QUIET, WHITE};
-
-const GOLD: [f32; 4] = [0.96, 0.78, 0.28, 0.95];
+use crate::hud::WHITE;
 use guns_core::Device;
 use guns_render::overlay::{Align, Overlay};
 
@@ -25,16 +26,25 @@ pub enum Lesson {
 
 pub const ALL: [Lesson; 7] = [Lesson::Go, Lesson::Brake, Lesson::Steer, Lesson::Car, Lesson::Map, Lesson::View, Lesson::Horn];
 
-/// What is shown together, in order, and how many of each row there are.
-const ROWS: [[Lesson; 3]; 3] = [[Lesson::Go, Lesson::Brake, Lesson::Steer], [Lesson::Car, Lesson::Map, Lesson::Car], [Lesson::View, Lesson::Horn, Lesson::View]];
-const IN_A_ROW: [usize; 3] = [3, 2, 2];
+/// What may be said at the foot, the most wanted first. The other two are the caps in the corner.
+const SAID: [Lesson; 5] = [Lesson::Go, Lesson::Steer, Lesson::Brake, Lesson::View, Lesson::Horn];
 
-/// Seconds between one row going and the next coming.
-pub const GAP: f64 = 6.0;
-/// Seconds nothing is pressed before they come back.
-pub const FORGOT: f64 = 20.0;
+/// Seconds the car stands still before GO is said, and seconds of pressing other things before it is said again.
+pub const STILL: f64 = 3.0;
+/// Seconds of driving on without once turning.
+pub const STRAIGHT: f64 = 6.0;
+/// Metres a second: fast enough to want the brake.
+pub const FAST: f64 = 16.0;
+/// Seconds of driving before the view and the horn are worth a word.
+pub const LATER: [f64; 2] = [45.0, 90.0];
+/// Seconds one of them stays if it is not done, and seconds until another may come.
+pub const SHOWN: f64 = 6.0;
+pub const GAP: f64 = 8.0;
 /// Seconds each has to be done for.
 pub const HELD: f64 = 1.0;
+/// Seconds the corner takes to come or to go, and seconds on the move before it goes.
+const FADE: f64 = 0.5;
+const AWAY: f64 = 2.0;
 
 impl Lesson {
     fn bit(self) -> u8 {
@@ -94,33 +104,45 @@ impl Lesson {
     }
 }
 
-/// What somebody has learned at the wheel, and what is being shown now.
+/// What is being done at the wheel, once for each tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Doing {
+    /// A pedal held, the wheel turned, or a press since the last tick, in the order of [`ALL`].
+    pub what: [bool; 7],
+    /// Anything at all was pressed since the last tick.
+    pub pressed: bool,
+    /// Metres a second over the ground.
+    pub speed: f64,
+    /// Something else has the foot of the picture, so nothing can be said there.
+    pub busy: bool,
+}
+
+/// What somebody has learned at the wheel, and what is being said now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lessons {
-    /// Each lesson done, one bit each. Kept in the save.
+    /// Each lesson done or said, one bit each. Kept in the save.
     pub done: u8,
-    /// The row whose turn it is: nought to two, and three when every row is done.
-    row: u8,
-    /// Seconds left before the next row comes.
+    /// What is being said, and for how long it has been.
+    now: Option<Lesson>,
+    age: f64,
+    /// Seconds until another may be said.
     wait: f64,
-    /// Seconds each lesson of the row has been done for.
+    /// Seconds GO, BRAKE and STEER have been done for.
     held: [f64; 3],
-    /// Seconds since anything was pressed.
-    idle: f64,
-    /// The rows have come back because nothing was pressed, and which of them has been done again.
-    again: bool,
-    redone: u8,
+    /// Seconds the car has stood still, and seconds of pressing something else meanwhile.
+    still: f64,
+    lost: f64,
+    /// Seconds on the move: since it last stood still, and altogether.
+    moving: f64,
+    driven: f64,
+    /// How far the two caps in the corner are there, 0 to 1.
+    caps: f64,
 }
 
 impl Default for Lessons {
     fn default() -> Lessons {
-        Lessons { done: 0, row: 0, wait: 0.0, held: [0.0; 3], idle: 0.0, again: false, redone: 0 }
+        Lessons { done: 0, now: None, age: 0.0, wait: 0.0, held: [0.0; 3], still: 0.0, lost: 0.0, moving: 0.0, driven: 0.0, caps: 1.0 }
     }
-}
-
-/// The lessons of a row that this device has.
-fn row(row: usize, device: Device) -> impl Iterator<Item = (usize, Lesson)> {
-    ROWS[row][..IN_A_ROW[row]].iter().copied().enumerate().filter(move |(_, l)| l.has(device))
 }
 
 /// Only the bits of lessons there are.
@@ -129,40 +151,23 @@ pub fn kept(done: u8) -> u8 {
 }
 
 impl Lessons {
-    /// From the save. The row is found again from what is done, so that nothing already learned is asked for twice.
+    /// From the save, so that nothing already known is said again.
     pub fn saved(done: u8) -> Lessons {
-        let done = kept(done);
-        let all = |r: usize| ROWS[r][..IN_A_ROW[r]].iter().all(|l| done & l.bit() != 0);
-        Lessons { done, row: (0..3).find(|r| !all(*r)).unwrap_or(3) as u8, ..Lessons::default() }
+        Lessons { done: kept(done), ..Lessons::default() }
     }
 
-    /// The row whose lessons are the ones in play.
-    fn here(&self) -> usize {
-        (self.row as usize).min(2)
+    pub fn knows(&self, lesson: Lesson) -> bool {
+        self.done & lesson.bit() != 0
     }
 
-    fn bits(&self) -> u8 {
-        if self.again { self.redone } else { self.done }
+    /// What is said at the foot now: one thing or nothing.
+    pub fn said(&self) -> Option<Lesson> {
+        self.now
     }
 
-    /// What the strip shows now, from the left: at most three, and nothing while the next row waits.
-    pub fn shown(&self, device: Device) -> impl Iterator<Item = Lesson> + '_ {
-        let (here, bits) = (self.here(), self.bits());
-        let waiting = self.wait > 0.0 || self.row > 2;
-        row(here, device).filter(move |(_, l)| !waiting && bits & l.bit() == 0).map(|(_, l)| l)
-    }
-
-    pub fn showing(&self, device: Device) -> bool {
-        self.shown(device).next().is_some()
-    }
-
-    /// How far the first lesson on the strip is from done, 0 to 1.
-    pub fn part(&self, device: Device) -> f64 {
-        let here = self.here();
-        match self.shown(device).next() {
-            Some(first) => row(here, device).find(|(_, l)| *l == first).map_or(0.0, |(n, _)| self.held[n] / HELD),
-            None => 0.0,
-        }
+    /// How strongly the two caps in the corner are drawn. On glass they are the buttons themselves, and always there.
+    pub fn caps(&self, device: Device) -> f32 {
+        if device == Device::Touch { 1.0 } else { self.caps as f32 }
     }
 
     /// Whether anything was learned since the save was written.
@@ -170,56 +175,70 @@ impl Lessons {
         self.done != kept(saved)
     }
 
-    /// Once for each tick, while driving. `doing` says what is being done now: a pedal held, the wheel turned, or a press
-    /// since the last tick. `pressed` says anything at all was pressed since the last tick.
-    pub fn watch(&mut self, doing: [bool; 7], pressed: bool, device: Device, dt: f64) {
-        self.idle = if pressed { 0.0 } else { self.idle + dt };
-        if self.wait > 0.0 {
-            self.wait -= dt;
-            if self.wait > 0.0 {
-                return;
-            }
-            (self.wait, self.held) = (0.0, [0.0; 3]);
+    /// Whether this is the moment for it.
+    fn wanted(&self, lesson: Lesson, speed: f64) -> bool {
+        if lesson == Lesson::Go {
+            return self.still >= STILL && (!self.knows(lesson) || self.lost >= STILL);
         }
-        if !self.again && self.row > 2 && self.idle >= FORGOT && !pressed {
-            // Nothing has been pressed for a while: they come back from the first, and each goes again when it has been done.
-            (self.again, self.redone, self.row, self.held) = (true, 0, 0, [0.0; 3]);
+        let now = match lesson {
+            Lesson::Steer => self.driven >= STRAIGHT,
+            Lesson::Brake => speed >= FAST,
+            Lesson::View => self.driven >= LATER[0],
+            Lesson::Horn => self.driven >= LATER[1],
+            _ => false,
+        };
+        now && self.still == 0.0 && !self.knows(lesson)
+    }
+
+    /// Once for each tick, while driving.
+    pub fn watch(&mut self, doing: &Doing, device: Device, dt: f64) {
+        let go = doing.what[Lesson::Go as usize];
+        if doing.speed < 0.6 {
+            (self.still, self.moving) = (self.still + dt, 0.0);
+            self.lost += if doing.pressed && !go { dt } else { 0.0 };
+        } else {
+            (self.still, self.lost) = (0.0, 0.0);
+            (self.moving, self.driven) = (self.moving + dt, self.driven + dt);
         }
-        if self.row > 2 {
-            return;
-        }
-        let here = self.row as usize;
-        let bits = self.bits();
-        for (n, lesson) in row(here, device) {
-            if bits & lesson.bit() != 0 {
-                continue;
-            }
-            if !doing[lesson as usize] {
+        for lesson in ALL {
+            if !doing.what[lesson as usize] {
                 continue;
             }
             // A press is over at once, so it counts as the whole second.
-            self.held[n] += if lesson.by_press() { HELD } else { dt };
-            if self.held[n] >= HELD {
-                if self.again {
-                    self.redone |= lesson.bit();
-                } else {
-                    self.done |= lesson.bit();
+            let long = lesson.by_press() || {
+                let held = &mut self.held[lesson as usize];
+                *held += dt;
+                *held >= HELD
+            };
+            if long {
+                self.done |= lesson.bit();
+                if self.now == Some(lesson) {
+                    (self.now, self.wait) = (None, GAP);
                 }
-                self.held[n] = 0.0;
             }
         }
-        let bits = self.bits();
-        if row(here, device).any(|(_, l)| bits & l.bit() == 0) {
+        // The corner.
+        let both = self.knows(Lesson::Car) && self.knows(Lesson::Map);
+        let there = !both || self.moving < AWAY;
+        self.caps = (self.caps + (if there { dt } else { -dt }) / FADE).clamp(0.0, 1.0);
+        // The foot.
+        if doing.busy {
             return;
         }
-        // The row is done. The next comes after a pause, unless there is nothing in it for this device.
-        self.held = [0.0; 3];
-        if here < 2 && row(here + 1, device).any(|(_, l)| bits & l.bit() == 0) {
-            (self.row, self.wait) = (self.row + 1, GAP);
-        } else if self.again && here < 2 {
-            self.row += 1;
-        } else {
-            (self.again, self.redone, self.row) = (false, 0, 3);
+        if let Some(now) = self.now {
+            self.age += dt;
+            let over = if now == Lesson::Go { self.still == 0.0 } else { self.age >= SHOWN };
+            if over {
+                // It has been read. Only GO waits to be done.
+                self.done |= if now == Lesson::Go { 0 } else { now.bit() };
+                (self.now, self.wait) = (None, GAP);
+            }
+            return;
+        }
+        self.wait = (self.wait - dt).max(0.0);
+        let next = SAID.into_iter().find(|l| l.has(device) && self.wanted(*l, doing.speed));
+        if let Some(next) = next.filter(|l| *l == Lesson::Go || self.wait == 0.0) {
+            (self.now, self.age) = (Some(next), 0.0);
         }
     }
 }
@@ -246,50 +265,24 @@ fn steerer(o: &mut Overlay, on: &str, [x, y]: [f32; 2], k: f32) {
     }
 }
 
-/// How tall this strip is, before `k`.
-const TALL: f32 = 118.0;
-
-/// How wide the place of one cap and its word is.
-fn place(k: f32, lesson: Lesson, device: Device) -> f32 {
-    let (on, _) = lesson.cap(device);
-    (crate::sheet::cap_width(on, 1.5 * k) + 40.0 * k).max(Overlay::text_width(lesson.word(), 28.0 * k) + 48.0 * k)
-}
-
-/// The strip of what is to be learned: caps as large as a finger, each with one word under it, on a panel only as wide as
-/// they are. It takes the same place as the strip of cars in `band`. `part` is how far the first of them is from done.
-/// Nothing is drawn when there is nothing to show.
-pub fn draw(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, lessons: &Lessons, device: Device, part: f64) {
-    let shown: Vec<Lesson> = lessons.shown(device).collect();
-    if shown.is_empty() {
-        return;
-    }
+/// One key and one word, as small as the two in the corner, at the foot where the strip of cars stands in `band`.
+pub fn draw(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, lessons: &Lessons, device: Device) {
+    let Some(lesson) = lessons.said() else { return };
     let strip = cars::layout(band, dials, glass, Device::Touch);
-    let k = strip.k;
-    let tall = TALL * k;
-    let wide: f32 = shown.iter().map(|l| place(k, *l, device)).sum::<f32>() + 16.0 * k;
-    let (x0, y0) = (strip.mid - 0.5 * wide, if glass { strip.box_[1] } else { strip.box_[3] - tall });
-    sheet::card(o, [x0, y0], [wide, tall]);
-    let mut x = x0 + 8.0 * k;
-    for (n, lesson) in shown.iter().enumerate() {
-        let room = place(k, *lesson, device);
-        let (on, cross) = lesson.cap(device);
-        let cap = crate::sheet::cap_width(on, 1.5 * k);
-        let left = x + 0.5 * (room - cap);
-        // The one being done now fills with gold from below.
-        if n == 0 && part > 0.0 {
-            let full = (part as f32).min(1.0) * 62.0 * k;
-            o.panel([left - 6.0 * k, y0 + 72.0 * k - full], [cap + 12.0 * k, full], 8.0 * k, [GOLD[0], GOLD[1], GOLD[2], 0.5]);
-        }
-        crate::sheet::cap(o, [left, y0 + 10.0 * k], 1.5 * k, on, cross);
-        if matches!(on, "STICK" | "RING" | "SLIDE") {
-            steerer(o, on, [left + 0.5 * cap, y0 + 40.0 * k], 1.5 * k);
-        }
-        o.text(lesson.word(), [x + 0.5 * room, y0 + 108.0 * k], Align::Middle, 28.0 * k, WHITE);
-        if n + 1 < shown.len() {
-            o.line([x + room, y0 + 30.0 * k], [x + room, y0 + 86.0 * k], 1.5 * k, QUIET);
-        }
-        x += room;
+    let k = 1.15 * strip.k;
+    let (on, cross) = lesson.cap(device);
+    let cap = sheet::cap_width(on, k);
+    let (wide, tall) = (cap + Overlay::text_width(lesson.word(), 26.0 * k) + 40.0 * k, 56.0 * k);
+    let from = o.mark();
+    let (x, y) = (strip.mid - 0.5 * wide, if glass { strip.box_[1] } else { strip.box_[3] - tall });
+    sheet::card(o, [x, y], [wide, tall]);
+    sheet::cap(o, [x + 14.0 * k, y + 8.0 * k], k, on, cross);
+    if matches!(on, "STICK" | "RING" | "SLIDE") {
+        steerer(o, on, [x + 14.0 * k + 0.5 * cap, y + 28.0 * k], k);
     }
+    o.text(lesson.word(), [x + cap + 26.0 * k, y + 37.5 * k], Align::Left, 26.0 * k, WHITE);
+    // It comes in softly, and not with a jump.
+    o.fade_since(from, (lessons.age / 0.25).min(1.0) as f32);
 }
 
 /// What each control does at the wheel, for the pause page: what is on its cap, whether an arrow is drawn, and the word.
@@ -373,9 +366,13 @@ pub fn controls_card(o: &mut Overlay, device: Device, [left, top, right, bottom]
 mod tests {
     use super::*;
 
-    fn seconds(lessons: &mut Lessons, device: Device, doing: [bool; 7], pressed: bool, for_: f64) {
-        for _ in 0..(for_120th(for_)) {
-            lessons.watch(doing, pressed, device, 1.0 / 120.0);
+    fn seconds(lessons: &mut Lessons, device: Device, what: &[Lesson], speed: f64, for_: f64) {
+        let mut doing = Doing { pressed: !what.is_empty(), speed, ..Doing::default() };
+        for l in what {
+            doing.what[*l as usize] = true;
+        }
+        for _ in 0..(for_ * 120.0) as usize {
+            lessons.watch(&doing, device, 1.0 / 120.0);
         }
     }
 
@@ -388,91 +385,103 @@ mod tests {
         assert!(STICKS.iter().all(|s| apart(*s, CROSS) > 24.0), "the cross stands clear of both sticks");
     }
 
-    fn for_120th(for_: f64) -> usize {
-        (for_ * 120.0) as usize
-    }
-
-    fn names(lessons: &Lessons, device: Device) -> Vec<Lesson> {
-        lessons.shown(device).collect()
-    }
-
-    fn one(lesson: Lesson) -> [bool; 7] {
-        let mut doing = [false; 7];
-        doing[lesson as usize] = true;
-        doing
-    }
+    const HANDS: [Device; 4] = [Device::Keyboard, Device::Pad, Device::Remote, Device::Touch];
 
     #[test]
-    fn a_new_driver_is_shown_go_brake_and_steer_and_each_goes_after_a_second() {
-        for device in [Device::Keyboard, Device::Pad, Device::Remote, Device::Touch] {
-            let mut lessons = Lessons::default();
-            assert_eq!(names(&lessons, device), [Lesson::Go, Lesson::Brake, Lesson::Steer]);
-            seconds(&mut lessons, device, one(Lesson::Go), true, 0.9);
-            assert_eq!(names(&lessons, device).len(), 3, "too soon on {device:?}");
-            seconds(&mut lessons, device, one(Lesson::Go), true, 0.2);
-            assert_eq!(names(&lessons, device), [Lesson::Brake, Lesson::Steer]);
-            seconds(&mut lessons, device, one(Lesson::Brake), true, 1.1);
-            seconds(&mut lessons, device, one(Lesson::Steer), true, 1.1);
-            assert!(!lessons.showing(device), "the next row waits on {device:?}");
-            if device == Device::Touch {
-                // CAR and MAP are buttons with those words on them: nothing more to say.
-                seconds(&mut lessons, device, [false; 7], false, 8.0);
-                assert!(!lessons.showing(device));
-                continue;
+    fn whoever_drives_off_turns_and_brakes_is_told_none_of_it() {
+        for device in HANDS {
+            let mut l = Lessons::default();
+            for (what, speed, for_) in [(Lesson::Go, 5.0, 2.0), (Lesson::Steer, 12.0, 2.0), (Lesson::Brake, 12.0, 1.5), (Lesson::Go, 25.0, 30.0)] {
+                for _ in 0..(for_ * 10.0) as usize {
+                    seconds(&mut l, device, &[what], speed, 0.1);
+                    assert_eq!(l.said(), None, "{device:?} while doing {what:?}");
+                }
             }
-            assert!(lessons.wait > 0.0);
-            seconds(&mut lessons, device, [false; 7], false, 5.5);
-            assert!(!lessons.showing(device), "six seconds, not five");
-            seconds(&mut lessons, device, [false; 7], false, 0.6);
-            assert_eq!(names(&lessons, device), [Lesson::Car, Lesson::Map]);
         }
     }
 
     #[test]
-    fn car_and_map_go_by_the_press_and_view_and_horn_only_where_there_are_any() {
-        for device in [Device::Keyboard, Device::Pad, Device::Remote] {
-            let mut lessons = Lessons::saved(0b111);
-            assert_eq!(names(&lessons, device), [Lesson::Car, Lesson::Map]);
-            seconds(&mut lessons, device, one(Lesson::Car), true, 0.1);
-            assert_eq!(names(&lessons, device), [Lesson::Map]);
-            seconds(&mut lessons, device, one(Lesson::Map), true, 0.1);
-            let last = if matches!(device, Device::Keyboard | Device::Pad) { vec![Lesson::View, Lesson::Horn] } else { vec![] };
-            seconds(&mut lessons, device, [false; 7], false, 6.2);
-            assert_eq!(names(&lessons, device), last, "on {device:?}");
-            for lesson in last {
-                seconds(&mut lessons, device, one(lesson), true, 0.1);
-            }
-            assert!(!lessons.showing(device), "never again on {device:?}");
-            let all = if matches!(device, Device::Keyboard | Device::Pad) { 0b111_1111 } else { 0b11_111 };
-            assert_eq!(lessons.done, all);
-            assert_eq!(Lessons::saved(lessons.done).done, all);
-            assert!(!Lessons::saved(lessons.done).showing(device), "asked again on {device:?}");
+    fn go_is_said_after_three_seconds_of_nothing_and_goes_when_it_is_done() {
+        for device in HANDS {
+            let mut l = Lessons::default();
+            seconds(&mut l, device, &[], 0.0, 2.8);
+            assert_eq!(l.said(), None, "too soon on {device:?}");
+            seconds(&mut l, device, &[], 0.0, 0.4);
+            assert_eq!(l.said(), Some(Lesson::Go));
+            seconds(&mut l, device, &[], 0.0, 30.0);
+            assert_eq!(l.said(), Some(Lesson::Go), "it waits for whoever has not found it");
+            seconds(&mut l, device, &[Lesson::Go], 1.0, 1.1);
+            assert_eq!(l.said(), None);
+            assert!(l.knows(Lesson::Go));
+            // Parked for a minute, hands off: nothing. Pressing everything but that: it is said again.
+            seconds(&mut l, device, &[], 0.0, 60.0);
+            assert_eq!(l.said(), None, "asked again on {device:?}");
+            seconds(&mut l, device, &[Lesson::Steer], 0.0, 3.2);
+            assert_eq!(l.said(), Some(Lesson::Go));
         }
     }
 
     #[test]
-    fn they_come_back_after_twenty_seconds_of_nothing_and_go_again_when_done() {
-        let mut lessons = Lessons::saved(0b111_1111);
-        seconds(&mut lessons, Device::Pad, [false; 7], false, 19.5);
-        assert!(!lessons.showing(Device::Pad));
-        seconds(&mut lessons, Device::Pad, [false; 7], false, 0.6);
-        assert_eq!(names(&lessons, Device::Pad), [Lesson::Go, Lesson::Brake, Lesson::Steer]);
-        // What was learned is kept: only the showing of it came back.
-        assert_eq!(lessons.done, 0b111_1111);
-        let rows: [&[Lesson]; 3] = [&[Lesson::Go, Lesson::Brake, Lesson::Steer], &[Lesson::Car, Lesson::Map], &[Lesson::View, Lesson::Horn]];
-        for row in rows {
-            assert_eq!(names(&lessons, Device::Pad), row.to_vec());
-            for lesson in row {
-                seconds(&mut lessons, Device::Pad, one(*lesson), true, 1.1);
+    fn steer_and_brake_are_said_when_they_are_wanted_once_and_one_at_a_time() {
+        let mut l = Lessons::default();
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 20.0, 1.1);
+        assert_eq!(l.said(), Some(Lesson::Brake), "fast, and never braked");
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 20.0, 6.1);
+        assert_eq!(l.said(), None, "six seconds is enough");
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 20.0, 6.0);
+        assert_eq!(l.said(), None, "and then a while of nothing");
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 20.0, 2.0);
+        assert_eq!(l.said(), Some(Lesson::Steer));
+        seconds(&mut l, Device::Pad, &[Lesson::Steer], 20.0, 1.1);
+        assert_eq!(l.said(), None);
+        // Another day.
+        let mut l = Lessons::saved(l.done);
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 25.0, 40.0);
+        assert_eq!(l.said(), None, "said twice");
+    }
+
+    #[test]
+    fn view_and_horn_come_late_and_only_where_there_are_any() {
+        for device in HANDS {
+            let mut l = Lessons::saved(0b111);
+            let mut said = Vec::new();
+            for _ in 0..1_200 {
+                seconds(&mut l, device, &[Lesson::Go], 20.0, 0.1);
+                if let Some(now) = l.said().filter(|n| said.last() != Some(n)) {
+                    said.push(now);
+                }
             }
-            assert!(!lessons.showing(Device::Pad), "the next row waits");
-            seconds(&mut lessons, Device::Pad, [false; 7], false, 6.2);
+            let any = matches!(device, Device::Keyboard | Device::Pad);
+            assert_eq!(said, if any { vec![Lesson::View, Lesson::Horn] } else { vec![] }, "{device:?}");
         }
-        assert!(!lessons.showing(Device::Pad));
-        assert_eq!(lessons.done, 0b111_1111);
-        // A press at any time keeps them away.
-        seconds(&mut lessons, Device::Pad, [false; 7], true, 30.0);
-        assert!(!lessons.showing(Device::Pad));
+    }
+
+    #[test]
+    fn the_corner_stays_until_both_are_known_and_then_only_stands_with_the_car() {
+        let mut l = Lessons::default();
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 20.0, 60.0);
+        assert_eq!(l.caps(Device::Pad), 1.0, "nobody has found them yet");
+        seconds(&mut l, Device::Pad, &[Lesson::Car], 20.0, 0.1);
+        seconds(&mut l, Device::Pad, &[Lesson::Map], 20.0, 0.1);
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 20.0, 1.0);
+        assert_eq!(l.caps(Device::Pad), 0.0);
+        assert_eq!(l.caps(Device::Touch), 1.0, "on glass they are the buttons");
+        seconds(&mut l, Device::Pad, &[], 0.0, 0.6);
+        assert_eq!(l.caps(Device::Pad), 1.0);
+        // It starts there on another day, and goes two seconds down the road.
+        let mut l = Lessons::saved(l.done);
+        assert_eq!(l.caps(Device::Pad), 1.0);
+        seconds(&mut l, Device::Pad, &[Lesson::Go], 8.0, 2.6);
+        assert_eq!(l.caps(Device::Pad), 0.0);
+    }
+
+    #[test]
+    fn nothing_is_said_or_counted_as_read_while_something_else_has_the_foot() {
+        let mut l = Lessons::default();
+        for _ in 0..2_400 {
+            l.watch(&Doing { busy: true, ..Doing::default() }, Device::Pad, 1.0 / 120.0);
+        }
+        assert_eq!((l.said(), l.done), (None, 0));
     }
 
     #[test]

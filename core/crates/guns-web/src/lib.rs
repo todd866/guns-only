@@ -122,6 +122,7 @@ const ANTHEM: u32 = 1 << 9;
 const TRAINER: u32 = 1 << 10;
 const AEROPLANE: u32 = 1 << 11;
 const GUNSHIP: u32 = 1 << 14;
+const PICKUP: u32 = 1 << 15;
 /// The player wants the kart race, which is a page of its own. Bit 12 is the buttons'.
 const KARTS: u32 = 1 << 13;
 
@@ -350,6 +351,7 @@ impl Game {
             (wanted == Some(Craft::Swift), TRAINER),
             (wanted == Some(Craft::Cub), AEROPLANE),
             (wanted == Some(Craft::Gunship), GUNSHIP),
+            (self.app.wants_cab() == Some(Craft::Pickup), PICKUP),
             (self.app.heard().crowd > 0.0, ANTHEM),
         ];
         // Bits 8..11 are aircraft and sound flags. Keep the fourth button bit clear of them.

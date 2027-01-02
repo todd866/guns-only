@@ -6,12 +6,15 @@ use crate::jets::ground::{OUTLINE_FORMAT, ground_shadow_wgsl};
 use crate::jets::hangar::{LOOK, PLACE};
 use crate::models::material_constants;
 use crate::{FRAME_WGSL, LIGHT_WGSL};
+use guns_core::JetKind;
 use wgpu::ShaderStages as Stages;
 
 const JET_WGSL: &str = concat!(include_str!("../shaders/instruments.wgsl"),include_str!("../shaders/jet.wgsl"));
 pub const SUN_MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 
 pub struct Pipelines {
+    /// Group 0 of everything in the scene.
+    frame_layout: wgpu::BindGroupLayout,
     /// Aircraft, their parts and the shadow map: group 1 for everything drawn with jet.wgsl.
     pub scene_layout: wgpu::BindGroupLayout,
     /// The same without the shadow map, while that map is being drawn.
@@ -40,6 +43,17 @@ pub struct Lit {
     pub canopy: wgpu::RenderPipeline,
     /// The outside of a ship, on which aircraft throw shadows.
     pub deck: wgpu::RenderPipeline,
+}
+
+/// The number jet.wgsl knows a cockpit by.
+fn seat(kind: JetKind) -> f64 {
+    match kind {
+        JetKind::Gunship => 2.0,
+        JetKind::Heron => 3.0,
+        JetKind::Cub => 4.0,
+        JetKind::Car => 5.0,
+        _ => 1.0,
+    }
 }
 
 /// Slices in one jet's vapour, on a small machine and on one with power to spare.
@@ -153,7 +167,36 @@ impl Pipelines {
         let sun_groups = [Some(frame), Some(&caster_layout)];
         let outline = outline(gpu, &casters, &sun_groups);
         let caster = caster(gpu, &casters, &sun_groups);
-        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, lit, flame, flame_around, small, caster, lamp, disc, outline, vapour }
+        Pipelines { frame_layout: frame.clone(), scene_layout, caster_layout, skin_layout, flame_layout, small_layout, lit, flame, flame_around, small, caster, lamp, disc, outline, vapour }
+    }
+
+    /// What draws the inside of this kind of aircraft, and nothing else.
+    pub fn cockpit(&self, gpu: &Gpu, kind: JetKind, thick: bool) -> wgpu::RenderPipeline {
+        self.inside(gpu, kind, thick, "fs_solid")
+    }
+
+    /// The same for a cockpit that a sharper picture of itself will cover.
+    pub fn cockpit_under(&self, gpu: &Gpu, kind: JetKind, thick: bool) -> wgpu::RenderPipeline {
+        self.inside(gpu, kind, thick, "fs_under")
+    }
+
+    fn inside(&self, gpu: &Gpu, kind: JetKind, thick: bool, fragment: &str) -> wgpu::RenderPipeline {
+        let module = gpu.shader_in(thick, "cockpit", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/near_air.wgsl"),
+            include_str!("../shaders/shine.wgsl"), &material_constants(), JET_WGSL]);
+        Recipe {
+            label: "cockpit",
+            module: &module,
+            groups: &[Some(&self.frame_layout), Some(&self.scene_layout), Some(&self.skin_layout)],
+            vertex: "vs",
+            buffers: &[Some(PLACE), Some(LOOK)],
+            fragment,
+            blend: None,
+            depth: DEPTH_COMPARE,
+            cull: Some(wgpu::Face::Back),
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            constants: &[("RICH", f64::from(u8::from(gpu.quality.detail > 0))), ("WHOSE", seat(kind))],
+        }
+        .build(gpu)
     }
 
     /// See [`InAir`].
@@ -184,7 +227,7 @@ impl super::Jets {
             depth: DEPTH_COMPARE,
             cull: Some(wgpu::Face::Back),
             topology: wgpu::PrimitiveTopology::TriangleList,
-            constants: &[("RICH", f64::from(u8::from(gpu.quality.detail > 0)))],
+            constants: &[("RICH", f64::from(u8::from(gpu.quality.detail > 0))), ("WHOSE", seat(JetKind::F22))],
         }.for_target(gpu,format)
     }
 }

@@ -109,7 +109,7 @@ impl Making {
                     *made.entry((i, j, stuff as u32)).or_insert_with(|| {
                         let (_, sky) = look(share(i as f64, high), share(j as f64, wide), normals[i][j]);
                         let hidden = ((1.0 - sky).clamp(0.0, 1.0) * 255.0) as u8;
-                        self.corners.push(Corner { pos: rows[i][j], normal: normals[i][j], uv: cloth::lies(stuff, along[i], across[i][j]), owner: [owner, 0, 0, hidden] });
+                        self.corners.push(Corner { pos: rows[i][j], normal: normals[i][j], uv: cloth::lies(stuff, along[i], across[i][j]), owner: [owner, 0, 0, hidden], seen: [0; 4], second: [0; 4] });
                         self.corners.len() as u32 - 1
                     })
                 });

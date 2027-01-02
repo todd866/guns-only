@@ -111,7 +111,7 @@ struct Rover {
     spent:u8, jet:u8, service:u16,
     calls:[usize;2], radio:f64,
     p:V3, heading:f64, speed:f64, spin:f64, look:f64, drilling:f64,
-    sample:Option<usize>, message:f64, ready:bool, release:Release,
+    sample:Option<usize>, message:f64, ready:bool, followed:bool, release:Release,
 }
 
 fn forward(yaw:f64)->V3 {let (s,c)=sin_cos(yaw); v3(s,0.,c)}
@@ -150,6 +150,8 @@ pub struct Trip {
     rovers:[Rover;2], hands:[Hand;2], devices:[Device;2],
     pub(crate) pads:[LocalPad;2],
     players:usize, bank:u8, time:f64, landed:bool, launch:f64,
+    /// Whoever plays knows the controls of these places from another day: no line says them.
+    pub(crate) taught:bool,
 }
 
 impl Trip {
@@ -157,7 +159,7 @@ impl Trip {
         Self {
             world,terrain:Arc::new(view::landscape(world)), ship:v3(0.,64.,0.), velocity:v3(0.,-4.,0.), aim:V3::ZERO, flame:0.5,
             rovers:[Rover::default();2],hands:[Hand::default();2],devices:[Device::Pad;2],
-            pads:[LocalPad::Ready;2],players:players.clamp(1,2),bank:0,time:0.,landed:false,launch:0.,
+            pads:[LocalPad::Ready;2],players:players.clamp(1,2),bank:0,time:0.,landed:false,launch:0.,taught:false,
         }
     }
 
@@ -375,6 +377,7 @@ impl Trip {
         }
         r.held=h.hop;
         let auto=h.guide && !h.brake;
+        r.followed|=h.guide;
 
         let mut steer=h.steer;
         let mut gas=h.gas;

@@ -68,11 +68,13 @@ pub struct Career {
     pub light: &'static str,
     /// What has been flown.
     tried: Vec<Go>,
+    /// The modes whose controls have been shown: see `diagram::Tracker`. One for each kind of controller.
+    pub knows: [u32; 4],
 }
 
 impl Default for Career {
     fn default() -> Career {
-        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), quickest: Vec::new(), runs: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new() }
+        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), quickest: Vec::new(), runs: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new(), knows: [0; 4] }
     }
 }
 
@@ -136,6 +138,9 @@ impl Career {
             "tried" => words.filter_map(Go::read).for_each(|go| {
                 self.tries(go);
             }),
+            "knows" => self.knows = [words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?.parse().ok()?,
+                // Nobody was told the keys before.
+                words.next().and_then(|w| w.parse().ok()).unwrap_or(0)],
             "mistake" => {
                 let (what, times) = (words.next()?, words.next()?.parse().ok()?);
                 if is_plain(what) && self.mistakes.len() < MOST_LINES && !self.mistakes.iter().any(|(w, _)| w == what) {
@@ -177,6 +182,9 @@ impl Career {
         if !self.tried.is_empty() {
             let words: Vec<_> = self.tried.iter().filter_map(|go| go.word()).collect();
             out += &format!("tried {}\n", words.join(" "));
+        }
+        if self.knows != [0; 4] {
+            out += &format!("knows {} {} {} {}\n", self.knows[0], self.knows[1], self.knows[2], self.knows[3]);
         }
         for (what, times) in &self.mistakes {
             out += &format!("mistake {what} {times}\n");

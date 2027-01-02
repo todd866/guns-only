@@ -837,6 +837,7 @@ impl Bush {
             agl: self.wheels_up(land).max(0.0) + stands().0,
             throttle: c.throttle,
             power: c.throttle,
+            running: if c.spin > 10.0 { 1.0 } else { 0.0 },
             on_ground: c.on_ground(),
             surfaces: Surfaces {
                 flaperon: [s.flaps as f32; 2],
@@ -855,6 +856,7 @@ impl Bush {
             },
             dials: Dials {
                 rpm: [(c.spin / data::prop::FULL) as f32, 0.0],
+                fuel: 0.75,
                 flaps: s.flaps as f32,
                 levers: [c.throttle as f32, 0.0],
                 stick: [s.ailerons as f32, s.elevator as f32],

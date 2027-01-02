@@ -52,13 +52,13 @@ fn fly_all(device: Device) -> (Vec<usize>, HeloPlay) {
         // Check instructor label, control ownership, and stabilisation at each lesson.
         match lesson {
             LEVER => {
-                assert_eq!(p.instructor(), Some("I HAVE THE CYCLIC AND THE PEDALS"));
+                assert_eq!(p.instructor(), Some("I HAVE THE STICK AND THE PEDALS"));
                 assert_eq!(p.holding(), Holding { lever: true, ..Holding::NONE });
                 assert!(p.steadied());
                 pilot.over(place, deg(FACING));
             }
             PEDALS => {
-                assert_eq!(p.instructor(), Some("I HAVE THE CYCLIC AND THE LEVER"));
+                assert_eq!(p.instructor(), Some("I HAVE THE STICK AND THE LEVER"));
                 assert!(p.holding() == Holding { pedals: true, ..Holding::NONE } || p.holding() == Holding::NONE);
                 assert!(p.steadied());
                 let asked = p.asks(device).map(|(w, _)| w).unwrap_or("");

@@ -58,5 +58,7 @@ fn look(c: &Corner, along: [V3; 2], split: bool) -> Look {
         normal: [n(c.normal.x), n(c.normal.y), n(c.normal.z), n(side)],
         tangent: [t(tangent.x), t(tangent.y), t(tangent.z), 0],
         uv: [u(c.uv[0]), u(c.uv[1])],
+        seen: c.seen,
+        second: c.second,
     }
 }

@@ -80,7 +80,7 @@ pub fn run(args: &[String]) {
         let here = app.driving().expect("driving").car.pos;
         let life = app.life().expect("life");
         let pairs = life.traffic().zip(life.traffic_in(11.0));
-        let nearest = pairs.filter(|((s, _, v), (_, _, w))| (*s as u8) < 4 && v.length() > 6.0 && w.length() > 6.0).min_by(|a, b| (a.0.1 - here).length().total_cmp(&(b.0.1 - here).length()));
+        let nearest = pairs.filter(|((s, _, v), (_, _, w))| (*s as u16) < 4 && v.length() > 6.0 && w.length() > 6.0).min_by(|a, b| (a.0.1 - here).length().total_cmp(&(b.0.1 - here).length()));
         let ((shape, at, v), (_, to, w)) = nearest.expect("somebody on the road");
         println!("{shape:?} comes from {:.0} {:.0} at {:.1} m/s", at.x, at.z, v.length());
         app.drive(Wheels::at(which, [to.x, to.z], w.heading() + std::f64::consts::PI, &ground));
@@ -576,7 +576,7 @@ fn seward(args: &[String]) {
     if args.get(3).is_some_and(|s| s=="launch") { return launch(args,size,dir); }
     if matches!(args.get(3).map(String::as_str),Some("film" | "timing" | "onefps")) { return film(args,size,dir); }
     // Compare the same Hatcher Pass run on both vegetation budgets.
-    let mac = args.get(3).is_some_and(|a| a == "scrub" || a == "walkers" || a == "wet-gravel" || a == "electric") && args.get(4).is_some_and(|a| a == "mac")
+    let mac = args.get(3).is_some_and(|a| a == "scrub" || a == "walkers" || a == "wet-gravel" || a == "electric" || a == "pickup-cab") && args.get(4).is_some_and(|a| a == "mac")
         || args.get(3).is_some_and(|a| a == "tour") && args.get(5).is_none_or(|a| a != "tv");
     let quality = if mac || args.get(3).is_some_and(|s| s == "cabin-mac") { Quality::MAC } else { Quality::TV };
     // Compare the same simulated rally frames at two shares of the TV base
@@ -592,7 +592,10 @@ fn seward(args: &[String]) {
     let timing = wood_mode == Some("timing");
     let woods = timing || wood_mode == Some("pictures");
     let tail_sweep = args.get(3).is_some_and(|s| s=="panels") && args.get(4).is_some_and(|s| s=="tail-sweep");
-    let preset = if args.get(3).is_some_and(|a| a=="tour") && args.get(5).is_some_and(|a| a=="ultra") { Some("ultra") }
+    // A single television or Mac picture, without the 200-frame timing loop.
+    let still = args.get(3).is_some_and(|s| s=="tour") && args.get(5).is_some_and(|s| s.starts_with("still-tv") || s.starts_with("still-mac"));
+    let preset = if still { if args[5].starts_with("still-mac") { Some("mac") } else { Some("tv") } }
+        else if args.get(3).is_some_and(|a| a=="tour") && args.get(5).is_some_and(|a| a=="ultra") { Some("ultra") }
         else if woods || tail_sweep { args.get(5).map(String::as_str) }
         else if args.get(3).is_some_and(|s| s=="lamps") { args.iter().skip(4).find(|s| matches!(s.as_str(),"mac"|"tv"|"ultra")).map(String::as_str) }
         else { None };
@@ -613,7 +616,7 @@ fn seward(args: &[String]) {
         Some(b)
     } else { None };
     let ground = stage.load_all(&files).expect("files that load");
-    let mut app = App::new(Box::new(ground.clone()), b"begun yes\nover alaska-drive\nview chase\n", false);
+    let mut app = App::new(Box::new(ground.clone()), crate::player::known("begun yes\nover alaska-drive\nview chase\n").as_bytes(), false);
     app.set_shape(size);
     let pad = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
     app.advance(0.0, &pad);
@@ -774,6 +777,27 @@ fn seward(args: &[String]) {
             let n: Vec<f64> = name[3..].trim_end_matches("-parked").split('_').map(|n| n.parse().expect("at=EAST_NORTH_HEADING")).collect();
             tour.push((Box::leak(name.to_owned().into_boxed_str()),[n[0],n[1]],Some(n[2]),14.,0.15));
         }
+        // Parked variants of named tour stops (e.g. `town-parked`, `home-parked`, `city-government-hill-parked`).
+        for wanted in args.get(4).iter().flat_map(|names| names.split(',')).filter(|n| n.ends_with("-parked") && !n.starts_with("at=")) {
+            if !tour.iter().any(|s| s.0 == wanted)
+                && let Some(base) = wanted.strip_suffix("-parked")
+                && let Some(&(_, at, heading, hour, phase)) = tour.iter().find(|s| s.0 == base)
+            {
+                let toward = heading.map_or_else(|| milepost(at).heading, deg);
+                let (snapped, hdg, _) = snap_to_road(at, toward, &ground).unwrap_or((at, toward, 0.));
+                tour.push((Box::leak(wanted.to_owned().into_boxed_str()), snapped, Some(hdg.to_degrees()), hour, phase));
+            }
+        }
+        if still && args[4].split(',').any(|s| s=="ski") {
+            tour.extend([
+                ("ski-lodge-parked",[2054.,-39128.],Some(180.),13.,0.15),
+                ("ski-chair-parked",[2054.,-39128.],Some(180.),13.,0.15),
+                ("ski-deck-parked",[2054.,-39128.],Some(180.),13.,0.15),
+                ("ski-pair-parked",[-32030.,-18661.],Some(12.),14.,0.15),
+                ("ski-snow-parked",[2054.,-39128.],Some(180.),13.,7.45),
+                ("ski-summer-parked",[2054.,-39128.],Some(180.),13.,0.15),
+            ]);
+        }
         for (name,p,heading,hour,phase) in tour {
             if args.get(4).is_some_and(|only| !only.split(',').any(|o| name.starts_with(o))) { continue; }
             let toward = heading.map_or_else(|| milepost(p).heading, deg);
@@ -784,7 +808,9 @@ fn seward(args: &[String]) {
             let mut w = Wheels::free_drive(&ground,None);
             if name=="thaw-slide" { w.change(&ground); w.change(&ground); }
             w.stand(at,heading,&ground);
-            w.sky.hour = hour;
+            w.sky.hour = if still && args[5].ends_with("-dusk") { 19.3 } else if still && args[5].ends_with("-night") { 0.0 } else { hour };
+            if name=="ski-summer-parked" || (still && args[5].ends_with("-summer")) { w.sky.day=180.; }
+            if name=="ski-pair-parked" || still && args[5]=="still-tv-pair" { w.add_second_player(&ground); }
             w.sky.phase = phase;
             app.drive(w);
             stage.cut_pair(&mut app, other.as_mut());
@@ -877,6 +903,30 @@ fn seward(args: &[String]) {
                 stage.picture(&scene).save(&format!("{dir}/{name}.png"));
                 continue;
             }
+            if matches!(name,"ski-lodge-parked"|"ski-chair-parked"|"ski-deck-parked") {
+                use guns_core::{Quat,V3};
+                use guns_app::Land;
+                let base = guns_render::models::skibase::BASES[1];
+                let f = base.frame(|x,z| ground.height(x,z));
+                let (eye,target) = match name {
+                    "ski-lodge-parked" => (f.p(-16.,0.,21.),f.p(0.,3.,7.)),
+                    "ski-chair-parked" => {
+                        let [x,z] = base.station;
+                        let p = guns_core::v3(x,ground.height(x,z),z);
+                        (p-base.axis()*9.,p+V3::UP*3.)
+                    }
+                    _ => (f.p(-4.,1.68,8.),f.p(13.,2.,11.)),
+                };
+                stage.show_life(&mut app);
+                let mut scene = app.scene();
+                scene.camera.eye = if name=="ski-deck-parked" { eye } else {
+                    guns_core::v3(eye.x,ground.height(eye.x,eye.z)+1.68,eye.z)
+                };
+                scene.camera.att = Quat::look(target-scene.camera.eye,V3::UP);
+                scene.camera.fov_y = deg(62.);
+                stage.picture(&scene).save(&format!("{dir}/{name}.png"));
+                continue;
+            }
             snap(&mut stage,&mut app,name);
             if ruts {
                 use guns_core::{Quat,V3};
@@ -897,7 +947,12 @@ fn seward(args: &[String]) {
             let count = app.life().unwrap().last_picture().bodies.iter()
                 .filter(|b| b.shape == guns_render::guns_life::Shape::Person && b.pose[1]<=-4.).count();
             println!("{name}: {count} pedestrians");
-            if args.len() > 5 && preset != Some("ultra") {
+            if still {
+                println!("{name} bodies {:?}",stage.life().body_geometry());
+                println!("{name} (triangles, calls) {:?}, paving and buildings {:?}, vegetation {:?}",
+                    stage.land().geometry(),stage.land().built_triangles(),stage.land().vegetation_stats());
+            }
+            if !still && args.len() > 5 && preset != Some("ultra") {
                 let mut ms: Vec<f64> = (0..200).map(|_| {
                     let start = std::time::Instant::now();
                     stage.draw_app(&mut app);
@@ -1266,7 +1321,7 @@ fn seward(args: &[String]) {
                 times[15],times[28]);
             if woods && index == 14 {
                 if !timing { stage.picture_of(&mut app).save(&format!("{dir}/road-{phase}.png")); }
-                let mut pair = App::new(Box::new(ground.clone()),b"begun yes\nover alaska-drive\n",false);
+                let mut pair = App::new(Box::new(ground.clone()),crate::player::known("begun yes\nover alaska-drive\n").as_bytes(),false);
                 pair.set_shape(size);
                 pair.advance(0.,&pad);
                 pair.fly_to(Go::Drive,&pad);
@@ -2195,7 +2250,72 @@ fn seward(args: &[String]) {
         let mut vehicle = Wheels::new(Which::Truck, &ground);
         vehicle.inside = true;
         app.drive(vehicle);
+        app.advance(0.02, &pad);
+        while let Some(craft) = app.wants().or_else(|| app.wants_cab()) {
+            let cf = guns_app::CraftAssets::read(craft, &assets).and_then(guns_app::CraftAssets::prepared).expect("pickup cab");
+            stage.bring(&mut app, &cf);
+        }
         snap(&mut stage, &mut app, &args[3]);
+        return;
+    }
+
+    if args.get(3).is_some_and(|a| a == "pickup-cab") {
+        let tag = if mac { "mac" } else { "tv" };
+        let vehicle = Wheels::free_drive(&ground, None);
+        app.drive(vehicle);
+        let mut t = 0.0;
+        let drive_input = DeviceInput { left: [0.14, 0.0], triggers: [0.0, 0.85], ..pad };
+        for i in 0..160 {
+            t += 1.0 / 60.0;
+            let press = if i == 12 { button::R3 } else { 0 };
+            app.advance(t, &DeviceInput { buttons: press, pressed: press, ..drive_input });
+            while let Some(craft) = app.wants().or_else(|| app.wants_cab()) {
+                let cf = guns_app::CraftAssets::read(craft, &assets).and_then(guns_app::CraftAssets::prepared).expect("pickup cab");
+                stage.bring(&mut app, &cf);
+            }
+        }
+        assert!(app.driving().is_some_and(|w| w.inside && !w.is_walking() && w.which == Which::Truck), "must be seated inside pickup");
+        // Day seat driving.
+        if let Some(w) = app.driving_mut() { w.sky.hour = 14.0; w.sky.phase = 0.15; }
+        t += 1.0 / 60.0; app.advance(t, &drive_input);
+        snap(&mut stage, &mut app, &format!("{tag}-day"));
+
+        // Dusk seat.
+        if let Some(w) = app.driving_mut() { w.sky.hour = 19.3; w.sky.phase = 0.15; }
+        t += 1.0 / 60.0; app.advance(t, &drive_input);
+        snap(&mut stage, &mut app, &format!("{tag}-dusk"));
+
+        // Night seat.
+        if let Some(w) = app.driving_mut() { w.sky.hour = 1.0; w.sky.phase = 0.15; }
+        t += 1.0 / 60.0; app.advance(t, &drive_input);
+        snap(&mut stage, &mut app, &format!("{tag}-night"));
+
+        // Snowfall seat (wipers active, flakes outside).
+        if let Some(w) = app.driving_mut() { w.sky.hour = 13.0; w.sky.phase = 7.45; }
+        for _ in 0..36 {
+            t += 1.0 / 60.0;
+            app.advance(t, &drive_input);
+        }
+        snap(&mut stage, &mut app, &format!("{tag}-snow"));
+
+        // Two players on one screen, each seated inside their own pickup.
+        if let Some(w) = app.driving_mut() {
+            w.sky.hour = 14.0;
+            w.sky.phase = 0.15;
+            w.add_second_player(&ground);
+            if let Some(c) = w.companion_mut() {
+                c.which = Which::Truck;
+                c.inside = true;
+            }
+        }
+        t += 1.0 / 60.0;
+        let held = [
+            guns_core::Held { id: 1, model: 1, input: drive_input },
+            guns_core::Held { id: 2, model: 1, input: DeviceInput { left: [-0.22, 0.0], triggers: [0.0, 0.7], ..pad } },
+        ];
+        app.advance_all(t, &held);
+        assert!(app.driving().is_some_and(|w| w.inside && w.companion().is_some_and(|c| c.inside && c.person().is_none() && c.which == Which::Truck)), "both must be seated in pickups");
+        snap(&mut stage, &mut app, &format!("{tag}-split"));
         return;
     }
     // guns drive OUT 1920x1080 seward together
@@ -3158,7 +3278,7 @@ pub fn winter(args:&[String]) {
     let folder=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let assets=guns_app::Assets::read_for(&folder,b"over alaska-drive").unwrap();
     let land=stage.load_all(&assets).unwrap();
-    let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\n",false);
+    let mut app=App::new(Box::new(land.clone()),crate::player::known("begun yes\nover alaska-drive\n").as_bytes(),false);
     app.set_shape(size);
     if args.get(2).is_some_and(|s|s=="pages") {return winter_pages::draw(args,&mut stage,&mut app,&land)}
     let idle=DeviceInput {device:Device::Keyboard as u32,..Default::default()};

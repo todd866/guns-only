@@ -45,6 +45,15 @@ impl Motor {
         self.gear + 1
     }
 
+    /// Brief clutch pedal press right after a gear change (0..1).
+    pub(super) fn shift_clutch(&self) -> f64 {
+        if self.since < 0.35 {
+            1.0 - guns_core::math::smoothstep(self.since, 0.08, 0.35)
+        } else {
+            0.0
+        }
+    }
+
     /// Once for each picture.
     pub fn follow(&mut self, b: &Box, car: &Car, dt: f64) {
         self.since += dt;

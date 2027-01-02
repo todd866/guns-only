@@ -396,12 +396,21 @@ def glazing():
         grid([sidewall,rail][::1 if edge==0 else -1],'side',False)
         grid([rail+[0,-.14,0],rail,rail+[0,.035,0],rail*[.93,1,1]+[0,.045,0]][::1 if edge==0 else -1],
              'steel',False)
+        if level==0:
+            # Inward-facing rail trim and seal lip so inside views never see backfaces.
+            inward = [rail*[.93,1,1]+[0,.045,0],rail*[.89,1,1]+[0,.015,0],sidewall*[.94,1,1]+[0,.02,0]]
+            grid(inward[::1 if edge==0 else -1],'black',False)
     for i in [3] if level==1 else [6]:
         bow = np.array(rows)[i]
         outer = bow.copy()
         outer[:,0] *= 1.035
         outer[:,1] += .027*np.sin(np.linspace(0,np.pi,len(bow)))
         grid([bow+[0,0,.035],outer+[0,0,.035],outer-[0,0,.035],bow-[0,0,.035]],'steel',False)
+        if level==0:
+            inner = bow.copy()
+            inner[:,0] *= .965
+            inner[:,1] -= .022*np.sin(np.linspace(0,np.pi,len(bow)))
+            grid([bow-[0,0,.035],inner-[0,0,.032],inner+[0,0,.032],bow+[0,0,.035]][::-1],'black',False)
     part('cockpit_tub')
     grid([[(-w,y,z),(w,y,z)] for z,y,_,w in roof],'black',False)
     grid([[(-w,y,z),(w,y,z)] for z,y,w in [(3.2,.86,.37),(2.85,1.03,.36),

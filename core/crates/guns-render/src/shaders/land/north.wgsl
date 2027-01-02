@@ -7,6 +7,48 @@ fn cut(share: f32, uneven: half, k: half) -> half { return smoothstep(0.5 - k, 0
 // The middle of the front of the city's docks.
 const DOCK = vec2f(-39628.0, -7480.0);
 
+struct IcePans { cover: f32, tone: f32, rim: f32, falls: vec2f }
+
+fn ice_number(c: vec2f) -> vec3f {
+  var v = vec3u(bitcast<u32>(i32(c.x)), bitcast<u32>(i32(c.y)), 7u) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> vec3u(16u);
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3f(v) * (1.0 / 4294967295.0);
+}
+
+// Floes of about one size: each is the ground nearest to its own middle, less a lead of water round it. `share` of
+// them are there. Too far off to be told apart, they are an even shade.
+fn ice_pans(at: vec2f, size: f32, share: f32, lead: f32, wide: f32) -> IcePans {
+  let apart = f32(between(size * 0.40, size * 0.12, wide));
+  let even = saturate(share) * (1.0 - min(2.0 * lead / size, 0.6));
+  if (apart <= 0.0) { return IcePans(even, 0.5, 0.0, vec2f(0.0)); }
+  let p = at / size;
+  let corner = floor(p);
+  var first = 9.0;
+  var second = 9.0;
+  var number = 0.0;
+  var out = vec2f(0.0);
+  for (var i = 0; i < 9; i++) {
+    let c = corner + vec2f(f32(i % 3) - 1.0, f32(i / 3) - 1.0);
+    let n = ice_number(c);
+    let d = p - c - 0.13 - n.xy * 0.74;
+    let far = dot(d, d);
+    if (far < first) { second = first; first = far; number = n.z; out = d; } else { second = min(second, far); }
+  }
+  let middle = sqrt(first);
+  // Metres in from the water.
+  let inward = (sqrt(second) - middle) * 0.5 * size - lead * 0.5;
+  let soft_edge = max(wide * 0.7, 0.25);
+  let here = smoothstep(-soft_edge, soft_edge, inward) * step(number, share);
+  let band = 0.5 + size * 0.022;
+  let rim = smoothstep(band * 2.0, band * 0.6, inward) * f32(between(band * 2.2, band * 0.6, wide));
+  // Steep at the water, and a little down again behind the rim.
+  let slant = smoothstep(band, 0.0, inward) * 0.9 - smoothstep(band * 2.6, band * 1.4, inward) * smoothstep(band * 0.8, band * 1.3, inward) * 0.35;
+  return IcePans(mix(even, here, apart), mix(0.5, fract(number * 57.0), apart), rim * apart,
+    out * (-slant * apart * f32(between(band * 2.2, band * 0.6, wide)) / max(middle, 0.001)));
+}
+
 fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -> Surface {
   var m = maps(place, dx, dy);
   let away = length(p);
@@ -619,20 +661,28 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
     slick = smoothstep(half(0.46), half(0.70), lanes.g * 0.5 + eddy.g * 0.5) * tidal;
     if (winter > 0.0) {
       // Pans of ice go up and down with the tide, jostled round and grey with silt, closer packed in some lanes than others.
-      let pan = rounds(vec2f(run.x - drift, run.y) / 118.0);
-      let floe = rounds(vec2f(run.x - drift, run.y).yx / 33.0 + 0.37);
-      let packed = half(lane) * 0.55 + half(small.g) * 0.20 + half(eddy.g) * 0.25;
-      let near_pans = between(9.0, 2.5, wide);
-      let rafts = mix(half(0.5), pan.r * 0.72 + floe.r * 0.28 * near_pans + 0.14 * (1.0 - near_pans), between(40.0, 8.0, wide));
-      var pans = smoothstep(half(0.0), half(0.10), rafts - mix(half(0.86), half(0.24), smoothstep(half(0.30), half(0.68), packed))) * winter * 0.94;
+      let packed = f32(smoothstep(half(0.34), half(0.64), half(lane) * 0.6 + half(eddy.g) * 0.4));
+      let frayed = (vec2f(small) - 0.5) * 7.0 * f32(between(6.0, 1.0, wide));
+      let flow = vec2f(run.x - drift, run.y) + frayed;
+      let large = ice_pans(flow, 64.0, packed * 0.9 - 0.06, mix(7.0, 1.2, packed), wide);
+      let lesser = ice_pans(vec2f(flow.y, -flow.x) + 31.0, 17.0, packed * 0.85 + 0.12, mix(3.0, 0.5, packed), wide);
+      let under = lesser.cover * (1.0 - large.cover);
+      // What they grind off each other floats between them, half under water.
+      let brash = rounds(flow / 26.0);
+      let slush = half(packed * (1.0 - large.cover) * (1.0 - lesser.cover)) * mix(half(0.45), smoothstep(half(0.42), half(0.72), brash.r), between(1.6, 0.5, wide));
+      var pans = (half(large.cover + under) + slush * 0.6) * winter;
       // Out at sea there are few, and from far off they are one pale shade and not a pattern.
       if (PACIFIC) { pans = mix(half(0.10), pans, between(28.0, 9.0, wide)) * winter; }
-      let dirty = smoothstep(half(0.30), half(0.75), floe.g);
-      albedo = mix(albedo, mix(half3(0.62, 0.68, 0.74), half3(0.34, 0.335, 0.32), dirty * 0.55), pans);
-      bump = mix(bump, (slope(pan) * 0.22 + slope(floe) * 0.20) * near_pans, pans);
+      // Fresh snow lies on some, others are grey with silt, and every one has a pale rim pushed up by its neighbours.
+      let tone = half((large.tone * large.cover + lesser.tone * under) / max(large.cover + under, 0.001));
+      let rim = half(large.rim * large.cover + lesser.rim * under);
+      let ice = mix(half3(0.36, 0.365, 0.36), half3(0.74, 0.77, 0.81), smoothstep(half(0.05), half(0.75), tone)) * (0.90 + 0.20 * half(small.r));
+      albedo = mix(albedo, mix(ice, half3(0.80, 0.82, 0.84), rim * 0.55), pans);
+      let falls = large.falls * large.cover + vec2f(-lesser.falls.y, lesser.falls.x) * under;
+      bump = mix(bump, half2(ahead * falls.x + vec2f(ahead.y, -ahead.x) * falls.y), pans);
       water *= 1.0 - pans;
     }
-    depths = mix(depths, half3(0.105, 0.104, 0.098), winter * 0.8 * tidal);
+    depths = mix(depths, half3(0.058, 0.062, 0.062), winter * 0.85 * tidal);
     // Foam and sticks gather along the seams.
     let seam = abs(lane - 0.5);
     scum = smoothstep(half(0.012), half(0.002), seam) * smoothstep(half(0.45), half(0.70), small.g) * between(7.0, 1.5, wide) * tidal * 0.7;

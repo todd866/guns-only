@@ -28,7 +28,7 @@ pub const MAX_STREET_LAMPS: usize = 512;
 /// Origin index in `places::ORIGINS` (`base::MIDDLE`, within 7.6 km of all of Inner Anchorage, <0.5 mm f32 error).
 const ORIGIN_INDEX: u32 = 4;
 
-pub use guns_life::streets::{Zone, ZONES, DOWNTOWN_CORE, in_neighbourhood, pole_offset};
+pub use guns_life::streets::{ZONES, DOWNTOWN_CORE, in_neighbourhood, pole_offset};
 
 fn chunk_of(p: [f64; 2]) -> (i32, i32) {
     ((p[0] / CHUNK).floor() as i32, (p[1] / CHUNK).floor() as i32)
@@ -271,7 +271,11 @@ pub struct DistrictChunk {
     /// Sorted tallest/largest first so instance-budget caps keep signals, lights, and cars over small signs.
     pub standing: Vec<Standing>,
     pub lamps: Vec<Lamp>,
+    /// Warm front-door lamps lit from dusk, sharing the capped street-lamp budget.
+    pub door_lamps: Vec<Lamp>,
     pub walks: Vec<[[f64;2];2]>,
+    /// Cleared residential driveways in this chunk: `(from, to, half_width)`.
+    pub drives: Vec<([f64; 2], [f64; 2], f64)>,
 }
 
 /// Streams street-level neighbourhood furniture in 240 m pieces around the eye, dropping distant chunks so
@@ -285,9 +289,7 @@ pub struct District {
 }
 
 pub(super) fn furnished(b: &guns_world::towns::Building) -> bool {
-    if b.build!=Build::House || b.height<5.5 || !(5.5..=32.).contains(&b.length) || b.width>24. { return false; }
-    let at=b.at.map(f64::from);
-    Zone::new(-38_500.,-35_500.,-26_500.,-23_500.).holds(at) || in_neighbourhood(at)
+    guns_life::streets::furnished_house(b)
 }
 
 struct Entrance {
@@ -299,15 +301,21 @@ struct Entrance {
 fn entrance(b: &guns_world::towns::Building, ground: &Ground, built: &Built, base: (f64,f64,bool)) -> Option<Entrance> {
     let roads=&built.roads;
     let towns=&built.towns;
-    let [x,z]=b.at.map(f64::from);
     let (floor,_,reverse)=base;
-    let heading=f64::from(b.heading)+if reverse {FRAC_PI_2} else {-FRAC_PI_2};
+    let part=b.house_split(reverse).map(|s| s.main);
+    let main=part.as_ref().unwrap_or(b);
+    let [x,z]=main.at.map(f64::from);
+    let heading=if part.is_some() {
+        f64::from(main.heading)-FRAC_PI_2
+    } else {
+        f64::from(b.heading)+if reverse {FRAC_PI_2} else {-FRAC_PI_2}
+    };
     let (s,c)=heading.sin_cos();
     // The GPU truncates the wall to sixteenths before counting whole bays.
-    let length=(b.length*16.).floor()/16.;
+    let length=(main.length*16.).floor()/16.;
     let count=(length/3.2+0.5).floor();
     let along=f64::from(((count*0.5).floor()+0.5)*length/count-0.5*length);
-    let front=f64::from((b.width*16.).floor()/32.);
+    let front=f64::from((main.width*16.).floor()/32.);
     let point=|u:f64,v:f64| [x+c*(along+u)+s*(front+v),z-s*(along+u)+c*(front+v)];
     let at=point(0.,1.);
     if roads.near(at,12.).into_iter().any(|w| {
@@ -330,7 +338,7 @@ fn entrance(b: &guns_world::towns::Building, ground: &Ground, built: &Built, bas
 /// Tree squares can stream before the street furniture or across a chunk boundary.
 pub(super) fn planting_path(b: &guns_world::towns::Building, ground: &Ground, built: &Built) -> Option<[[f64;2];2]> {
     if !furnished(b) { return None; }
-    entrance(b,ground,built,b.house_base(|x,z|ground.height(x,z)))?.path
+    entrance(b,ground,built,b.house_front(|x,z|ground.height(x,z),&built.roads))?.path
 }
 
 impl District {
@@ -414,7 +422,7 @@ impl District {
     /// Stream chunks near `eye` (and pre-warm around `next`), evicting distant chunks and clearing all chunks
     /// when flying high above the street-detail ceiling.
     #[allow(clippy::too_many_arguments)]
-    pub fn tend(&mut self, eye: V3, next: Option<(V3, usize)>, above_ground: f64, budget: &Budget, kit: &Kit, ground: &Ground, built: Option<&Built>) {
+    pub fn tend(&mut self, eye: V3, next: Option<(V3, usize)>, above_ground: f64, budget: &Budget, kit: &Kit, ground: &Ground, soil: Option<&super::plants::Soil>, built: Option<&Built>) {
         let Some(built) = built else { return };
         if self.seeds.is_empty() {
             return;
@@ -453,7 +461,7 @@ impl District {
                 wanted.len().min(budget.street_chunks)
             };
             for &(_, i, j) in &wanted[..now] {
-                if let Some(chunk) = self.build_chunk((i, j), kit, ground, built) {
+                if let Some(chunk) = self.build_chunk((i, j), kit, ground, soil, built) {
                     self.chunks.insert((i, j), chunk);
                 }
             }
@@ -466,7 +474,7 @@ impl District {
             let wanted = self.missing(at, reach);
             let now = wanted.len().min(most.min(budget.street_chunks).max(1));
             for &(_, i, j) in &wanted[..now] {
-                if let Some(chunk) = self.build_chunk((i, j), kit, ground, built) {
+                if let Some(chunk) = self.build_chunk((i, j), kit, ground, soil, built) {
                     self.chunks.insert((i, j), chunk);
                 }
             }
@@ -505,12 +513,14 @@ impl District {
 
     /// Build one 240 m × 240 m chunk deterministically from its indexed nodes and ways.
     /// Entrances belong to the house centre. Freestanding props belong to their own position.
-    fn build_chunk(&self, key: (i32, i32), kit: &Kit, ground: &Ground, built: &Built) -> Option<DistrictChunk> {
+    fn build_chunk(&self, key: (i32, i32), kit: &Kit, ground: &Ground, soil: Option<&super::plants::Soil>, built: &Built) -> Option<DistrictChunk> {
         let seed = self.seeds.get(&key)?;
         let (roads, towns) = (&*built.roads, &*built.towns);
         let mut standing: Vec<Standing> = Vec::new();
         let mut lamps: Vec<Lamp> = Vec::new();
+        let mut door_lamps: Vec<Lamp> = Vec::new();
         let mut walks = Vec::new();
+        let mut drives = Vec::new();
         let mut placed_lights: Vec<[f64; 2]> = Vec::new();
         let mut placed_hydrants: Vec<[f64; 2]> = Vec::new();
         let mut placed_poles: Vec<[f64; 2]> = Vec::new();
@@ -755,34 +765,75 @@ impl District {
             let stacks=super::porches::STACKS.map(|name|kit.find(name).ok());
             for &index in &seed.houses {
                 let b=&towns.buildings[index as usize];
-                let base=b.house_base(|x,z|ground.height(x,z));
-                let choice=hash(b.at[0] as i32,b.at[1] as i32,745);
-                if b.width>=4. && b.length>=7. && choice&3!=0
+                let base=b.house_front(|x,z|ground.height(x,z),roads);
+                let split=b.house_split(base.2);
+                let main=split.map_or(*b, |s| s.main);
+                if let Some((at, heading, choice)) = guns_life::streets::house_flue(b, |x,z|ground.height(x,z), roads)
                     && let Some(item)=stacks[((choice>>3)&1) as usize]
                 {
-                    // Match the packed half-metre height used by the building shader.
-                    let top=base.0+f64::from((b.height*2.).floor().min(255.))*0.5;
-                    let heading=f64::from(b.heading);
-                    let (s,c)=heading.sin_cos();
-                    let along=f64::from(b.length)*(0.19+0.16*f64::from(choice>>16)/65535.)
-                        *if choice&4==0 {-1.} else {1.};
-                    let at=v3(f64::from(b.at[0])+s*along,top,f64::from(b.at[1])+c*along);
                     let placed=Placed {at:(at-origin).to_f32(),scale:1.,turn:turned(heading),
                         tint:[103,109,66,ALWAYS],tall:kit.items[item].height(),origin:ORIGIN_INDEX};
                     standing.push(Standing{item,at,heading,placed});
                 }
-                let Some(Entrance{pos,heading,path})=entrance(b,ground,built,base) else {continue};
                 let [x,z]=b.at.map(f64::from);
                 let value=hash(x as i32,z as i32,511);
-                let Some(item)=models[(value&1) as usize] else {continue};
-                let placed=Placed {at:(pos-origin).to_f32(),scale:1.,turn:turned(heading),
-                    tint:[103,109,66,ALWAYS],tall:kit.items[item].height(),origin:ORIGIN_INDEX};
-                standing.push(Standing{item,at:pos,heading,placed});
-                if let Some(segment)=path { walks.push(segment); }
-                if value & 4 != 0 {
+                if let Some(d) = super::driveways::house_driveway(b, ground, soil, roads, towns) {
+                    drives.push((d.from, d.to, d.half_width));
+                }
+                if let Some(Entrance{pos,heading,path})=entrance(b,ground,built,base) {
+                    if let Some(item)=models[(value&1) as usize] {
+                        let placed=Placed {at:(pos-origin).to_f32(),scale:1.,turn:turned(heading),
+                            tint:[103,109,66,ALWAYS],tall:kit.items[item].height(),origin:ORIGIN_INDEX};
+                        standing.push(Standing{item,at:pos,heading,placed});
+                    }
+                    if let Some(segment)=path { walks.push(segment); }
+                    if value & 3 != 0 {
+                        let (s,c)=heading.sin_cos();
+                        let (e,n,floor)=(pos.x+0.70*c-0.77*s,pos.z-0.70*s-0.77*c,pos.y);
+                        door_lamps.push(Lamp {at:v3(e,floor+2.07,n),radius:0.135,color:[0.125,0.072,0.028]});
+                    }
+                } else if value & 3 != 0 && main.length >= 5.5 {
+                    // Unporched house still has a front door on `main`: put a warm dusk lamp beside the casing.
+                    let heading=if split.is_some() {
+                        f64::from(main.heading)-FRAC_PI_2
+                    } else {
+                        f64::from(b.heading)+if base.2 {FRAC_PI_2} else {-FRAC_PI_2}
+                    };
                     let (s,c)=heading.sin_cos();
-                    let (e,n,floor)=(pos.x+0.70*c-0.77*s,pos.z-0.70*s-0.77*c,pos.y);
-                    lamps.push(Lamp {at:v3(e,floor+2.07,n),radius:0.097,color:[0.067,0.038,0.016]});
+                    let length=(main.length*16.).floor()/16.;
+                    let count=(length/3.2+0.5).floor();
+                    let along=f64::from(((count*0.5).floor()+0.5)*length/count-0.5*length);
+                    let front=f64::from((main.width*16.).floor()/32.)+0.14;
+                    let (mx,mz)=(f64::from(main.at[0]),f64::from(main.at[1]));
+                    let (e,n)=(mx+c*(along+0.68)+s*front,mz-s*(along+0.68)+c*front);
+                    door_lamps.push(Lamp {at:v3(e,base.0+2.04,n),radius:0.135,color:[0.125,0.072,0.028]});
+                }
+            }
+            for &index in &seed.houses {
+                let b = &towns.buildings[index as usize];
+                for item in guns_life::streets::house_yard_items(b, |x, z| ground.height(x, z), roads, towns) {
+                    if super::driveways::hits(&drives, item.at, 0.45) {
+                        continue;
+                    }
+                    if walks.iter().any(|w| guns_world::roads::to_line(item.at, w[0], w[1]) < 0.85) {
+                        continue;
+                    }
+                    let Ok(model) = kit.find(item.prop.model_name()) else { continue };
+                    let r = kit.items[model].spread() as f64 * 0.7;
+                    let low = [(0.0, 0.0), (r, r), (-r, r), (r, -r), (-r, -r)]
+                        .iter()
+                        .map(|(e, n)| ground.height(item.at[0] + e, item.at[1] + n))
+                        .fold(f64::MAX, f64::min);
+                    let pos = v3(item.at[0], low, item.at[1]);
+                    let placed = Placed {
+                        at: (pos - origin).to_f32(),
+                        scale: 1.0,
+                        turn: turned(item.heading),
+                        tint: [103, 109, 66, ALWAYS],
+                        tall: kit.items[model].height(),
+                        origin: ORIGIN_INDEX,
+                    };
+                    standing.push(Standing { item: model, at: pos, heading: item.heading, placed });
                 }
             }
         }
@@ -793,7 +844,7 @@ impl District {
         let cz = (key.1 as f64 + 0.5) * CHUNK;
         let cy = ground.height(cx, cz) + 4.0;
         let radius = (CHUNK * core::f64::consts::FRAC_1_SQRT_2) + 25.0;
-        Some(DistrictChunk { center: v3(cx, cy, cz), radius, standing, lamps, walks })
+        Some(DistrictChunk { center: v3(cx, cy, cz), radius, standing, lamps, door_lamps, walks, drives })
     }
 }
 
@@ -838,7 +889,7 @@ mod tests {
         let mut paths=0;
         let mut masks=std::collections::HashMap::new();
         for &key in district.seeds.keys().filter(|k| k.1 < -90) {
-            let chunk=district.build_chunk(key,&kit,&ground,&built).unwrap();
+            let chunk=district.build_chunk(key,&kit,&ground,None,&built).unwrap();
             for stack in chunk.standing.iter().filter(|p|stacks.contains(&p.item)) {
                 counts[usize::from(stack.item==stacks[1])]+=1;
                 let model=&kit.items[stack.item];
@@ -898,7 +949,7 @@ mod tests {
 
         // Start in Government Hill on TV budget: loads only local neighbourhood chunks, not the whole city.
         let home = v3(-37_888.0, ground.height(-37_888.0, -8_894.0) + 1.8, -8_894.0);
-        district.tend(home, None, 1.8, &TV, &kit, &ground, Some(&built));
+        district.tend(home, None, 1.8, &TV, &kit, &ground, None, Some(&built));
         let (chunks_start, items_start, lamps_start) = district.stats();
         assert!(chunks_start > 4 && chunks_start < 32, "local chunks only: {chunks_start}");
         assert!(items_start > 80 && lamps_start > 15, "Government Hill furnished: {items_start} items, {lamps_start} lamps");
@@ -909,14 +960,14 @@ mod tests {
             let x = -37_888.0 + step as f64 * 140.0;
             let z = -9_100.0;
             let eye = v3(x, ground.height(x, z) + 1.8, z);
-            district.tend(eye, None, 1.8, &TV, &kit, &ground, Some(&built));
+            district.tend(eye, None, 1.8, &TV, &kit, &ground, None, Some(&built));
             peak_chunks = peak_chunks.max(district.stats().0);
         }
         assert!(peak_chunks < 45, "Apple TV resident chunks stayed bounded: peak {peak_chunks}");
 
         // Teleport to Downtown: old Mountain View chunks are evicted immediately.
         let downtown = v3(-39_445.0, ground.height(-39_445.0, -9_970.0) + 1.8, -9_970.0);
-        district.tend(downtown, None, 1.8, &TV, &kit, &ground, Some(&built));
+        district.tend(downtown, None, 1.8, &TV, &kit, &ground, None, Some(&built));
         assert!(district.stats().0 < 36, "evicted far chunks after jump: {}", district.stats().0);
         assert!(district.stats().1 > 100, "Downtown populated");
     }
@@ -929,19 +980,19 @@ mod tests {
 
         // Flying high over Anchorage (1,000 m AGL): zero chunks loaded.
         let high = v3(-38_000.0, 1_050.0, -9_000.0);
-        district.tend(high, None, 1_000.0, &MAC, &kit, &ground, Some(&built));
+        district.tend(high, None, 1_000.0, &MAC, &kit, &ground, None, Some(&built));
         assert_eq!(district.stats(), (0, 0, 0));
 
         // Low over Palmer (far outside Inner Anchorage Bowl): zero chunks loaded.
         let palmer = v3(3_200.0, 80.0, 31_500.0);
-        district.tend(palmer, None, 5.0, &MAC, &kit, &ground, Some(&built));
+        district.tend(palmer, None, 5.0, &MAC, &kit, &ground, None, Some(&built));
         assert_eq!(district.stats(), (0, 0, 0));
 
         // Load low in Government Hill, then climb above ceiling: chunks evict cleanly.
         let low = v3(-37_888.0, 40.0, -8_894.0);
-        district.tend(low, None, 2.0, &TV, &kit, &ground, Some(&built));
+        district.tend(low, None, 2.0, &TV, &kit, &ground, None, Some(&built));
         assert!(district.stats().0 > 0);
-        district.tend(high, None, 1_000.0, &TV, &kit, &ground, Some(&built));
+        district.tend(high, None, 1_000.0, &TV, &kit, &ground, None, Some(&built));
         assert_eq!(district.stats(), (0, 0, 0));
     }
 
@@ -953,8 +1004,8 @@ mod tests {
         let mut district = District::new(&ground, Some(&built), origin);
         let idx_ms = t_idx.elapsed().as_secs_f64() * 1e3;
         let key = chunk_of([-37_888.0, -8_894.0]);
-        let a = district.build_chunk(key, &kit, &ground, &built).unwrap();
-        let b = district.build_chunk(key, &kit, &ground, &built).unwrap();
+        let a = district.build_chunk(key, &kit, &ground, None, &built).unwrap();
+        let b = district.build_chunk(key, &kit, &ground, None, &built).unwrap();
         assert_eq!(a.standing.len(), b.standing.len());
         assert_eq!(a.lamps.len(), b.lamps.len());
         for (x, y) in a.standing.iter().zip(&b.standing) {
@@ -972,7 +1023,7 @@ mod tests {
         for (label, at) in samples {
             let k = chunk_of(at);
             let t0 = std::time::Instant::now();
-            let c = district.build_chunk(k, &kit, &ground, &built).unwrap();
+            let c = district.build_chunk(k, &kit, &ground, None, &built).unwrap();
             let ms = t0.elapsed().as_secs_f64() * 1e3;
             worst_chunk_ms = worst_chunk_ms.max(ms);
             println!("chunk {label:16} {k:?}: {:3} items, {:2} lamps in {ms:.2} ms", c.standing.len(), c.lamps.len());
@@ -983,7 +1034,7 @@ mod tests {
             (district.settled, district.ready) = (None, None);
             let eye = v3(-39_445.0, ground.height(-39_445.0, -9_970.0) + 1.75, -9_970.0);
             let t0 = std::time::Instant::now();
-            district.tend(eye, None, 1.75, b, &kit, &ground, Some(&built));
+            district.tend(eye, None, 1.75, b, &kit, &ground, None, Some(&built));
             let tend_ms = t0.elapsed().as_secs_f64() * 1e3;
             let (chunks, items, lamps) = district.stats();
             println!("{tag} at Downtown: {chunks:2} chunks, {items:4} items, {lamps:3} lamps (initial tend {tend_ms:.2} ms; index {idx_ms:.2} ms for {} chunks, worst single chunk {worst_chunk_ms:.2} ms)", district.indexed_chunks());

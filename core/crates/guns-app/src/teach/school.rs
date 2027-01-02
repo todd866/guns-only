@@ -2,7 +2,7 @@
 //! line in each place.
 
 use super::landing::{Doing, LESSONS, Landing};
-use super::grip::{Grip, Practice};
+use super::grip::Grip;
 use super::leader::{Leader, Learned};
 use super::play::{self, Deed, Did, Play, Seat};
 use super::tuesday::Tuesday;
@@ -45,7 +45,6 @@ pub struct School {
     /// What the player is asked to try, in the first mission or in a seat they have not sat in.
     play: Option<Play>,
     pub grip: Grip,
-    practice: Practice,
     landing: Option<Landing>,
     leader: Option<Leader>,
     speed: f64,
@@ -74,7 +73,6 @@ impl School {
             tuesday: None,
             play: None,
             grip: Grip::default(),
-            practice: Practice::default(),
             landing: None,
             leader: None,
             speed: SPEED,
@@ -183,16 +181,13 @@ impl School {
     pub fn play(&self) -> Option<&Play> {
         self.play.as_ref()
     }
-    /// Keep count of what the hands do, for the live drawing of it.
-    pub fn hold(&mut self, grip: Grip, dt: f64) {
+    /// What the hands do, for the live drawing of it.
+    pub fn hold(&mut self, grip: Grip) {
         self.grip = grip;
-        for (i, used) in self.practice.uses(&grip, dt).into_iter().enumerate() {
-            self.teacher.unsaved |= used && self.teacher.known.uses(i);
-        }
     }
-    /// The controls are drawn as they are used: while somebody is new to them, and while there is something to try.
+    /// The controls are drawn small in the corner only while something that was asked for is waiting there.
     pub fn draws_hands(&self) -> bool {
-        self.play.is_some() || !self.teacher.known.is_handy()
+        self.play.as_ref().is_some_and(Play::waits)
     }
 
     /// Landing is still being learned.

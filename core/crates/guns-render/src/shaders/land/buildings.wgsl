@@ -20,6 +20,8 @@ struct V {
   // Sunlight that reaches it, and w the share the hills let past.
   @location(6) @interpolate(flat) sun: vec4f,
   @location(7) @interpolate(flat) pitch: f32,
+  // How far the ground stands over the bottom of a works wall, at its left and its right end.
+  @location(8) @interpolate(flat) ground: vec2f,
 }
 
 const HOUSE = 0u; const BLOCK = 1u; const SHED = 2u; const HANGAR = 3u; const TOWER = 4u; const BARN = 5u; const TANK = 6u;
@@ -134,9 +136,11 @@ fn front_of(in: V) -> Front {
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) size: vec2u, @location(2) kind: vec2u, @location(3) square: u32) -> V {
+  let split_house = kind.y >= 64u && kind.y < 192u;
+  let is_garage = kind.y >= 128u && kind.y < 192u;
   var build = kind.y;
-  if (kind.y >= 38u) { build = CONCRETE; }
-  if ((kind.y == 25u || kind.y == 30u) || kind.y == 26u) { build = HOUSE; }
+  if (kind.y >= 38u && !split_house) { build = CONCRETE; }
+  if (split_house || (kind.y == 25u || kind.y == 30u) || kind.y == 26u) { build = HOUSE; }
   if (kind.y == 29u) { build = BLOCK; }
   if (kind.y >= 33u && kind.y <= 35u) { build = CONCRETE; }
   if (kind.y == 31u || kind.y == 32u) { build = CONCRETE; }
@@ -144,7 +148,12 @@ fn front_of(in: V) -> Front {
   let h = mixed(vec2i(i32(round(at.x * 32767.0)), i32(round(at.z * 32767.0))), 700u);
   var a = chance(h);
   if (kind.y == 27u) { a = 0.96; }
-  let b = chance(mixed(vec2i(i32(h & 0xffffu), 3), 701u));
+  var b = chance(mixed(vec2i(i32(h & 0xffffu), 3), 701u));
+  if (split_house) {
+    let ph = mixed(vec2i(i32(kind.y & 31u), 19), 703u);
+    a = chance(ph);
+    b = chance(mixed(vec2i(i32(ph & 0xffffu), 3), 701u));
+  }
   let turn = at.w * 3.14159265;
   let s = sin(turn); let c = cos(turn);
   let place = at.xyz * 32767.0 / 16.0 + squares[square & 1023u].xyz;
@@ -156,11 +165,17 @@ fn front_of(in: V) -> Front {
   }
   let half = vec2f(size) / 32.0;       // along x: the long side; y: the short one
   var tall = f32(kind.x) * 0.5;
+  if (is_garage) { tall -= 0.35 * fract(a * 5.0); }
   if (build == STEEL && kind.x != 5u) { tall = 0.07; }
   // How far the ridge stands above the eaves.
   var rise = 0.0;
   switch (build) {
-    case HOUSE: { rise = min(half.y * (0.55 + 0.35 * b), tall * 0.45); }
+    case HOUSE: {
+      rise = min(half.y * (0.55 + 0.35 * b), tall * 0.45);
+      if (is_garage) {
+        rise = min(min(half.y * (0.45 + 0.25 * b), tall * 0.42), max(tall - 2.48, 0.35));
+      }
+    }
     case BARN: { rise = min(half.y * 0.75, tall * 0.5); }
     case HANGAR, GLASSHOUSE: { rise = min(half.y * 0.30, tall * 0.45); }
     case SHED: { rise = half.y * 0.09; }
@@ -224,7 +239,12 @@ fn front_of(in: V) -> Front {
     let j = i - 18u;
     let hand = select(1.0, -1.0, j >= 4u);
     let k = j & 3u;
-    let x = select(-1.0, 1.0, k >= 2u) * (half.x + over);
+    let sx = select(-1.0, 1.0, k >= 2u);
+    let local_x = sx * hand;
+    var end_over = over;
+    if (kind.y >= 128u && kind.y < 160u && local_x < 0.0) { end_over = 0.0; }
+    if (kind.y >= 160u && kind.y < 192u && local_x > 0.0) { end_over = 0.0; }
+    let x = sx * (half.x + end_over);
     let top = k == 1u || k == 2u;
     let slip = select(rise * over / max(half.y, 0.1), 0.0, top);
     q = vec3f(x * hand, select(eaves - slip, tall, top), select(half.y + over, 0.0, top) * hand);
@@ -303,6 +323,11 @@ fn front_of(in: V) -> Front {
   // qualify two walls as the front, including a narrow gable.
   if (build == HOUSE && wall.z == 0.) {
     wall.z = select(select(-4.,-3.,n.x>0.),select(-2.,-1.,n.z>0.),abs(n.z)>0.5);
+    if (split_house && !is_garage && wall.z == -1.) { wall.z = -8.; }
+    if (is_garage && wall.z == -1.) { wall.z = -6.; }
+    let join_pos = (kind.y >= 64u && kind.y < 96u) || (kind.y >= 160u && kind.y < 192u);
+    let join_neg = (kind.y >= 96u && kind.y < 128u) || (kind.y >= 128u && kind.y < 160u);
+    if ((join_pos && wall.z == -3.) || (join_neg && wall.z == -4.)) { wall.z = -7.; }
   }
   if (kind.y == 30u && wall.z == -1.) { wall.z = -5.; }
   if (!PACIFIC && kind.y == BLOCK && wall.z == 0.) {
@@ -341,14 +366,24 @@ fn front_of(in: V) -> Front {
       if (spot.y < -31000.) { color = select(vec3f(0.89,0.84,0.7),vec3f(0.68,0.25,0.12),a<0.24); }
     }
   }
-  if (kind.y >= 38u) {
+  if (kind.y >= 38u && !split_house) {
     wall.w = -f32(kind.y);
     if (kind.y == 38u && tall == 3. && half.x > 8.) {
       if (n.z > 0.5) { wall.w = -41.; }
       if (n.z < -0.5) { wall.w = -42.; }
     }
   }
-  return V(frame.view_proj * vec4f(p, 1.0), p, facing, uv, wall, build, color, vec4f(open_sun_light(p) * lit, lit), rise / max(half.y, 0.1));
+  var ground = vec2f(0.0);
+  if (!PACIFIC && !FAR && !roof && (build == SHED || build == BARN)) {
+    // From left to right along the wall, as it is seen from outside.
+    let along = vec2f(facing.z, -facing.x) * wall.x * 0.5;
+    let middle = place.xz + facing.xz * select(half.x, half.y, abs(n.z) > 0.5);
+    ground = vec2f(ground_height(place_of(vec3f(middle.x - along.x, 0.0, middle.y - along.y))),
+      ground_height(place_of(vec3f(middle.x + along.x, 0.0, middle.y + along.y)))) - place.y - frame.eye.y;
+    // A street and its pavement lie this much over it.
+    ground = clamp(ground + 0.35, vec2f(0.0), vec2f(4.0));
+  }
+  return V(frame.view_proj * vec4f(p, 1.0), p, facing, uv, wall, build, color, vec4f(open_sun_light(p) * lit, lit), rise / max(half.y, 0.1), ground);
 }
 
 fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half - abs(v - middle)) / soft + 0.5, 0.0, 1.0); }
@@ -381,13 +416,94 @@ fn sill_objects(p: vec2f, seed: f32, wide: f32) -> vec4f {
 
 // Vertical distance to the roof, including the rake on the two gable ends.
 fn house_clearance(wall: V) -> f32 {
-  let end = wall.build == HOUSE && (wall.wall.z == -3. || wall.wall.z == -4.);
+  let end = wall.build == HOUSE && (wall.wall.z == -3. || wall.wall.z == -4. || wall.wall.z == -7.);
   let run = min(wall.at.x, wall.wall.x - wall.at.x);
   return wall.wall.y - wall.at.y + select(0., wall.pitch * run, end);
 }
 
-// How far the evening has come on: 0 by day, 1 once the lamps are lit.
-fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
+// The wall of a workshop or a warehouse, bay by bay: roller doors, doors for people with a lamp over them, windows
+// high up, a painted band under the eaves, downpipes, and a foot that has been splashed all winter.
+struct Works { paint: vec3f, glass: f32, glow: f32, lit: f32 }
+
+// `ends` is how far the ground stands over the bottom of the wall at either end.
+fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide: f32) -> Works {
+  let bays = max(round(size.x / 6.0), 2.0);
+  let pitch = size.x / bays;
+  let bay = floor(at.x / pitch);
+  let x = at.x - (bay + 0.5) * pitch;
+  // Doors stand level, where the ground is at the middle of their bay. Snow and splashes follow the ground.
+  let sill = mix(ends.x, ends.y, (bay + 0.5) / bays);
+  let y = at.y - sill;
+  let over = at.y - mix(ends.x, ends.y, at.x / size.x);
+  let tall = size.y - sill;
+  let own = mixed(vec2i(i32(bay), seed), 751u);
+  let kind = chance(own);
+  let close = smoothstep(0.30, 0.05, wide);
+  let weather = textureSampleLevel(strokes, repeats, at / vec2f(9.0, 23.0), log2(max(wide * 57.0, 1.0))).rg;
+  var paints = array(vec3f(0.045, 0.120, 0.130), vec3f(0.240, 0.055, 0.030), vec3f(0.050, 0.085, 0.165), vec3f(0.270, 0.170, 0.060), vec3f(0.060, 0.125, 0.070));
+  let trim = paints[u32(seed) % 5u];
+
+  // Sheet metal: a fold every hand's breadth, a lap every few metres, streaks from above.
+  var paint = metal * (1.0 - 0.13 * band(fract(at.x / 0.30) * 0.30, 0.15, 0.05, wide) * close);
+  paint *= 1.0 - 0.14 * band(fract(at.y / 3.1) * 3.1, 0.0, 0.03, wide) * close;
+  paint *= 0.90 + 0.22 * weather.r - 0.10 * weather.g;
+  paint = mix(paint, trim, band(at.y, size.y - 0.45, 0.24, wide));
+  // The splashed part, then the strip of concrete the sheets stand on.
+  paint *= mix(vec3f(0.66, 0.62, 0.57), vec3f(1.0), smoothstep(0.4, 1.5 + 1.6 * weather.g, over));
+  paint = mix(paint, vec3f(0.215, 0.208, 0.195) * (0.8 + 0.4 * weather.r), 1.0 - smoothstep(0.66 - wide, 0.66 + wide, over));
+  let pipe = f32(i32(bay) % 3 == 1) * band(x, 0.16 - pitch * 0.5, 0.065, wide) * step(0.0, at.y);
+  paint = mix(paint * (1.0 - 0.4 * f32(i32(bay) % 3 == 1) * band(x, 0.30 - pitch * 0.5, 0.08, wide)), vec3f(0.36, 0.36, 0.35), pipe);
+
+  var out = Works(paint, 0.0, 0.0, 0.0);
+  var open = 0.0;
+  let middle = size.x < 30.0 && bay == floor(bays * 0.5);
+  let door = min(3.9, tall - 0.9);
+  if ((kind < 0.30 || middle) && pitch > 4.6 && tall > 3.2) {
+    let frame_ = band(x, 0.0, 1.95, wide) * band(y, 0.0, door + 0.20, wide);
+    let leaf = band(x, 0.0, 1.75, wide) * band(y, 0.0, door, wide);
+    let slat = fract(y / 0.48) * 0.48;
+    var sheet = mix(vec3f(0.44, 0.44, 0.42), trim * 1.25, step(0.5, chance(own >> 4u)));
+    sheet *= (1.0 - 0.34 * band(slat, 0.0, 0.035, wide)) * (0.86 + 0.14 * slat / 0.48);
+    sheet *= mix(0.62, 1.0, smoothstep(0.0, 0.9, y));
+    out.paint = mix(mix(out.paint, trim * 0.55, frame_), sheet, leaf);
+    out.glass = leaf * band(y, 1.68, 0.17, wide) * band(abs(x), 0.70, 0.36, wide);
+    out.glow = 0.5 * step(0.45, chance(own >> 7u));
+    // Steel posts that keep the lorries off the frame.
+    let post = band(abs(x), 2.16, 0.10, wide) * band(y, 0.0, 1.05, wide);
+    out.paint = mix(out.paint, mix(vec3f(0.60, 0.36, 0.02), vec3f(0.03), band(fract(y / 0.42) * 0.42, 0.10, 0.10, wide)), post);
+    open = frame_;
+  } else if (kind < 0.46) {
+    let frame_ = band(x, 0.0, 0.62, wide) * band(y, 0.0, 2.24, wide);
+    let leaf = band(x, 0.0, 0.50, wide) * band(y, 0.0, 2.12, wide);
+    out.paint = mix(mix(out.paint, vec3f(0.40, 0.39, 0.37), frame_), trim * 0.9, leaf);
+    out.paint = mix(out.paint, vec3f(0.42), band(x, 0.36, 0.05, wide) * band(y, 1.02, 0.07, wide));
+    let pane = band(x, -0.04, 0.17, wide) * band(y, 1.58, 0.28, wide);
+    let lamp = band(x, 0.0, 0.20, wide) * band(y, 2.62, 0.09, wide);
+    out.glass = max(pane, lamp);
+    out.glow = mix(0.6, 3.2, lamp);
+    let reach = (vec2f(x, y) - vec2f(0.0, 2.1)) / vec2f(1.5, 1.7);
+    out.lit = 0.55 * exp(-dot(reach, reach));
+    open = frame_;
+  } else if (kind < 0.80 && tall > 4.2) {
+    let high = tall - 1.55;
+    let frame_ = band(x, 0.0, pitch * 0.5 - 0.72, wide) * band(y, high, 0.60, wide);
+    let pane = band(x, 0.0, pitch * 0.5 - 0.80, wide) * band(y, high, 0.52, wide);
+    let bar = band(fract(x / 1.1 + 0.5) * 1.1, 0.0, 0.05, wide) + band(fract(x / 1.1 + 0.5) * 1.1, 1.1, 0.05, wide);
+    out.paint = mix(out.paint, vec3f(0.30, 0.30, 0.29), frame_);
+    out.glass = pane * (1.0 - min(bar, 1.0));
+    out.glow = 0.55 * step(0.40, chance(own >> 7u));
+  } else {
+    // A fan behind slats.
+    let box = band(x, 0.0, 0.62, wide) * band(y, min(3.1, tall - 1.3), 0.50, wide);
+    let slats = band(fract(y / 0.16) * 0.16, 0.0, 0.05, wide);
+    out.paint = mix(out.paint, vec3f(0.17, 0.17, 0.165) * (1.0 - 0.5 * slats), box);
+  }
+  // Snow the wind has left against the foot. The doors are kept clear.
+  let drift = land.look.w * (0.16 + 0.62 * weather.g * weather.g + 0.16 * sin(at.x * 0.37 + f32(seed))) * (1.0 - open);
+  let snow = clamp((drift - over) / max(wide, 0.04) + 0.5, 0.0, 1.0) * step(0.02, drift);
+  out.paint = mix(out.paint, SNOW * 0.90, snow);
+  return out;
+}
 
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let v = normalize(in.p);
@@ -401,6 +517,8 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
   var reveal = 1.;
   var direct = 1.;
   var ambient = 1.;
+  var lamplight = 0.;
+  var eaves_glow = vec3f(0.);
   let roof = in.wall.z > 0.5;
   let street = !PACIFIC && in.build == BLOCK && in.wall.z < -8.;
   var front: Front;
@@ -741,13 +859,38 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
       }
       // Crisp vertical corner trim boards and horizontal eaves fascia board.
       let corner_trim = max(band(u, 0.0, 0.15, wide), band(u, in.wall.x, 0.15, wide));
-      let gable = in.build == HOUSE && (in.wall.z == -3. || in.wall.z == -4.);
+      let gable = in.build == HOUSE && (in.wall.z == -3. || in.wall.z == -4. || in.wall.z == -7.);
       let below = house_clearance(in);
       let fascia_trim = band(below, 0.12, 0.13, wide);
       albedo = mix(albedo, trim, max(corner_trim, fascia_trim) * close);
+      // Winter string of small coloured lights along the eaves of about one house in five, lit from dusk.
+      let eaves_dusk = evening();
+      if (!FAR && in.build == HOUSE && land.look.w > 0.0 && eaves_dusk > 0.0 && in.wall.z != -7.
+          && fract(in.wall.w * 11.37) < 0.20) {
+        let dist_fade = 1.0 - smoothstep(165.0, 260.0, length(in.p));
+        if (dist_fade > 0.0 && below > -0.05 && below < 0.48) {
+          let pitch = 0.46;
+          let idx = i32(floor(u / pitch));
+          let cell_u = fract(u / pitch) * pitch - 0.5 * pitch;
+          let sag = 0.15 + 0.045 * (1.0 - cos(fract(u / (pitch * 2.0)) * 6.283185));
+          let d_bulb = length(vec2f(cell_u, below - sag));
+          let core = 1.0 - smoothstep(0.024, 0.052 + wide * 0.45, d_bulb);
+          let halo = exp(-dot(vec2f(cell_u, below - sag) / 0.16, vec2f(cell_u, below - sag) / 0.16));
+          let edge_cut = smoothstep(0.10, 0.28, u) * smoothstep(0.10, 0.28, in.wall.x - u);
+          var palette = array(
+            vec3f(1.45, 0.92, 0.28),
+            vec3f(1.35, 0.16, 0.12),
+            vec3f(0.18, 1.10, 0.28),
+            vec3f(0.24, 0.58, 1.45),
+            vec3f(1.40, 0.52, 0.12),
+          );
+          let bulb_c = palette[u32(max(idx, 0) + i32(in.wall.w * 50.0)) % 5u];
+          eaves_glow += bulb_c * (core * 1.9 + halo * 0.16) * eaves_dusk * dist_fade * edge_cut;
+        }
+      }
       // Project the 45 cm overhang down the long wall. When sunlight
       // rakes across the facade the nearer gable end limits its shadow.
-      if (in.build==HOUSE && in.wall.z>=-2. && y>0.) {
+      if (in.build==HOUSE && (in.wall.z>=-2. || in.wall.z == -6. || in.wall.z == -8.) && y>0.) {
         let toward = dot(n,frame.sun.xyz);
         let along = dot(vec2f(n.z,-n.x),frame.sun.xz);
         let edge = select(u,in.wall.x-u,along>0.)+0.45;
@@ -787,8 +930,8 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
           albedo *= 1.-0.32*band(h,-0.16,0.09,wide)*detail;
           albedo = mix(albedo,trim,band(h,0.,0.09,wide)*detail);
           // Size the opening from the actual roof slope so its casing
-          // clears the rake even on a narrow roof.
-          if (rise > 1.45) {
+          // clears the rake even on a narrow roof. Leave joined end walls solid.
+          if (rise > 1.45 && in.wall.z != -7.) {
             let opening = fract(in.wall.w*37.71);
             let pane = opening > 0.60 && rise > 2.15;
             let span = min(select(0.38,0.65,pane),0.19*rise);
@@ -823,8 +966,21 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
       let sill = select(1.50, min(1.30, in.wall.y - base_h - 0.83), short_home);
       let fits_bay = step(cell + 1.0, far) * step(0.0, cell);
       // Put the front entry door on at most one face of each house (chosen deterministically from its orientation).
-      let front_face = in.wall.z == -1. || in.wall.z == -5.;
-      if (in.build == HOUSE && front_face && y < base_h + 2.8 && abs(cell - door_bay) < 0.5
+      let front_face = in.wall.z == -1. || in.wall.z == -5. || in.wall.z == -8.;
+      if (in.build == HOUSE && in.wall.z == -6. && in.wall.y >= 2.35) {
+        // Attached garage front face: centred one-car or two-car panelled door with top window lites.
+        let door_half = select(min(1.38, in.wall.x * 0.5 - 0.45), min(2.35, in.wall.x * 0.5 - 0.55), in.wall.x >= 5.2);
+        let door_h = min(2.15, in.wall.y - 0.25);
+        let gx = u - in.wall.x * 0.5;
+        let g_outer = band(gx, 0.0, door_half + 0.10, wide) * band(y, door_h * 0.5 + 0.05, door_h * 0.5 + 0.05, wide);
+        let g_inner = band(gx, 0.0, door_half, wide) * band(y, door_h * 0.5, door_h * 0.5, wide);
+        let sec_line = band(fract(y / 0.53) * 0.53, 0.0, 0.025, wide) * close;
+        let top_win = band(y, door_h - 0.28, 0.15, wide) * band(fract((gx + door_half) / 0.85) * 0.85, 0.425, 0.26, wide) * g_inner;
+        let panel_shade = mix(0.84, 1.0, smoothstep(0.0, 0.45, y));
+        albedo = mix(albedo, trim, g_outer * (1.0 - g_inner));
+        albedo = mix(albedo, vec3f(0.58, 0.57, 0.54) * panel_shade * (1.0 - 0.22 * sec_line), g_inner);
+        glass = max(glass, top_win);
+      } else if (in.build == HOUSE && front_face && y < base_h + 2.8 && abs(cell - door_bay) < 0.5
           && fits_bay > 0.5 && in.wall.x >= 5.5 && in.wall.y >= base_h + 2.16) {
         // The porch landing meets this threshold. On bare foundations show the step and its nosing.
         let step_face = band(bx, bay_w*0.5, 0.74, wide) * band(y, base_h-0.09, 0.09, wide);
@@ -857,7 +1013,17 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
         albedo = mix(albedo,trim*0.77,max(0.,bead)*close);
         let kick = band(offset,0.,0.405,wide)*band(y,base_h+0.105,0.067,wide);
         albedo = mix(albedo,vec3f(0.21,0.195,0.16),kick*close);
-      } else if (in.build == HOUSE && front_face && cell == far-1. && bay_w >= 3. && r > 0.68 && y < base_h + 2.8 && fits_bay > 0.5 && in.wall.x > 8.5 && in.wall.y >= 2.55) {
+        // Dusk porch sconce and warm light wash on the siding beside the front door.
+        let dusk = evening();
+        if (dusk > 0.0) {
+          let sconce = band(offset, 0.68, 0.085, wide) * band(y, base_h + 1.56, 0.13, wide);
+          let bulb = band(offset, 0.68, 0.055, wide) * band(y, base_h + 1.56, 0.085, wide);
+          albedo = mix(albedo, vec3f(0.05, 0.05, 0.055), sconce * close);
+          albedo = mix(albedo, vec3f(0.95, 0.78, 0.45), bulb * close);
+          let reach = vec2f(offset - 0.55, y - (base_h + 1.45)) / vec2f(1.35, 1.55);
+          lamplight = max(lamplight, dusk * (0.48 * exp(-dot(reach, reach)) + 2.4 * bulb));
+        }
+      } else if (in.build == HOUSE && (in.wall.z == -1. || in.wall.z == -5.) && cell == far-1. && bay_w >= 3. && r > 0.68 && y < base_h + 2.8 && fits_bay > 0.5 && in.wall.x > 8.5 && in.wall.y >= 2.55) {
         // Panelled residential garage door with 4 horizontal sections, top windows, and white trim.
         let g_outer = band(bx, bay_w * 0.5, 1.38, wide) * band(y, 1.15, 1.15, wide);
         let g_inner = band(bx, bay_w * 0.5, 1.28, wide) * band(y, 1.10, 1.10, wide);
@@ -866,7 +1032,7 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
         albedo = mix(albedo, trim, g_outer * (1.0 - g_inner));
         albedo = mix(albedo, vec3f(0.58, 0.57, 0.54) * (1.0 - 0.22 * sec_line), g_inner);
         glass = max(glass, top_win);
-      } else if (floor_idx >= 0. && base_h + floor_idx*2.8 + sill + 0.80 <= in.wall.y
+      } else if (in.wall.z != -7. && floor_idx >= 0. && base_h + floor_idx*2.8 + sill + 0.80 <= in.wall.y
           && sill >= 0.85 && bay_w >= 2.1 && fits_bay > 0.5 && (r >= 0.24 || cell == 0.)) {
         // Framed residential window with sill shadow, white casing, and cross mullions.
         let win_w = min(0.48 + 0.34 * r, bay_w * 0.5 - 0.34);
@@ -937,6 +1103,12 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
     } else if (in.build == CONTAINER) {
       albedo *= 1.0 - 0.28 * band(fract(u / 0.28) * 0.28, 0.14, 0.06, wide) * smoothstep(0.25, 0.05, wide);
       albedo *= 1.0 - 0.35 * band(y, 0.0, 0.10, wide);
+    } else if (!PACIFIC && (in.build == SHED || (in.build == BARN && in.wall.w > 0.6)) && in.wall.x > 11.0 && in.wall.y > 3.4) {
+      let wall = works_wall(in.at, in.wall.xy, in.ground, albedo, i32(in.wall.w * 900.0 + floor(n.x * 3.0 + 0.5) + 8.0), wide);
+      albedo = wall.paint;
+      glass = wall.glass;
+      warm_glow = evening() * wall.glow;
+      lamplight = evening() * wall.lit;
     } else if (in.build == SHED || in.build == HANGAR || in.build == BARN) {
       albedo *= 1.0 - 0.16 * band(fract(u / 1.0), 0.5, 0.12, wide) * smoothstep(0.8, 0.2, wide);
       if (in.build == SHED) {
@@ -1047,16 +1219,12 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
   let open = select(mix(0.62, 0.92, smoothstep(0.0, 5.0, in.at.y)), 1.0, roof);
   let sun = in.sun.rgb * jet_shadow(in.p) * direct;
   var color = albedo * (sun * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n) * open * ambient);
+  color += albedo * lamplight * vec3f(1.35, 0.88, 0.38);
+  color += eaves_glow;
   if (glass > 0.0) {
     // Coated glass on a tower throws back much more of the sky than a window does.
     let coat = select(0.05, 0.24, in.build == TOWER);
-    let glancing = coat + (0.80 - coat) * pow(1.0 - max(-dot(n, v), 0.0), 5.0);
-    // No two panes hang quite true.
-    let pane = floor(vec2f(in.at.x / 1.5, in.at.y / 3.7));
-    let tilt = (chance(mixed(vec2i(pane) + i32(in.wall.w * 9000.0), 712u)) - 0.5) * 0.05 * smoothstep(3.0, 0.8, wide);
-    var back = reflect(v, normalize(n + vec3f(0.0, tilt, 0.0)));
-    back.y = max(back.y, 0.015);
-    let bright = sky_mirror(back, 0.05) * glancing + sun * pow(max(dot(n, normalize(frame.sun.xyz - v)), 0.0), 400.0) * 1.5;
+    let bright = window_sky(n,v,sun,coat,in.at.xy,i32(in.wall.w * 9000.0),wide);
     var lamp = vec3f(1.35, 0.88, 0.38);
     if ((in.build == TOWER || in.build == BLOCK) && in.at.y > 4.2 && evening() > 0.0) {
       // Rooms with somebody in. Far off, where one cannot be told from the next, all share the light of those.
@@ -1071,7 +1239,7 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
       // The pyramid is dark glass, with a light at its point.
       if (PACIFIC && in.n.y > 0.1) { warm_glow = evening() * 1.6 * smoothstep(0.90, 0.94, in.at.y / in.wall.y); }
     }
-    let interior = (vec3f(0.018, 0.022, 0.026)+furnishing) * sky_light(n) + lamp * warm_glow;
+    let interior = window_room(n,furnishing,lamp,warm_glow);
     color = mix(color, interior * reveal + bright, glass * 0.92);
   }
   if (PACIFIC && in.wall.w >= 36.) { color += albedo * 0.7 * evening(); }

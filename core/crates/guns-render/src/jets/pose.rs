@@ -98,6 +98,7 @@ impl Role {
             Role::Tub => show.tub,
             Role::Parked => show.body && s.gear == 1.0 && s.gun_door > 0.0,
             Role::Gear | Role::FoldedGear => show.body && s.gear > 0.0,
+            Role::Rotor(Turning::Hatch(_)) => show.canopy,
             Role::Rotor(part) => (show.body || part.hangs()) && part.shown(&s.rotors),
             _ => show.body,
         }
