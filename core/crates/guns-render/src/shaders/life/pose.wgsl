@@ -30,14 +30,29 @@ fn along_leg(v: vec2f, bone: vec2f) -> vec2f {
 }
 
 fn trail_pose(corner: vec3f, normal: vec3f, pivot: vec3f, kind: u32, pose: vec4f, stance: f32) -> Placed {
-  // Derby drivers seated in a machine (pose.y <= -2.0): -2.5 car/kart/buggy, -3.5 astride quad/sled, -4.5 standing RC operator.
+  // Derby drivers seated in a machine (pose.y <= -2.0):
+  // -2.5 seated, -3.5 astride, -4.5 standing RC operator;
+  // -5.5/-6.5 seated/astride holding hat; -7.5/-8.5 seated/astride winner fist; -9.5 standing winner fist.
+  // pose.x = steer (-1..1, also drives lateral rider lean), pose.z = fore-aft lean, pose.w = head look yaw (rad).
   if (pose.y <= -2.0) {
-    let rc_hold = pose.y <= -4.0;
-    let astride = pose.y <= -3.0 && !rc_hold;
+    let rc_hold = pose.y <= -4.0 && pose.y > -5.0;
+    let stand_fist = pose.y <= -9.0;
+    let hold_hat = pose.y <= -5.0 && pose.y > -7.0;
+    let fist_up = pose.y <= -7.0 && !stand_fist;
+    let astride = (pose.y <= -3.0 && pose.y > -4.0)
+        || (pose.y <= -6.0 && pose.y > -7.0)
+        || (pose.y <= -8.0 && pose.y > -9.0);
     var p = corner;
     var n = normal;
-    if (rc_hold) {
-      if (kind == 14u || kind == 15u) {
+    if (rc_hold || stand_fist) {
+      if (kind == 12u && abs(pose.w) > 0.001) {
+        let head_w = smoothstep(1.42, 1.50, corner.y);
+        let q = swung(p.xz, pose.w * head_w);
+        p = vec3f(q.x, p.y, q.y);
+        let qn = swung(n.xz, pose.w * head_w);
+        n = normalize(vec3f(qn.x, n.y, qn.y));
+      }
+      if (rc_hold && (kind == 14u || kind == 15u)) {
         let elbow_y = pivot.y - 0.25;
         let below = 1.0 - smoothstep(elbow_y - 0.04, elbow_y + 0.05, p.y);
         let fold = 1.48 * below;
@@ -46,6 +61,12 @@ fn trail_pose(corner: vec3f, normal: vec3f, pivot: vec3f, kind: u32, pose: vec4f
         let raised = pivot.zy + swung(fore - pivot.zy, 0.22);
         p = vec3f(p.x * 0.78, raised.y, raised.x);
         let ax = swung(n.zy, 0.22 + fold);
+        n = normalize(vec3f(n.x, ax.y, ax.x));
+      } else if (stand_fist && kind == 14u) {
+        let pump = 2.75 + 0.22 * sin(frame.sun.w * 7.5);
+        let raised = pivot.zy + swung(p.zy - pivot.zy, pump);
+        p = vec3f(p.x, raised.y, raised.x);
+        let ax = swung(n.zy, pump);
         n = normalize(vec3f(n.x, ax.y, ax.x));
       }
       return Placed(p, n);
@@ -72,25 +93,47 @@ fn trail_pose(corner: vec3f, normal: vec3f, pivot: vec3f, kind: u32, pose: vec4f
       n = normalize(vec3f(n.x, axis.y, axis.x));
     } else {
       let arm = kind == 14u || kind == 15u;
+      if (kind == 12u && abs(pose.w) > 0.001) {
+        let head_w = smoothstep(1.42, 1.50, corner.y);
+        let q = swung(p.xz, pose.w * head_w);
+        p = vec3f(q.x, p.y, q.y);
+        let qn = swung(n.xz, pose.w * head_w);
+        n = normalize(vec3f(qn.x, n.y, qn.y));
+      }
       if (arm) {
         let side = select(-1.0, 1.0, kind == 14u);
+        let right_arm = kind == 14u;
         let steer = pose.x * 0.22 * side;
-        let sleeve = select(0.76, 0.96, astride) + steer;
+        var sleeve = select(0.76, 0.96, astride) + steer;
+        var elbow_bend = select(0.46, 0.34, astride);
+        var in_pull = select(0.085, -0.04, astride);
+        if (right_arm && hold_hat) {
+          sleeve = 2.05;
+          elbow_bend = 1.25;
+          in_pull = 0.15;
+        } else if (right_arm && fist_up) {
+          sleeve = 2.75 + 0.20 * sin(frame.sun.w * 8.0);
+          elbow_bend = 0.16;
+          in_pull = -0.04;
+        }
         let elbow_y = pivot.y - 0.25;
-        let bend = select(0.46, 0.34, astride) * (1.0 - smoothstep(elbow_y - 0.04, elbow_y + 0.05, p.y));
+        let bend = elbow_bend * (1.0 - smoothstep(elbow_y - 0.04, elbow_y + 0.05, p.y));
         let elbow = vec2f(0.0, elbow_y);
         let forearm = elbow + swung(p.zy - elbow, bend);
         let hand = pivot.zy + swung(forearm - pivot.zy, sleeve);
-        let inward = select(0.085, -0.04, astride) * (1.0 - smoothstep(elbow_y - 0.04, pivot.y, p.y));
+        let inward = in_pull * (1.0 - smoothstep(elbow_y - 0.04, pivot.y, p.y));
         p = vec3f(p.x - side * inward, hand.y, hand.x);
         let ax = swung(n.zy, sleeve + bend);
         n = normalize(vec3f(n.x, ax.y, ax.x));
       }
       let lean = select(0.06, -0.18, astride) + pose.z * 0.12;
       let spine = swung(vec2f(p.z, p.y - 0.86), lean);
-      p = vec3f(p.x, hip.y + spine.y, spine.x);
+      let lat_roll = -pose.x * select(0.11, 0.30, astride);
+      let rolled = swung(vec2f(p.x, spine.y), lat_roll);
+      p = vec3f(rolled.x, hip.y + rolled.y, spine.x);
       let sn = swung(vec2f(n.z, n.y), lean);
-      n = normalize(vec3f(n.x, sn.y, sn.x));
+      let rn = swung(vec2f(n.x, sn.y), lat_roll);
+      n = normalize(vec3f(rn.x, rn.y, sn.x));
     }
     return Placed(p, n);
   }

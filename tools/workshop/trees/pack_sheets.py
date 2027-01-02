@@ -24,22 +24,53 @@ def gwscene_body(data):
     return data[:end]
 
 
+def read_existing_sheets(data, body_len):
+    tail = data[body_len:]
+    if len(tail) < 12 or tail[:8] != b"TREESHT1":
+        return []
+    count = struct.unpack_from("<I", tail, 8)[0]
+    pos = 12
+    sheets = []
+    for _ in range(count):
+        name_b, length = struct.unpack_from("<16sI", tail, pos)
+        pos += 20
+        name = name_b.rstrip(b"\0").decode("ascii")
+        sheets.append((name, tail[pos:pos + length]))
+        pos += length
+    return sheets
+
+
 def main():
     if len(sys.argv) < 3:
-        raise SystemExit("usage: pack_sheets.py SCENERY.gws name=path ...")
+        raise SystemExit("usage: pack_sheets.py SCENERY.gws [--update] name=path ...")
     gws_path = sys.argv[1]
+    args = sys.argv[2:]
+    update = False
+    if args and args[0] == "--update":
+        update = True
+        args = args[1:]
+
     raw = open(gws_path, "rb").read()
     body = gwscene_body(raw)
 
-    sheets = []
-    total_sheet_bytes = 0
-    for arg in sys.argv[2:]:
+    sheet_map = {}
+    order = []
+    if update:
+        for name, blob in read_existing_sheets(raw, len(body)):
+            sheet_map[name] = blob
+            order.append(name)
+
+    for arg in args:
         name, path = arg.split("=", 1)
         blob = open(path, "rb").read()
         if len(name.encode("ascii")) > 16:
             raise SystemExit(f"sheet name too long: {name}")
-        sheets.append((name, blob))
-        total_sheet_bytes += len(blob)
+        if name not in sheet_map:
+            order.append(name)
+        sheet_map[name] = blob
+
+    sheets = [(name, sheet_map[name]) for name in order]
+    total_sheet_bytes = sum(len(b) for _, b in sheets)
 
     out = bytearray(body)
     out += b"TREESHT1"
@@ -55,8 +86,8 @@ def main():
         f"{gws_path}: base {len(body)/1024:.1f} KB + {len(sheets)} sheets "
         f"{total_sheet_bytes/1024:.1f} KB ({total_sheet_bytes/1e6:.3f} MB) = {len(out)/1e6:.3f} MB"
     )
-    if total_sheet_bytes > 1_500_000:
-        raise SystemExit(f"ERROR: sheets exceed 1.5 MB budget ({total_sheet_bytes} bytes)")
+    if total_sheet_bytes > 2_040_000:
+        raise SystemExit(f"ERROR: sheets exceed 2.04 MB budget ({total_sheet_bytes} bytes)")
 
 
 if __name__ == "__main__":

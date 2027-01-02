@@ -332,6 +332,11 @@ impl Life {
     /// Somebody drives about among them, who is here, or something stands on the road. Those who come up to it brake. How near somebody is who
     /// hoots, metres.
     pub fn give_way(&mut self, to: &[V3], dt: f64) -> Option<f64> {
+        self.give_way_siren(to, &[], dt)
+    }
+
+    /// The same, with emergency sirens that make traffic pull over to the right shoulder and stop further ahead (180 m).
+    pub fn give_way_siren(&mut self, to: &[V3], sirens: &[V3], dt: f64) -> Option<f64> {
         let time = self.time;
         self.street.drivers(to,dt);
         let mut street = std::mem::take(&mut self.street);
@@ -340,7 +345,7 @@ impl Life {
         let mut traffic = Vec::new();
         for r in self.squares.iter().flat_map(|s| &s.cast.roads) { r.approaches(time,&mut traffic); }
         let held: Vec<Held> = self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| r.held(time)).collect();
-        self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.yield_to(to, &held, &traffic, time, dt)).min_by(f64::total_cmp)
+        self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.yield_to(to, sirens, &held, &traffic, time, dt)).min_by(f64::total_cmp)
     }
 
     /// What happened in the last step.
@@ -432,6 +437,7 @@ impl Life {
     pub fn picture(&mut self, sight: &Sight, time: f64) -> &Picture {
         let land = self.land.as_ref();
         self.picture.bodies.clear();
+        self.picture.traffic_motion.clear();
         self.picture.reflected.clear();
         self.picture.puffs.clear();
         self.picture.wakes.clear();

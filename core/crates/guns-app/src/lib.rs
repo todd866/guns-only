@@ -71,6 +71,7 @@ pub mod props;
 pub mod quad;
 pub mod course;
 pub mod race;
+pub mod raid;
 pub mod rally;
 pub mod radio;
 pub mod remote;

@@ -308,6 +308,70 @@ pub fn pickup_kit(lod: Lod) -> Solid {
             cyl(&mut s, [h * 0.70, 1.18, -2.76], [h * 0.70, 1.18, -1.76], 0.102, 0.102, if lod == Lod::Near { 10 } else { 6 }, &SOFA, true, true);
         }
         cyl(&mut s, [-0.70, 1.18, -2.28], [-0.70, 1.18, -2.06], 0.107, 0.107, if lod == Lod::Near { 10 } else { 6 }, &TAPE, false, false);
+
+        // 4b. Calm passenger sitting on the right-centre sofa cushion, unbothered and reading a newspaper!
+        // Boots rest on the pickup bed floor (y = 0.73), thighs on the cushion (y = 1.06), head & paper visible over cab.
+        let px = 0.22_f32;
+        let coat = TEAL;
+        let skin = ink([0.54, 0.34, 0.23], Stuff::Dull);
+        let paper = ink([0.86, 0.83, 0.76], Stuff::Dull);
+        let print_bar = ink([0.18, 0.18, 0.20], Stuff::Dull);
+        // Cosy winter parka torso, warm scarf, head & pom-pom beanie.
+        s.block([px - 0.19, 1.08, -2.44], [px + 0.19, 1.56, -2.14], &coat);
+        if lod == Lod::Near {
+            for h in [-1.0_f32, 1.0] {
+                let lx = px + h * 0.10;
+                s.limb([lx, 1.12, -2.36], [lx, 1.10, -1.76], [0.068, 0.060], &BLUE);
+                s.limb([lx, 1.10, -1.76], [lx, 0.75, -1.68], [0.058, 0.054], &RUBBER);
+                s.limb([px + h * 0.20, 1.48, -2.26], [px + h * 0.22, 1.44, -1.92], [0.055, 0.048], &coat);
+            }
+            s.block([px - 0.13, 1.54, -2.40], [px + 0.13, 1.62, -2.16], &ORANGE);
+            sphere(&mut s, [px, 1.72, -2.26], 0.105, 0.115, 0.110, 8, 4, &skin);
+            sphere(&mut s, [px, 1.81, -2.28], 0.114, 0.085, 0.116, 8, 3, &RED);
+            sphere(&mut s, [px, 1.90, -2.29], 0.036, 0.036, 0.036, 5, 3, &WHITE);
+        } else {
+            s.block([px - 0.10, 1.60, -2.36], [px + 0.10, 1.79, -2.16], &skin);
+            s.block([px - 0.11, 1.77, -2.37], [px + 0.11, 1.88, -2.15], &RED);
+        }
+        // Open folded cream newspaper (two angled pages + dark horizontal print bars, zero words).
+        s.face(
+            &[
+                [px - 0.24, 1.34, -1.94],
+                [px, 1.34, -1.86],
+                [px, 1.66, -1.82],
+                [px - 0.24, 1.66, -1.90],
+            ],
+            [px, 1.45, -2.40],
+            &paper,
+        );
+        s.face(
+            &[
+                [px, 1.34, -1.86],
+                [px + 0.24, 1.34, -1.94],
+                [px + 0.24, 1.66, -1.90],
+                [px, 1.66, -1.82],
+            ],
+            [px, 1.45, -2.40],
+            &paper,
+        );
+        // Back face of newspaper so it reads clearly from behind the truck too!
+        s.face(
+            &[
+                [px - 0.24, 1.34, -1.95],
+                [px + 0.24, 1.34, -1.95],
+                [px + 0.24, 1.66, -1.91],
+                [px - 0.24, 1.66, -1.91],
+            ],
+            [px, 1.45, -1.40],
+            &paper,
+        );
+        if lod == Lod::Near {
+            for row in 0..3 {
+                let y0 = 1.40 + row as f32 * 0.08;
+                s.block([px - 0.18, y0, -1.96], [px - 0.04, y0 + 0.025, -1.94], &print_bar);
+                s.block([px + 0.04, y0, -1.96], [px + 0.18, y0 + 0.025, -1.94], &print_bar);
+            }
+        }
     }
 
     // 5. Worn paint: mismatched primer-red donor right door with a dent, dirt/salt lower sills,
@@ -991,6 +1055,18 @@ pub fn transmitter(lod: Lod) -> Solid {
     s.limb([0.0, 0.07, 0.0], [0.0, 0.56, 0.24], [0.008, 0.003], &CHROME);
     if lod == Lod::Near {
         sphere(&mut s, [0.0, 0.56, 0.24], 0.011, 0.011, 0.011, 6, 4, &CHROME);
+    }
+    s
+}
+
+/// Small white race number plate (`99`) mounted on the side of the player's own vehicle during a derby.
+/// Lies in the YZ plane facing `+X` (rotate 180° around Y for the left flank).
+pub fn number_plate(lod: Lod) -> Solid {
+    let mut s = Solid::default();
+    if lod == Lod::Far {
+        s.face(&[[0.008, -0.14, -0.20], [0.008, -0.14, 0.20], [0.008, 0.14, 0.20], [0.008, 0.14, -0.20]], [-0.2, 0.0, 0.0], &WHITE);
+    } else {
+        race_number(&mut s, 9, 9, [0.006, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], 0.20, &WHITE, &RUBBER);
     }
     s
 }

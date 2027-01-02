@@ -33,6 +33,30 @@ const PICK: usize = 2;
 const SHRINK: usize = 3;
 const SPREAD: usize = 4;
 
+/// Maximum number of 3D thermal emitters passed to the last pass (fits inside WebGPU's 16 KB uniform guarantee).
+pub const THERMAL_SPOTS: usize = 128;
+
+/// One heat emitter in camera-relative metres, read by `develop.wgsl` when heat view is active.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ThermalSpot {
+    /// Camera-relative world xyz (metres) and effective radius w (metres).
+    pub at: [f32; 4],
+    /// x: thermal strength (0.35..0.65 people/animals/engines, 0.70..1.05 coals, 1.1..1.8 flames)
+    /// y: 0.0 = warm body (people/animals/engines/drones), 1.0 = fire/coals (glows through smoke and roofs)
+    /// z: vertical stretch factor (1.0 = sphere, >1.0 = standing figure/flame)
+    /// w: reserved
+    pub info: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct HeatUniforms {
+    /// x: 1.0 when heat view is active, y: smoke blinding in ordinary view (0..0.92), z: spot count, w: time (s).
+    mode: [f32; 4],
+    spots: [ThermalSpot; THERMAL_SPOTS],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct FinishUniforms {
@@ -69,6 +93,7 @@ pub struct Developed {
 /// Everything that does not.
 struct Fixed {
     uniforms: wgpu::Buffer,
+    heat: wgpu::Buffer,
     film: wgpu::TextureView,
     /// Stands in for the shade of things close together, where none is worked out.
     open: wgpu::TextureView,
@@ -83,11 +108,35 @@ pub struct Finish {
     fixed: Fixed,
     /// Numbered by the constants LOOK to SPREAD.
     compute: [wgpu::ComputePipeline; 5],
-    keep: wgpu::RenderPipeline,
-    show: wgpu::RenderPipeline,
+    plain: LastPass,
+    /// The same with the heat camera in it, made when somebody first looks through one.
+    hot: Option<LastPass>,
+    format: wgpu::TextureFormat,
     enlarge: wgpu::RenderPipeline,
     seen: Developed,
     deck: Option<deck::Deck>,
+}
+
+/// The last pass: to a picture that is enlarged afterwards, and straight to the display.
+struct LastPass {
+    keep: wgpu::RenderPipeline,
+    show: wgpu::RenderPipeline,
+}
+
+/// Every dot goes through this one, so what only the heat camera needs is left out of it where there is none: a branch that
+/// is never taken still costs every dot the room its numbers take.
+fn last_pass(gpu: &Gpu, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat, hot: bool) -> LastPass {
+    let (label, switch) = if hot { ("develop heat", HOT) } else { ("develop", COLD) };
+    let module = gpu.shader(label, &last_source(switch));
+    let screen = |label, entry, format| wiring::full_screen(&gpu.device, label, &module, entry, &[layout], &[format], None);
+    LastPass { keep: screen(label, "keep", PICTURE_FORMAT), show: screen("develop to display", "show", format) }
+}
+
+const HOT: &str = "const HEAT_VIEW = true;\n";
+const COLD: &str = "const HEAT_VIEW = false;\n";
+
+fn last_source(switch: &str) -> [&str; 7] {
+    [FRAME_WGSL, SHIMMER_WGSL, EYES_WGSL, DISPLAY_WGSL, RESPONSE_WGSL, switch, include_str!("shaders/develop.wgsl")]
 }
 
 /// What the finish reads from the rest of the renderer.
@@ -108,6 +157,7 @@ impl Finish {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
         };
         let uniforms = buffer("finish", size_of::<FinishUniforms>() as u64, uniform | wgpu::BufferUsages::COPY_DST);
+        let heat = buffer("heat", size_of::<HeatUniforms>() as u64, uniform | wgpu::BufferUsages::COPY_DST);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("finish"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -132,13 +182,12 @@ impl Finish {
             device,
             "develop",
             fragment,
-            &[Slot::Uniform, Slot::Sampler, Slot::Flat, Slot::Flat, Slot::Solid, Slot::Uniform, Slot::Uniform, Slot::Flat],
+            &[Slot::Uniform, Slot::Sampler, Slot::Flat, Slot::Flat, Slot::Solid, Slot::Uniform, Slot::Uniform, Slot::Flat, Slot::Uniform],
         );
         let enlarge_layout = wiring::layout(device, "enlarge", fragment, &[Slot::Uniform, Slot::Sampler, Slot::Flat]);
 
         let metering = gpu.shader("meter", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/eye.wgsl"), include_str!("shaders/meter.wgsl")]);
         let blooming = gpu.shader("bloom", &[include_str!("shaders/bloom.wgsl")]);
-        let develop = gpu.shader("develop", &[FRAME_WGSL, SHIMMER_WGSL, EYES_WGSL, DISPLAY_WGSL, RESPONSE_WGSL, include_str!("shaders/develop.wgsl")]);
         let resolve = if gpu.quality.detail >= 2 { "const SUPERSAMPLE = true;\n" } else { "const SUPERSAMPLE = false;\n" };
         let enlarge = gpu.shader("enlarge", &[FRAME_WGSL, DISPLAY_WGSL, resolve, include_str!("shaders/enlarge.wgsl")]);
         let pipelines = [
@@ -149,14 +198,13 @@ impl Finish {
             wiring::compute(device, "spread", &blooming, "spread", &[&bloom_layout]),
         ];
         let screen = |label, module, entry, layout, format| wiring::full_screen(device, label, module, entry, &[layout], &[format], None);
-        let keep = screen("develop", &develop, "keep", &develop_layout, PICTURE_FORMAT);
-        let show = screen("develop to display", &develop, "show", &develop_layout, format);
+        let plain = last_pass(gpu, &develop_layout, format, false);
         let deck = deck::Deck::new(gpu,format,frame_layout,jets,&develop_layout,&enlarge_layout,&enlarge);
         let enlarge = screen("enlarge", &enlarge, "fs", &enlarge_layout, format);
 
-        let fixed = Fixed { uniforms, film: film_cube(gpu), open: open_everywhere(gpu), sampler, meter_layout, bloom_layout, develop_layout, enlarge_layout };
+        let fixed = Fixed { uniforms, heat, film: film_cube(gpu), open: open_everywhere(gpu), sampler, meter_layout, bloom_layout, develop_layout, enlarge_layout };
         let seen = fixed.developed(gpu, inputs);
-        Finish { fixed, compute: pipelines, keep, show, enlarge, seen, deck }
+        Finish { fixed, compute: pipelines, plain, hot: None, format, enlarge, seen, deck }
     }
 
     pub fn resize(&mut self, gpu: &Gpu, inputs: &Inputs<'_>) {
@@ -175,6 +223,7 @@ impl Finish {
 
     /// `frame_group` is group 0 as the scene was drawn with it. `at` is the part of the output to fill, and whether it is the
     /// first, for which the rest is made dark.
+    #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
         gpu: &Gpu,
@@ -183,6 +232,9 @@ impl Finish {
         scene: &Scene<'_>,
         output: &wgpu::TextureView,
         at: Option<(Rect, bool)>,
+        thermal: bool,
+        smoke_blind: f32,
+        spots: &[ThermalSpot],
     ) {
         let (time, sun_y) = (scene.time, scene.light.sun.y);
         let since = interval(self.seen.last.replace((time,sun_y)),time,sun_y);
@@ -194,6 +246,15 @@ impl Finish {
             inverse_display: [1.0/self.seen.sized.display.0.max(1) as f32, 1.0/self.seen.sized.display.1.max(1) as f32],
         };
         gpu.queue.write_buffer(&self.fixed.uniforms, 0, bytemuck::bytes_of(&uniforms));
+        let count = if thermal { spots.len().min(THERMAL_SPOTS) } else { 0 };
+        let mut heat = HeatUniforms {
+            mode: [if thermal { 1.0 } else { 0.0 }, if thermal { 0.0 } else { smoke_blind.clamp(0.0, 0.94) }, count as f32, time as f32],
+            spots: [ThermalSpot::default(); THERMAL_SPOTS],
+        };
+        if count > 0 {
+            heat.spots[..count].copy_from_slice(&spots[..count]);
+        }
+        gpu.queue.write_buffer(&self.fixed.heat, 0, bytemuck::bytes_of(&heat));
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("meter and glow"), ..Default::default() });
             pass.set_bind_group(0, frame_group, &[]);
@@ -208,10 +269,14 @@ impl Finish {
                 pass.dispatch_workgroups(d.groups.0, d.groups.1, 1);
             }
         }
+        if thermal && self.hot.is_none() {
+            self.hot = Some(last_pass(gpu, &self.fixed.develop_layout, self.format, true));
+        }
+        let pass = self.hot.as_ref().filter(|_| thermal).unwrap_or(&self.plain);
         match &self.seen.sized.enlarge {
-            None => wiring::cover_part(encoder, "develop", &self.show, &[&self.seen.sized.develop], &[output], at),
+            None => wiring::cover_part(encoder, "develop", &pass.show, &[&self.seen.sized.develop], &[output], at),
             Some((picture, group)) => {
-                wiring::cover(encoder, "develop", &self.keep, &[&self.seen.sized.develop], &[&picture.view]);
+                wiring::cover(encoder, "develop", &pass.keep, &[&self.seen.sized.develop], &[&picture.view]);
                 if let Some(deck) = self.deck.as_ref().filter(|d| d.active) {
                     deck.draw(encoder,frame_group,jets,&self.seen.sized.develop,group,output);
                 } else {
@@ -280,6 +345,7 @@ impl Fixed {
                 meter_buffer.as_entire_binding(),
                 self.uniforms.as_entire_binding(),
                 seen(inputs.shade.unwrap_or(&self.open)),
+                self.heat.as_entire_binding(),
             ],
         );
         let enlarge = (inputs.scene_size != inputs.display_size).then(|| {
@@ -348,5 +414,20 @@ mod tests {
         assert!(interval(day,9.99,0.65) < 0.0);
         assert_eq!(interval(day,10.0,0.65),0.0);
         assert_eq!(interval(night,10.125,-0.095),0.125);
+    }
+
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    #[test]
+    fn develop_shader_with_thermal_heat_validates() {
+        use wgpu::naga::{front::wgsl, valid::{Capabilities, ValidationFlags, Validator}};
+        for switch in [HOT, COLD] {
+            let source = last_source(switch).concat();
+            let module = wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            Validator::new(ValidationFlags::all(), Capabilities::empty())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            assert!(module.entry_points.iter().any(|e| e.name == "show"));
+            assert!(module.entry_points.iter().any(|e| e.name == "keep"));
+        }
     }
 }

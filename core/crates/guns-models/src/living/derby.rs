@@ -31,8 +31,8 @@ const ORANGE: Ink = ink([0.88, 0.24, 0.010], Stuff::Paint);
 const BLUE: Ink = ink([0.032, 0.18, 0.62], Stuff::Paint);
 const GREEN: Ink = ink([0.042, 0.44, 0.11], Stuff::Paint);
 const YELLOW: Ink = ink([0.88, 0.56, 0.015], Stuff::Paint);
-const BARN_WOOD_A: Ink = ink([0.24, 0.23, 0.22], Stuff::Driftwood);
-const BARN_WOOD_B: Ink = ink([0.19, 0.185, 0.178], Stuff::Driftwood);
+const BARN_WOOD_A: Ink = ink([0.34, 0.082, 0.052], Stuff::Driftwood);
+const BARN_WOOD_B: Ink = ink([0.24, 0.058, 0.038], Stuff::Driftwood);
 const TIMBER: Ink = ink([0.26, 0.17, 0.095], Stuff::Driftwood);
 const ROOF_GREY: Ink = ink([0.21, 0.22, 0.24], Stuff::Paint);
 const STRAW_A: Ink = ink([0.66, 0.50, 0.14], Stuff::Dull);
@@ -439,53 +439,297 @@ pub fn barn(lod: Lod) -> Solid {
     s
 }
 
-/// Start line: two tall timber poles, sagging wire with glowing festoon bulbs,
-/// and a crossbeam with a row of 5 round tractor-lamp start lights.
+/// Start line at real 1:1 world scale (13.1 m between pole centres, framing the 12 m track):
+/// two telegraph-pole posts (not tree trunks), a hand-painted banner stretched between them,
+/// glowing festoon bulbs, 5 round tractor start lamps, and a chunky homemade drone on top.
 pub fn start_arch(lod: Lod) -> Solid {
     let mut s = Solid::default();
-    let half_w = 3.70_f32;
-    let top_y = 4.75_f32;
-    let beam_y = 4.10_f32;
+    let half_w = 6.55_f32;
+    let top_y = 5.45_f32;
+    let banner_bot = 4.25_f32;
+    let banner_top = 5.12_f32;
     let sides = match lod { Lod::Near => 8, Lod::Middle => 5, Lod::Far => 4 };
 
-    // Two weathered timber poles with diagonal base braces
+    // Two slender weathered telegraph-pole posts (r = 0.14 -> 0.11 m) with compact timber base collar.
     for h in [-1.0_f32, 1.0] {
         let x = h * half_w;
-        cyl(&mut s, [x, -0.20, 0.0], [x, top_y, 0.0], 0.12, 0.10, sides, &TIMBER, false, true);
-        s.limb([x, 0.0, -0.65], [x, 1.15, 0.0], [0.055; 2], &TIMBER);
-        s.limb([x, 0.0, 0.65], [x, 1.15, 0.0], [0.055; 2], &TIMBER);
+        cyl(&mut s, [x, -0.25, 0.0], [x, top_y, 0.0], 0.14, 0.11, sides, &TIMBER, false, true);
+        if lod == Lod::Near {
+            // Simple galvanized steel sleeve & small base cross-stake (no bulky tree-trunk props).
+            cyl(&mut s, [x, -0.05, 0.0], [x, 0.55, 0.0], 0.16, 0.155, sides, &IRON, false, true);
+            s.limb([x, 0.0, -0.55], [x, 0.72, 0.0], [0.036; 2], &TIMBER);
+            s.limb([x, 0.0, 0.55], [x, 0.72, 0.0], [0.036; 2], &TIMBER);
+        }
     }
-    // Crossbeam holding the tractor start lamps
-    s.block([-half_w, beam_y, -0.10], [half_w, beam_y + 0.18, 0.10], &TIMBER);
+    // Top timber crossbeam and lower banner tension wire.
+    s.block([-half_w, banner_top, -0.08], [half_w, banner_top + 0.14, 0.08], &TIMBER);
+    s.limb([-half_w, banner_bot, 0.0], [half_w, banner_bot, 0.0], [0.014; 2], &IRON);
 
-    // Row of 5 round tractor lamps along the crossbeam (facing both +Z and -Z approaches!)
-    let lamp_sides = match lod { Lod::Near => 10, Lod::Middle => 6, Lod::Far => 4 };
-    for i in -2..=2 {
-        let x = i as f32 * 0.72;
-        let y = beam_y - 0.14;
-        s.limb([x, beam_y, 0.0], [x, y + 0.10, 0.0], [0.025; 2], &IRON);
-        cyl(&mut s, [x, y, -0.12], [x, y, 0.12], 0.14, 0.15, lamp_sides, &IRON, true, false);
-        // Bright glowing round tractor-lamp lens (amber/red alternating or glowing warm)
-        let lens = if i == 2 { &GLOW_WARM } else { &GLOW_RED };
-        cyl(&mut s, [x, y, 0.115], [x, y, 0.145], 0.125, 0.125, lamp_sides, lens, false, true);
-        if lod != Lod::Far {
-            // Metal visor hood over each tractor lamp
-            s.block([x - 0.15, y + 0.11, -0.10], [x + 0.15, y + 0.16, 0.22], &IRON);
+    // Hand-painted canvas banner stretched between the two poles (visible from both sides, zero text!).
+    let bw = half_w - 0.35;
+    s.block([-bw, banner_bot, -0.03], [bw, banner_top, 0.03], &CREAM);
+    // Bold hand-painted red top/bottom border stripes + blue end panels + chequered squares!
+    s.block([-bw, banner_top - 0.13, -0.042], [bw, banner_top - 0.02, 0.042], &RED);
+    s.block([-bw, banner_bot + 0.02, -0.042], [bw, banner_bot + 0.13, 0.042], &BLUE);
+    if lod != Lod::Far {
+        for side in [-1.0_f32, 1.0] {
+            // Chequered ends painted onto the banner (2 cols × 2 rows per side).
+            for c in 0..2 {
+                for r in 0..2 {
+                    let x0 = side * (bw - 0.30 - c as f32 * 0.42);
+                    let x1 = x0 - side * 0.38;
+                    let (xa, xb) = (x0.min(x1), x0.max(x1));
+                    let y0 = banner_bot + 0.16 + r as f32 * 0.28;
+                    let sq_ink = if (c + r) % 2 == 0 { &RUBBER } else { &WHITE };
+                    s.block([xa, y0, -0.044], [xb, y0 + 0.26, 0.044], sq_ink);
+                }
+            }
+            // Bold hand-painted gold/orange chevron arrows pointing inward toward the centre drone emblem.
+            if lod == Lod::Near {
+                let cx = side * 2.45;
+                s.limb([cx + side * 0.55, banner_bot + 0.22, 0.045], [cx - side * 0.25, banner_bot + 0.44, 0.045], [0.055; 2], &ORANGE);
+                s.limb([cx + side * 0.55, banner_top - 0.22, 0.045], [cx - side * 0.25, banner_bot + 0.44, 0.045], [0.055; 2], &ORANGE);
+                s.limb([cx + side * 0.55, banner_bot + 0.22, -0.045], [cx - side * 0.25, banner_bot + 0.44, -0.045], [0.055; 2], &ORANGE);
+                s.limb([cx + side * 0.55, banner_top - 0.22, -0.045], [cx - side * 0.25, banner_bot + 0.44, -0.045], [0.055; 2], &ORANGE);
+            }
+        }
+    }
+    // Painted centre circle + crossed quad emblem on both sides of the banner.
+    s.block([-0.75, banner_bot + 0.18, -0.044], [0.75, banner_top - 0.18, 0.044], &YELLOW);
+    if lod != Lod::Far {
+        s.limb([-0.55, banner_bot + 0.24, 0.048], [0.55, banner_top - 0.24, 0.048], [0.042; 2], &RED);
+        s.limb([-0.55, banner_top - 0.24, 0.048], [0.55, banner_bot + 0.24, 0.048], [0.042; 2], &RED);
+        s.limb([-0.55, banner_bot + 0.24, -0.048], [0.55, banner_top - 0.24, -0.048], [0.042; 2], &RED);
+        s.limb([-0.55, banner_top - 0.24, -0.048], [0.55, banner_bot + 0.24, -0.048], [0.042; 2], &RED);
+    }
+
+    // Row of 5 round tractor start lamps hanging just below the banner (facing both directions).
+    let lamp_sides = match lod { Lod::Near => 8, Lod::Middle => 4, Lod::Far => 4 };
+    if lod == Lod::Far {
+        for i in [-2, 0, 2] {
+            let x = i as f32 * 0.82;
+            let y = banner_bot - 0.22;
+            let lens = if i == 2 { &GLOW_WARM } else { &GLOW_RED };
+            s.block([x - 0.12, y - 0.12, -0.10], [x + 0.12, y + 0.12, 0.10], lens);
+        }
+    } else {
+        for i in -2..=2 {
+            let x = i as f32 * 0.82;
+            let y = banner_bot - 0.22;
+            s.limb([x, banner_bot, 0.0], [x, y + 0.10, 0.0], [0.022; 2], &IRON);
+            cyl(&mut s, [x, y, -0.10], [x, y, 0.10], 0.12, 0.13, lamp_sides, &IRON, true, false);
+            let lens = if i == 2 { &GLOW_WARM } else { &GLOW_RED };
+            cyl(&mut s, [x, y, 0.095], [x, y, 0.125], 0.105, 0.105, lamp_sides, lens, false, true);
+            if lod == Lod::Near {
+                cyl(&mut s, [x, y, -0.125], [x, y, -0.095], 0.105, 0.105, lamp_sides, lens, true, false);
+            } else {
+                // Keep the front-facing (-Z) glowing lens visible at TV Lod::Middle too (4 tris per lamp).
+                s.face(
+                    &[
+                        [x - 0.10, y - 0.10, -0.115],
+                        [x + 0.10, y - 0.10, -0.115],
+                        [x + 0.10, y + 0.10, -0.115],
+                        [x - 0.10, y + 0.10, -0.115],
+                    ],
+                    [x, y, 0.0],
+                    lens,
+                );
+            }
         }
     }
 
-    // Overhead sagging wire between pole tops with glowing festoon bulbs
-    let segs = match lod { Lod::Near => 8, Lod::Middle => 6, Lod::Far => 4 };
+    // Sagging festoon wire across the full 13 m span with glowing warm bulbs.
+    let segs: u32 = match lod { Lod::Near => 10, Lod::Middle => 6, Lod::Far => 4 };
     let wire_pt = |k: u32| -> P {
         let u = k as f32 / segs as f32 * 2.0 - 1.0;
-        [u * half_w, top_y - 0.34 * (1.0 - u * u), 0.0]
+        [u * half_w, banner_bot - 0.06 - 0.28 * (1.0 - u * u), 0.10]
     };
     for k in 0..segs {
         let a = wire_pt(k);
         let b = wire_pt(k + 1);
-        s.limb(a, b, [0.012; 2], &RUBBER);
+        if lod != Lod::Far {
+            s.limb(a, b, [0.012; 2], &RUBBER);
+        }
         if k > 0 {
-            s.block([a[0] - 0.055, a[1] - 0.15, -0.055], [a[0] + 0.055, a[1] - 0.03, 0.055], &GLOW_WARM);
+            s.block([a[0] - 0.065, a[1] - 0.17, a[2] - 0.065], [a[0] + 0.065, a[1] - 0.03, a[2] + 0.065], &GLOW_WARM);
+        }
+    }
+
+    // Big homemade mascot drone perched proudly on top of the arch right between the two posts!
+    let dy = banner_top + 0.14;
+    let cy = dy + 0.48;
+    s.block([-0.28, cy - 0.10, -0.24], [0.28, cy + 0.14, 0.24], &RED);
+    s.block([-0.14, cy + 0.14, -0.14], [0.14, cy + 0.28, 0.14], &GLOW_WARM);
+    if lod == Lod::Far {
+        s.block([-0.72, cy + 0.04, -0.08], [0.72, cy + 0.14, 0.08], &YELLOW);
+        s.block([-0.08, cy + 0.04, -0.60], [0.08, cy + 0.14, 0.60], &YELLOW);
+    } else {
+        s.limb([-0.32, dy, 0.0], [-0.26, dy + 0.42, 0.0], [0.025; 2], &IRON);
+        s.limb([0.32, dy, 0.0], [0.26, dy + 0.42, 0.0], [0.025; 2], &IRON);
+        for (idx, &(sx, sz)) in [(-1.0_f32, 1.0_f32), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].iter().enumerate() {
+            let hx = sx * 0.68;
+            let hz = sz * 0.56;
+            s.limb([0.0, cy + 0.04, 0.0], [hx, cy + 0.10, hz], [0.038, 0.030], &YELLOW);
+            s.block([hx - 0.06, cy + 0.06, hz - 0.06], [hx + 0.06, cy + 0.18, hz + 0.06], &BLUE);
+            // Spinning blurred rotor blade on top of each arm (mode 6).
+            s.moves(Joint::DerbyAction { pivot: [hx, cy + 0.19, hz], mode: 6, weight: (idx as u8) * 60 });
+            s.face(
+                &[
+                    [hx - 0.34, cy + 0.19, hz - 0.04],
+                    [hx + 0.34, cy + 0.19, hz - 0.04],
+                    [hx + 0.34, cy + 0.19, hz + 0.04],
+                    [hx - 0.34, cy + 0.19, hz + 0.04],
+                ],
+                [hx, cy, hz],
+                &RUBBER,
+            );
+            s.face(
+                &[
+                    [hx - 0.04, cy + 0.19, hz - 0.34],
+                    [hx + 0.04, cy + 0.19, hz - 0.34],
+                    [hx + 0.04, cy + 0.19, hz + 0.34],
+                    [hx - 0.04, cy + 0.19, hz + 0.34],
+                ],
+                [hx, cy, hz],
+                &ROTOR_BLUR,
+            );
+            s.moves(Joint::Fixed);
+        }
+    }
+    s
+}
+
+/// Tall high-visibility outer-bend chevron arrow board (2.45 m tall, yellow board with bold
+/// black/red directional chevron pointing right `+X`, readable from 150 m away at speed).
+pub fn chevron_board(lod: Lod) -> Solid {
+    let mut s = Solid::default();
+    let sides = match lod { Lod::Near => 6, Lod::Middle => 4, Lod::Far => 4 };
+    // Two timber posts planted cleanly into the ground.
+    for x in [-0.52_f32, 0.52] {
+        cyl(&mut s, [x, -0.25, -0.05], [x, 2.38, -0.05], 0.055, 0.050, sides, &TIMBER, false, true);
+    }
+    // Bright yellow signboard (1.85 m wide × 0.96 m tall, bottom at y = 1.44 m well above snowbanks).
+    s.block([-0.92, 1.44, -0.03], [0.92, 2.40, 0.03], &YELLOW);
+    // Crisp dark rim & bold double chevron pointing right (`+X`) on both front (+Z) and back (-Z).
+    for side in [-1.0_f32, 1.0] {
+        let z0 = side * 0.032;
+        let z1 = side * 0.052;
+        let (za, zb) = (z0.min(z1), z0.max(z1));
+        let cx_list: &[f32] = if lod == Lod::Far { &[0.12] } else { &[-0.22, 0.36] };
+        for (idx, &cx) in cx_list.iter().enumerate() {
+            let paint = if idx == 0 { &RUBBER } else { &RED };
+            let mid_y = 1.92_f32;
+            let zf = if side > 0.0 { zb } else { za };
+            let inside = [cx, mid_y, -side * 0.5];
+            // Both faces point +X locally: viewing -Z (turn=face(h)) points RIGHT, viewing +Z (turn=face(h+PI)) points LEFT.
+            s.face(
+                &[
+                    [cx - 0.36, mid_y + 0.38, zf],
+                    [cx - 0.08, mid_y + 0.38, zf],
+                    [cx + 0.36, mid_y, zf],
+                    [cx + 0.08, mid_y, zf],
+                ],
+                inside,
+                paint,
+            );
+            s.face(
+                &[
+                    [cx + 0.08, mid_y, zf],
+                    [cx + 0.36, mid_y, zf],
+                    [cx - 0.08, mid_y - 0.38, zf],
+                    [cx - 0.36, mid_y - 0.38, zf],
+                ],
+                inside,
+                paint,
+            );
+        }
+    }
+    // Snow cap along the top edge in winter (mode 5).
+    s.moves(Joint::DerbyAction { pivot: [0.0, 2.40, 0.0], mode: 5, weight: 255 });
+    s.block([-0.94, 2.40, -0.06], [0.94, 2.48, 0.06], &SNOW);
+    s.moves(Joint::Fixed);
+    s
+}
+
+/// Tall stack of 4 old tyres painted alternating bright RED and WHITE (1.48 m tall) for sharp bends.
+pub fn tyre_stack(lod: Lod) -> Solid {
+    let mut s = Solid::default();
+    let sides = match lod { Lod::Near => 12, Lod::Middle => 7, Lod::Far => 5 };
+    for row in 0..4u32 {
+        let y0 = -0.04 + row as f32 * 0.37;
+        let dx = if row % 2 == 0 { 0.03 } else { -0.03 };
+        let dz = if row == 2 { 0.04 } else { -0.02 };
+        let paint = if row % 2 == 0 { &RED } else { &WHITE };
+        cyl(&mut s, [dx, y0, dz], [dx, y0 + 0.36, dz], 0.42, 0.42, sides, paint, true, true);
+        if lod == Lod::Near && row == 3 {
+            cyl(&mut s, [dx, y0 + 0.36, dz], [dx, y0 + 0.375, dz], 0.22, 0.22, 8, &IRON, false, true);
+        }
+    }
+    // Winter snow cap on top of the stack (mode 5: hidden in summer).
+    s.moves(Joint::DerbyAction { pivot: [0.0, 1.44, 0.0], mode: 5, weight: 255 });
+    cyl(&mut s, [-0.03, 1.44, -0.02], [-0.03, 1.54, -0.02], 0.38, 0.26, sides, &SNOW, false, true);
+    s.moves(Joint::Fixed);
+    s
+}
+
+/// Big outdoor Alaskan log-pile bonfire beside the pond (visible all the way down the straight!).
+pub fn bonfire(lod: Lod) -> Solid {
+    let mut s = Solid::default();
+    let sides = match lod { Lod::Near => 10, Lod::Middle => 6, Lod::Far => 4 };
+    // Ring of dark stones / charred earth pad
+    cyl(&mut s, [0.0, -0.05, 0.0], [0.0, 0.14, 0.0], 1.25, 1.15, sides, &RUBBER, false, true);
+    // Glowing bed of hot orange embers
+    cyl(&mut s, [0.0, 0.12, 0.0], [0.0, 0.30, 0.0], 0.92, 0.78, sides, &GLOW_FIRE, false, true);
+    // Teepee of stacked firewood logs leaning inward
+    let logs = match lod { Lod::Near => 7, Lod::Middle => 5, Lod::Far => 4 };
+    for k in 0..logs {
+        let a = k as f32 / logs as f32 * TAU + 0.2;
+        let (sn, cs) = a.sin_cos();
+        let h = 1.25 + 0.25 * (k % 2) as f32;
+        s.limb([0.95 * cs, 0.06, 0.95 * sn], [0.18 * cs, h, 0.18 * sn], [0.095, 0.075], if k % 2 == 0 { &TIMBER } else { &BARN_WOOD_B });
+    }
+    // Tall leaping orange & golden flames
+    s.limb([0.0, 0.22, 0.0], [0.08, 2.35, -0.06], [0.46, 0.04], &GLOW_FIRE);
+    s.limb([-0.24, 0.28, 0.18], [-0.36, 1.85, 0.26], [0.28, 0.03], &GLOW_SPARK);
+    s.limb([0.26, 0.28, -0.16], [0.34, 1.75, -0.22], [0.26, 0.03], &GLOW_SPARK);
+    if lod != Lod::Far {
+        for &[x, y, z] in &[[-0.28_f32, 2.45, 0.15], [0.24, 2.75, -0.18], [-0.08, 3.05, 0.06], [0.32, 2.25, 0.22]] {
+            s.block([x - 0.04, y - 0.04, z - 0.04], [x + 0.04, y + 0.04, z + 0.04], &GLOW_SPARK);
+        }
+    }
+    s
+}
+
+/// Farm flatbed spectator trailer (deck top at y = 0.88 m, 5.0 m long × 2.2 m wide) parked by
+/// the pond bend so cheering spectators stand up on the deck watching the race!
+pub fn crowd_trailer(lod: Lod) -> Solid {
+    let mut s = Solid::default();
+    let wheel_sides = match lod { Lod::Near => 10, Lod::Middle => 6, Lod::Far => 4 };
+    // Steel chassis beams, tongue hitch (+Z), and tandem wheels
+    s.block([-0.96, 0.56, -2.45], [0.96, 0.74, 2.45], &TRAILER_RED);
+    s.limb([-0.68, 0.62, 2.45], [0.0, 0.52, 3.45], [0.045; 2], &IRON);
+    s.limb([0.68, 0.62, 2.45], [0.0, 0.52, 3.45], [0.045; 2], &IRON);
+    s.limb([0.0, -0.05, 3.25], [0.0, 0.56, 3.25], [0.035; 2], &GALV);
+    s.wheels(&[-0.55, 0.45], 0.36, 1.06, 0.20, wheel_sides);
+    // Planked timber deck (top surface at y = 0.88 m!)
+    s.block([-1.12, 0.74, -2.52], [1.12, 0.88, 2.52], &TIMBER);
+    // Low side stake rails at back and front corners + two straw bales as benches on the deck
+    for z in [-2.42_f32, 0.0, 2.42] {
+        for x in [-1.06_f32, 1.06] {
+            s.block([x - 0.04, 0.88, z - 0.04], [x + 0.04, 1.62, z + 0.04], &TIMBER);
+        }
+    }
+    if lod != Lod::Far {
+        // Horizontal safety rail along the back (-X) side and end caps
+        s.block([-1.08, 1.50, -2.46], [-1.00, 1.58, 2.46], &TIMBER);
+        s.block([-1.08, 1.18, -2.46], [-1.00, 1.24, 2.46], &TIMBER);
+        // Decorative bright red/white pennant bunting hung along the track-facing (+X) skirt!
+        for k in 0..8 {
+            let z0 = -2.25 + k as f32 * 0.56;
+            let z1 = z0 + 0.48;
+            let zm = 0.5 * (z0 + z1);
+            let flag = match k % 3 { 0 => &RED, 1 => &YELLOW, _ => &BLUE };
+            s.face(&[[1.13, 0.76, z0], [1.13, 0.76, z1], [1.13, 0.42, zm]], [0.0, 0.6, zm], flag);
         }
     }
     s
@@ -886,7 +1130,7 @@ mod tests {
     #[test]
     fn all_drones_place_and_loose_shapes_meet_lod_budgets_and_contracts() {
         type Build = fn(Lod) -> Solid;
-        let shapes: [(&str, Build); 20] = [
+        let shapes: [(&str, Build); 24] = [
             ("drone_chaser", drone_chaser),
             ("drone_splatter", drone_splatter),
             ("drone_tow", drone_tow),
@@ -900,6 +1144,10 @@ mod tests {
             ("camp_chair", camp_chair),
             ("sledge", sledge),
             ("soup_trailer", soup_trailer),
+            ("chevron_board", chevron_board),
+            ("tyre_stack", tyre_stack),
+            ("bonfire", bonfire),
+            ("crowd_trailer", crowd_trailer),
             ("loose_fur_hat", loose_fur_hat),
             ("loose_cap", loose_cap),
             ("loose_hub_cap", loose_hub_cap),

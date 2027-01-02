@@ -174,6 +174,8 @@ pub struct Rotors {
     pub sas: bool,
     /// Rescue hoist fitted and armed.
     pub hoist_armed: bool,
+    /// Muzzle flash strength of the chin gun, 0..1.
+    pub flash: f32,
 }
 
 /// What the round dials of a cockpit show that nothing else in a [`JetFrame`] says.

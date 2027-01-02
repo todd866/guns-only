@@ -1,0 +1,60 @@
+# Conventional yellow Alaskan school bus — original proportions, no real maker shape or badge.
+# All dimensions in millimetres, car-floor axes (+X right, +Y up, +Z forward, Y = 0 tyre contact,
+# Z = 0 midpoint between front and rear axles).
+
+[meta]
+name = "bus"
+kind = "bus"
+description = "Conventional yellow school bus (10.55 m x 2.44 m x 3.02 m)"
+plate_slot = 5
+length_mm = 10550
+width_mm = 2440
+height_mm = 3020
+wheelbase_mm = 6500
+front_overhang_mm = 1100
+rear_overhang_mm = 2950
+track_mm = 2040
+tyre_radius_mm = 500
+tyre_width_mm = 295
+rim_radius_mm = 285
+rim_spokes = 6
+dual_rear_wheels = true
+default_paint_hex = "#e09c14"
+
+[body]
+rocker_y_mm = 660
+floor_y_mm = 900
+waist_y_mm = 1920
+shoulder_y_mm = 1780
+roof_edge_y_mm = 2840
+roof_crown_y_mm = 3020
+hood_front_y_mm = 1480
+hood_rear_y_mm = 1760
+trunk_y_mm = 1920
+nose_z_mm = 4350
+hood_rear_z_mm = 2650
+windscreen_top_z_mm = 2400
+roof_rear_z_mm = -6080
+trunk_front_z_mm = -6160
+tail_z_mm = -6200
+# Upright split windscreen (~14 deg), upper-half passenger windows, 3 black rub rails, rear emergency door
+windscreen_lean_deg = 14
+rear_glass_lean_deg = 3
+tumblehome_mm = 95
+barrel_mm = 18
+shoulder_bevel_mm = 55
+arch_clearance_mm = 110
+arch_flare_mm = 26
+school_bus = true
+door_seams_z_mm = [1650, 2480]
+handle_y_mm = 1480
+handle_z_mm = [1800]
+bumper_style = "rugged"
+grille_style = "bus"
+exhaust_x_mm = -740
+exhaust_y_mm = 540
+driver_x_mm = -640
+driver_y_mm = 1520
+driver_z_mm = 1960
+snow_roof_mm = 170
+snow_hood_mm = 115

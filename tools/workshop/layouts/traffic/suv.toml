@@ -1,0 +1,59 @@
+# Large off-road 4x4 SUV with a steel expedition roof rack — original proportions, no real maker shape or badge.
+# All dimensions in millimetres, car-floor axes (+X right, +Y up, +Z forward, Y = 0 tyre contact,
+# Z = 0 midpoint between front and rear axles).
+
+[meta]
+name = "suv"
+kind = "suv"
+description = "Large off-road 4x4 utility vehicle with roof rack (4.92 m x 1.96 m x 1.90 m)"
+plate_slot = 2
+length_mm = 4920
+width_mm = 1960
+height_mm = 1900
+wheelbase_mm = 2880
+front_overhang_mm = 920
+rear_overhang_mm = 1120
+track_mm = 1675
+tyre_radius_mm = 400
+tyre_width_mm = 265
+rim_radius_mm = 225
+rim_spokes = 6
+
+[body]
+rocker_y_mm = 355
+waist_y_mm = 1140
+shoulder_y_mm = 1045
+roof_edge_y_mm = 1820
+roof_crown_y_mm = 1900
+hood_front_y_mm = 1035
+hood_rear_y_mm = 1150
+trunk_y_mm = 1140
+nose_z_mm = 2360
+hood_rear_z_mm = 980
+windscreen_top_z_mm = 380
+roof_rear_z_mm = -2260
+trunk_front_z_mm = -2490
+tail_z_mm = -2560
+# Upright off-road glazing: windscreen 41 deg, rear hatch 14 deg
+windscreen_lean_deg = 41
+rear_glass_lean_deg = 14
+tumblehome_mm = 135
+barrel_mm = 22
+shoulder_bevel_mm = 48
+arch_clearance_mm = 80
+arch_flare_mm = 38
+cladding_y_mm = 485
+running_boards = true
+roof_rack = true
+door_seams_z_mm = [-1080, -80, 860]
+handle_y_mm = 1005
+handle_z_mm = [-760, 180]
+bumper_style = "rugged"
+grille_style = "suv"
+exhaust_x_mm = 620
+exhaust_y_mm = 320
+driver_x_mm = -420
+driver_y_mm = 840
+driver_z_mm = -30
+snow_roof_mm = 155
+snow_hood_mm = 110

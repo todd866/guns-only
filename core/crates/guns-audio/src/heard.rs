@@ -88,10 +88,25 @@ pub enum Cue {
     FreightReceipt,
     /// A round passing close by the pilot without striking.
     JetPass,
+    /// Attack helicopter autocannon: deep slow knock felt through the airframe.
+    Cannon,
+    /// Stub-wing rocket launch: tearing hiss.
+    Rocket,
+    /// Round or rocket striking an unmanned machine: medium steel ring.
+    MetalHit,
+    /// Round striking thin light drone skin: bright crisp ping.
+    MetalHitLight,
+    /// Round or rocket striking heavy hull, tower, or crane plate: deep iron clang.
+    MetalHitHeavy,
+    /// Unmanned machine destroyed: deep boom with rising combo knock (1..=4 within 4 s).
+    Kill1,
+    Kill2,
+    Kill3,
+    Kill4,
 }
 
 impl Cue {
-    pub const ALL: [Cue; 48] = [
+    pub const ALL: [Cue; 57] = [
         Cue::Move,
         Cue::Choose,
         Cue::Back,
@@ -140,6 +155,15 @@ impl Cue {
         Cue::BayRelease,
         Cue::FreightReceipt,
         Cue::JetPass,
+        Cue::Cannon,
+        Cue::Rocket,
+        Cue::MetalHit,
+        Cue::MetalHitLight,
+        Cue::MetalHitHeavy,
+        Cue::Kill1,
+        Cue::Kill2,
+        Cue::Kill3,
+        Cue::Kill4,
     ];
 }
 
@@ -346,6 +370,11 @@ heard! {
     wing_luff_r: 0.0 .. 1.0,
     pass_side: -1.0 .. 1.0,
     pass_gain: 0.0 .. 1.0,
+    /// Fire engine siren, station alarm bell, pressurized water jet, and nearby fire roar/crackle.
+    fire_siren: 0.0 .. 1.0,
+    fire_bell: 0.0 .. 1.0,
+    fire_water: 0.0 .. 1.0,
+    fire_roar: 0.0 .. 1.0,
 }
 
 impl Heard {

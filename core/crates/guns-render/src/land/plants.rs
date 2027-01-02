@@ -141,9 +141,67 @@ struct Kinds {
     bare: [[u8; 2]; 3],
 }
 
+/// Charred hillside patches where fire has passed: standing trees turn into blackened dead trunks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Burnt {
+    /// Center of the hillside patch, east and north.
+    pub middle: [f64; 2],
+    /// Heading of the patch's long axis, radians.
+    pub heading: f64,
+    /// Dimensions along and across, metres.
+    pub size: [f64; 2],
+    /// Cell side, metres.
+    pub square: f64,
+    pub cols: usize,
+    pub rows: usize,
+    /// Charred fraction per cell (`0` untouched .. `255` burnt), `a * rows + b`.
+    pub char: Vec<u8>,
+}
+
+impl Burnt {
+    pub fn at(&self, p: [f64; 2]) -> f32 {
+        let along = V3::from_heading(self.heading, 0.0);
+        let across = guns_core::v3(along.z, 0.0, -along.x);
+        let dx = p[0] - self.middle[0];
+        let dz = p[1] - self.middle[1];
+        let af = (dx * along.x + dz * along.z) / self.square + self.cols as f64 * 0.5;
+        let bf = (dx * across.x + dz * across.z) / self.square + self.rows as f64 * 0.5;
+        if af < 0.0 || bf < 0.0 || af >= self.cols as f64 || bf >= self.rows as f64 {
+            return 0.0;
+        }
+        let idx = af as usize * self.rows + bf as usize;
+        self.char.get(idx).copied().unwrap_or(0) as f32 / 255.0
+    }
+}
+
+/// Nothing grows nearer than this to ground that is kept clear, so that no bough reaches over it.
+pub const KEPT_OFF: f64 = 2.0;
+
+/// Paving or a yard that nothing may grow through: a middle, a compass heading, and half its length and width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Kept {
+    pub middle: [f64; 2],
+    pub heading: f64,
+    pub half: [f64; 2],
+}
+
+impl Kept {
+    /// Whether a place is on it, or within `margin` metres of it.
+    pub fn holds(&self, p: [f64; 2], margin: f64) -> bool {
+        let (s, c) = guns_core::math::sin_cos(self.heading);
+        let (dx, dz) = (p[0] - self.middle[0], p[1] - self.middle[1]);
+        let along = dx * s + dz * c;
+        let across = dx * c - dz * s;
+        along.abs() <= self.half[0] + margin && across.abs() <= self.half[1] + margin
+    }
+}
+
 pub struct Plants {
     pub(super) clearing: Option<([f64;2],[f64;2])>,
     pub(super) specimens: Vec<(usize, [f64; 2], f32, [f32; 3])>,
+    /// Ground that stays clear for good: a middle, a heading, and half its length and width, metres.
+    pub(super) kept: Vec<Kept>,
+    pub(super) burnt: Option<Burnt>,
     kinds: Kinds,
     coast: Option<[u8; 4]>,
     /// Height, half width, whether it is a conifer, lowest mesh vertex y, and whether it is a low bush.
@@ -174,23 +232,116 @@ pub struct Bed<'a> {
 type Color = [f32; 3];
 const NEEDLES: Color = [0.028, 0.050, 0.030];
 const GREY: Color = [0.150, 0.130, 0.100];
-/// Leaves through the autumn, from the last green to the brown that stays on oaks.
+/// Quiet autumn palette: deep June/olive green, dull straw, muted yellow-ochre, dry tan/buff, and rare russet.
+/// Strong orange and red are reserved for single trees and short localised stretches.
 const LEAVES: [Color; 7] = [
-    [0.044, 0.068, 0.025],
-    [0.068, 0.086, 0.032],
-    [0.105, 0.101, 0.036],
-    [0.158, 0.114, 0.040],
-    [0.160, 0.088, 0.032],
-    [0.132, 0.058, 0.029],
-    [0.092, 0.060, 0.034],
+    [0.028, 0.052, 0.025], // deep summer/olive green left in the wood
+    [0.052, 0.068, 0.028], // olive turning
+    [0.098, 0.096, 0.036], // muted olive-straw
+    [0.140, 0.122, 0.044], // dull straw yellow
+    [0.156, 0.126, 0.036], // quiet dull yellow-ochre
+    [0.114, 0.084, 0.042], // dry buff / earthy oak tan
+    [0.092, 0.064, 0.036], // weathered dry oak brown
 ];
 
-/// And in the north, where birch and poplar all turn gold at once.
-const NORTHERN_LEAVES: [Color; 5] = [[0.060, 0.082, 0.026], [0.125, 0.125, 0.030], [0.255, 0.170, 0.026], [0.300, 0.185, 0.022], [0.235, 0.105, 0.024]];
+/// Real June summer deciduous greens: darker, greyer, and bluer (brighter only where sun shines through).
+const SUMMER_LEAVES: [Color; 4] = [
+    [0.020, 0.041, 0.022],
+    [0.026, 0.049, 0.025],
+    [0.032, 0.057, 0.028],
+    [0.039, 0.065, 0.030],
+];
+
+/// In the north, birch and cottonwood turn in cohesive stretches of pale straw, dull yellow, and olive-green.
+const NORTHERN_LEAVES: [Color; 5] = [
+    [0.032, 0.054, 0.025],
+    [0.092, 0.094, 0.034],
+    [0.154, 0.130, 0.040],
+    [0.178, 0.142, 0.036],
+    [0.132, 0.094, 0.038],
+];
+
+/// Smooth 2D stand field (0..1) so trees of a stand belong together in organic curving groves, never hard grid blocks.
+fn stand_field(p: [f64; 2], across: f64, seed: u32) -> f32 {
+    let x = p[0] / across;
+    let y = p[1] / across;
+    let cx = x.floor() as i32;
+    let cy = y.floor() as i32;
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let u = ease((x - cx as f64) as f32);
+    let v = ease((y - cy as f64) as f32);
+    let at = |dx: i32, dy: i32| chance(hash(cx + dx, cy + dy, seed));
+    (at(0, 0) * (1.0 - u) + at(1, 0) * u) * (1.0 - v) + (at(0, 1) * (1.0 - u) + at(1, 1) * u) * v
+}
 
 /// 0 is green and 1 is brown.
 fn leaf(turned: f32) -> Color {
     on(&LEAVES, turned)
+}
+
+/// Stand-cohesive deciduous colour for one tree: mostly straw and dull yellow with green stands left in it,
+/// dry buff/tan on steep slopes, warm pale gold along water, and orange/red only as single trees and short stretches.
+fn stand_leaf(p: [f64; 2], s: &Spot, autumn: f32, pick: &dyn Fn(u32) -> f32, species_bias: f32) -> Color {
+    let summer = on(&SUMMER_LEAVES, (0.55 * stand_field(p, 160.0, 21) + 0.45 * pick(5)).clamp(0.0, 1.0));
+    if autumn <= 0.01 {
+        return summer;
+    }
+    // Broad organic grove colour (195 m stands) + medium patch (90 m) + small localised accent stretch (55 m).
+    let grove = stand_field(p, 195.0, 31);
+    let patch = stand_field(p, 90.0, 47);
+    let stretch = stand_field(p, 55.0, 61);
+    let dry_slope = ((s.steep - 0.24) * 1.9 + s.gravel * 1.4).clamp(0.0, 1.0);
+    // Warm pale straw-gold strictly along real water banks.
+    let by_water = (s.water * 9.0).clamp(0.0, 1.0);
+
+    // Most of the gold wood is straw and dull yellow (~50%) with green/olive stands left in it (~32%),
+    // dry tan/buff on dry slopes (~11%), and short stretches of muted orange/russet (~7%).
+    let stand_mix = 0.72 * grove + 0.28 * patch;
+    let mut base = if by_water > 0.30 {
+        // Pale straw and soft yellow along water
+        mix([0.138, 0.122, 0.044], [0.172, 0.138, 0.036], (0.4 + 0.6 * patch).clamp(0.0, 1.0))
+    } else if stand_mix > 0.84 && stretch > 0.56 {
+        // Short localised stretch of muted burnt-orange / russet (never whole hillsides!)
+        mix([0.132, 0.070, 0.026], [0.148, 0.062, 0.024], (stretch - 0.56) * 2.2)
+    } else if dry_slope > 0.38 && grove > 0.44 {
+        // Dry buff, tan, and dull ochre on steep/gravelly slopes (earthy, never neon orange!)
+        mix([0.118, 0.094, 0.044], [0.104, 0.072, 0.036], (0.3 + 0.7 * patch).clamp(0.0, 1.0))
+    } else if stand_mix < 0.33 {
+        // Green and olive-turning stand left in the autumn wood!
+        on(&LEAVES, 0.02 + 0.26 * (stand_mix / 0.33) + 0.05 * species_bias.max(0.0))
+    } else if stand_mix < 0.78 {
+        // Broad stretches of straw, dull yellow, and pale olive-gold
+        let u = (stand_mix - 0.33) / 0.45;
+        let straw = mix([0.102, 0.098, 0.038], [0.156, 0.128, 0.040], u);
+        mix(straw, [0.134, 0.118, 0.046], 0.35 * (1.0 - patch))
+    } else {
+        // Quiet dry buff / weathered bronze-ochre stand
+        let u = ((stand_mix - 0.78) / 0.22).clamp(0.0, 1.0);
+        on(&LEAVES, 0.56 + 0.40 * u + 0.05 * species_bias)
+    };
+
+    // Subtle per-tree variation within the stand, plus single outlier trees (green, burnt orange, or crimson red).
+    let jitter = (pick(5) - 0.5) * 0.16;
+    let outlier = pick(14);
+    if outlier < 0.08 {
+        // Single green tree left inside a turned stand
+        base = mix(base, [0.028, 0.050, 0.024], 0.80);
+    } else if outlier > 0.975 {
+        // Rare single muted red / crimson tree
+        base = mix(base, [0.124, 0.034, 0.024], 0.80);
+    } else if outlier > 0.938 {
+        // Rare single burnt-orange tree
+        base = mix(base, [0.152, 0.064, 0.022], 0.76);
+    } else if outlier > 0.885 {
+        // Single pale straw-yellow tree ahead of a green stand
+        base = mix(base, [0.162, 0.132, 0.042], 0.74);
+    }
+    let toned = [
+        (base[0] * (1.0 + jitter)).clamp(0.018, 0.22),
+        (base[1] * (1.0 + jitter * 0.88)).clamp(0.020, 0.18),
+        (base[2] * (1.0 + jitter * 0.65)).clamp(0.018, 0.075),
+    ];
+    mix(summer, toned, autumn.clamp(0.0, 1.0))
 }
 
 fn on(leaves: &[Color], turned: f32) -> Color {
@@ -206,6 +357,29 @@ impl Plants {
         (self.settled, self.ready) = (None, None);
     }
 
+    /// Update burnt hillside patches and evict only the squares overlapping them so charred trees regrow cheaply.
+    pub fn set_burnt(&mut self, next: Option<Burnt>) {
+        if self.burnt == next {
+            return;
+        }
+        let area = next.as_ref().or(self.burnt.as_ref()).map(|b| (b.middle, 0.6 * b.size[0].max(b.size[1]) + 30.0));
+        self.burnt = next;
+        if let Some((mid, reach)) = area {
+            let spare = &mut self.spare;
+            self.squares.retain(|(i, j), sq| {
+                let cx = (*i as f64 + 0.5) * SQUARE;
+                let cz = (*j as f64 + 0.5) * SQUARE;
+                let far = (cx - mid[0]).abs().max((cz - mid[1]).abs());
+                let keep = far > reach + SQUARE * 0.75;
+                if !keep {
+                    spare.push(sq.origin);
+                }
+                keep
+            });
+            (self.settled, self.ready) = (None, None);
+        }
+    }
+
     pub(super) fn refresh_sizes(&mut self, kit: &Kit) {
         self.sizes = kit.items.iter().map(|i| (i.height(), i.spread(), i.name.starts_with("spruce"), i.low[1], i.name.starts_with("bush"))).collect();
     }
@@ -215,6 +389,8 @@ impl Plants {
         Ok(Plants {
             clearing:None,
             specimens: Vec::new(),
+            kept: Vec::new(),
+            burnt: None,
             coast: if let Ok(id) = kit.find("redwood") {
                 Some([id as u8, kit.find("yucca")? as u8, kit.find("palm")? as u8, kit.find("bush_sage")? as u8])
             } else { None },
@@ -402,9 +578,21 @@ impl Plants {
                     // Allow for the planting cell and overhanging branches.
                     clear.strip(bottom, top, half + 8.0);
                 }
+                // Keep nothing growing within 14 m of the burning shed, and leave the road side open.
+                let shed = [-36_705.0, -25_576.2];
+                clear.fill(shed, [14.0, 14.0], |p| {
+                    let (dx, dz) = (p[0] - shed[0], p[1] - shed[1]);
+                    dx * dx + dz * dz < 14.0 * 14.0
+                });
+                clear.strip(shed, [-36_670.0, -25_536.0], 12.0);
+                clear.strip(shed, [-36_684.0, -25_592.0], 10.0);
             }
             if let Some((centre,half)) = self.clearing {
                 clear.fill(centre,half,|_|true);
+            }
+            for k in &self.kept {
+                let reach = k.half[0].max(k.half[1]) + KEPT_OFF;
+                clear.fill(k.middle, [reach, reach], |p| k.holds(p, KEPT_OFF));
             }
             let garden = Garden { plants: self, soil: bed.soil, ground: bed.ground, places: bed.places, clear, corner, origin };
             let across = (SQUARE / APART) as i32;
@@ -606,8 +794,7 @@ impl Garden<'_> {
         let kinds = &self.plants.kinds;
         let one = |pair: [u8; 2]| pair[(pick(12) < 0.5) as usize];
         let stand = |across: f64, seed: u32| chance(hash((p[0] / across).floor() as i32, (p[1] / across).floor() as i32, seed));
-        // Trees of one stand turn about together, and each a little on its own.
-        let turned = 0.62 * pick(5) + 0.38 * stand(75.0, 5);
+        let autumn = self.plants.autumn;
         if s.forest + (pick(3) - 0.5) * 0.35 > 0.5 {
             let by_height = ((s.height as f32 - 700.0) / 400.0).clamp(0.0, 1.0);
             let conifer = by_height * 0.4 + 0.75 * ((s.green - 0.45) / 0.35).clamp(0.0, 1.0);
@@ -617,11 +804,11 @@ impl Garden<'_> {
             } else if kind < 0.02 {
                 (one(kinds.dead), 0.9 + 0.3 * pick(6), GREY)
             } else if stand(140.0, 6) < 0.22 {
-                (one(kinds.birch), 0.65 + 0.55 * pick(6), leaf(0.10 + 0.48 * turned))
+                (one(kinds.birch), 0.65 + 0.55 * pick(6), stand_leaf(p, &s, autumn, &pick, -0.15))
             } else if kind < 0.65 {
-                (one(kinds.beech), 0.52 + 0.42 * pick(6), leaf(0.90 * turned))
+                (one(kinds.beech), 0.52 + 0.42 * pick(6), stand_leaf(p, &s, autumn, &pick, 0.0))
             } else {
-                (one(kinds.oak), 0.48 + 0.48 * pick(6), leaf(0.10 + 0.90 * turned))
+                (one(kinds.oak), 0.48 + 0.48 * pick(6), stand_leaf(p, &s, autumn, &pick, 0.25))
             };
             let conical = item == kinds.spruce[0] || item == kinds.spruce[1];
             // The land's heights already include the canopy. Inside a wood the stem starts far below
@@ -630,7 +817,7 @@ impl Garden<'_> {
             let inside = ((s.forest - 0.45) / 0.4).clamp(0.0, 1.0);
             let late = ((pick(10) - FINAL_SHARE) / (1.0 - FINAL_SHARE)).max(0.0);
             let reach = 1.0 - (1.0 - DENSE) * late;
-            return self.plant(p, item, scale, color, if conical { 0.42 } else { 0.68 } * inside, reach, true);
+            return self.plant(p, item, scale, color, if conical { 0.42 } else { 0.36 } * inside, reach, true);
         }
         // Open ground. Seedlings come in clumps, and thickest where a wood is near.
         let clump = (stand(95.0, 77) - 0.70).max(0.0);
@@ -640,11 +827,12 @@ impl Garden<'_> {
         }
         let kind = pick(9);
         let (item, scale, color, reach) = match kind {
-            _ if s.water > 0.05 && kind < 0.5 => (one(kinds.willow), 0.7 + 0.5 * pick(6), leaf(0.15 + 0.3 * turned), 1.0),
-            k if k < 0.70 => (one(kinds.bush), 0.45 + 1.0 * pick(6) * pick(7), leaf(turned * pick(8) * 1.3), 0.55 + 0.25 * pick(6)),
+            _ if s.water > 0.05 && kind < 0.5 => (one(kinds.willow), 0.7 + 0.5 * pick(6), stand_leaf(p, &s, autumn, &pick, -0.25), 1.0),
+            k if k < 0.62 => (one(kinds.bush), 0.45 + 1.0 * pick(6) * pick(7), stand_leaf(p, &s, autumn, &pick, 0.15), 0.55 + 0.25 * pick(6)),
+            k if k < 0.72 => (kinds.birch[1], 0.42 + 0.32 * pick(6), stand_leaf(p, &s, autumn, &pick, -0.10), 0.85),
             k if k < 0.80 => (one(kinds.young_spruce), 0.45 + 0.6 * pick(6), NEEDLES, 0.75),
-            k if k < 0.93 => (one(kinds.birch), 0.35 + 0.65 * pick(6), leaf(0.10 + 0.50 * turned), 1.0),
-            k if k < 0.985 => (one(kinds.oak), 0.40 + 0.65 * pick(6), leaf(0.15 + 0.85 * turned), 1.0),
+            k if k < 0.93 => (one(kinds.birch), 0.35 + 0.65 * pick(6), stand_leaf(p, &s, autumn, &pick, -0.15), 1.0),
+            k if k < 0.985 => (one(kinds.oak), 0.40 + 0.65 * pick(6), stand_leaf(p, &s, autumn, &pick, 0.25), 1.0),
             _ => (one(kinds.dead), 0.8 + 0.4 * pick(6), GREY, 0.9),
         };
         self.plant(p, item, scale, color, 0.0, reach, false)
@@ -741,7 +929,7 @@ impl Garden<'_> {
         let stand = |across: f64, seed: u32| chance(hash((p[0] / across).floor() as i32, (p[1] / across).floor() as i32, seed));
         // A tree with no colour for its leaves is drawn without them: see scenery.wgsl.
         let gold = |x: f32| if bare { [0.0; 3] } else { on(&NORTHERN_LEAVES, x * self.plants.autumn) };
-        let turned = 0.30 + 0.5 * pick(5) + 0.25 * stand(75.0, 5);
+        let turned = 0.22 + 0.22 * pick(5) + 0.56 * stand_field(p, 165.0, 5);
         let high = ((s.height as f32 - 350.0) / 350.0).clamp(0.0, 1.0);
         let spruce = ((s.green - 0.25) / 0.5).clamp(0.05, 0.97);
         let bog = self.soil.kinds_at(p[0], p[1])[3];
@@ -763,7 +951,7 @@ impl Garden<'_> {
             // The land's heights include the canopy: see `tree`.
             let inside = if self.plants.coast.is_some() { 0.0 } else { ((s.forest - 0.45) / 0.4).clamp(0.0, 1.0) };
             let late = ((pick(10) - FINAL_SHARE) / (1.0 - FINAL_SHARE)).max(0.0);
-            return self.plant(p, item, scale * (1.0 - 0.35 * high), color, if conical { 0.42 } else { 0.68 } * inside, 1.0 - (1.0 - DENSE) * late, true);
+            return self.plant(p, item, scale * (1.0 - 0.35 * high), color, if conical { 0.42 } else { 0.36 } * inside, 1.0 - (1.0 - DENSE) * late, true);
         }
         // Bare ground grows nothing, unless it is a town, where every yard has a birch.
         if s.gravel > 0.3 && s.town < 0.3 || s.steep > 1.0 {
@@ -845,6 +1033,17 @@ impl Garden<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn plant(&self, p: [f64; 2], item: u8, scale: f32, color: Color, sunk: f32, reach: f32, in_wood: bool) -> Option<Plant> {
+        let charred = self.plants.burnt.as_ref().map_or(0.0, |b| b.at(p));
+        let (item, color, sunk) = if charred > 0.60 {
+            let dead = self.plants.kinds.dead[(hash(p[0] as i32, p[1] as i32, 912) & 1) as usize];
+            // Encodes sqrt(0.0005) ~= 0.022 in tint so scenery.wgsl chars bark black without touching normal dead trees (0.0).
+            (dead, [0.0005, 0.00045, 0.0004], 0.0)
+        } else if charred > 0.20 {
+            let t = ((charred - 0.20) / 0.40).clamp(0.0, 1.0);
+            (item, mix(color, [0.042, 0.026, 0.015], t), sunk * (1.0 - 0.5 * t))
+        } else {
+            (item, color, sunk)
+        };
         let (height, spread, pointed, low_y, bush) = self.plants.sizes[item as usize];
         // Keep the original clearance so changing season cannot move trees into buildings.
         if !self.places.free(p, ((height * scale) as f64 * 0.25).min(5.0)) {

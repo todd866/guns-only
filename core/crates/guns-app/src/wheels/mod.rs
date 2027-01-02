@@ -19,6 +19,7 @@ mod wingman;
 mod tandem;
 mod navigation;
 mod places;
+pub mod fire_engine;
 mod plough;
 mod yard;
 pub(crate) mod skibase;
@@ -38,6 +39,7 @@ mod stamps;
 pub mod stages;
 pub mod strip;
 pub mod karting;
+pub mod derby;
 pub mod jumps;
 pub mod rough;
 pub mod supplies;
@@ -58,7 +60,7 @@ use explore::Exploration;
 use guns_core::math::{lag, lerp, sin_cos, sq, wrap_pi};
 use guns_core::units::deg;
 use guns_core::{DT, Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
-use guns_flight::car::makes::{ARC, BUGGY, COUPE, FLUX, JADE, KART, ODYSSEY, PLOUGH, PICKUP, RALLY, TOURER, TUG};
+use guns_flight::car::makes::{ARC, BUGGY, COUPE, FIRE_ENGINE, FLUX, JADE, KART, ODYSSEY, PLOUGH, PICKUP, RALLY, TOURER, TUG};
 use guns_flight::car::{Car, Footing, Make, Pedals};
 use guns_render::Camera;
 use guns_render::guns_life::traffic::size;
@@ -87,6 +89,7 @@ pub enum Which {
     Jade,
     Odyssey,
     Plough,
+    FireEngine,
     Snowmobile,
 }
 
@@ -101,6 +104,7 @@ impl Which {
             Which::Coupe => &COUPE,
             Which::Kart => &KART,
             Which::Plough => &PLOUGH,
+            Which::FireEngine => &FIRE_ENGINE,
             Which::Snowmobile => &guns_flight::car::makes::SNOWMOBILE,
             Which::Odyssey => &ODYSSEY,
             Which::Arc => &ARC, Which::Flux => &FLUX, Which::Jade => &JADE,
@@ -118,7 +122,7 @@ impl Which {
             Which::Flux => Which::Jade,
             Which::Jade => Which::Odyssey,
             Which::Odyssey => Which::Tug,
-            Which::Plough | Which::Tug => Which::Snowmobile,
+            Which::Plough | Which::FireEngine | Which::Tug => Which::Snowmobile,
             Which::Snowmobile => Which::Truck,
         }
     }
@@ -132,6 +136,7 @@ impl Which {
             Which::Coupe => "coupe",
             Which::Kart => "kart",
             Which::Plough => "plough",
+            Which::FireEngine => "fire-engine",
             Which::Snowmobile => "snowmobile",
             Which::Odyssey => "odyssey",
             Which::Arc => "arc", Which::Flux => "flux", Which::Jade => "jade",
@@ -145,6 +150,7 @@ impl Which {
             "buggy" => Some(Which::Buggy),
             "kart" => Some(Which::Kart),
             "plough" => Some(Which::Plough),
+            "fire-engine" => Some(Which::FireEngine),
             "snowmobile" => Some(Which::Snowmobile),
             "odyssey" => Some(Which::Odyssey),
             "arc" => Some(Which::Arc), "flux" => Some(Which::Flux), "jade" => Some(Which::Jade),
@@ -163,6 +169,7 @@ impl Which {
             Which::Coupe => COUPE.name,
             Which::Kart => KART.name,
             Which::Plough => PLOUGH.name,
+            Which::FireEngine => FIRE_ENGINE.name,
             Which::Snowmobile => crate::words::SLED,
             Which::Odyssey => ODYSSEY.name,
             Which::Arc => ARC.name, Which::Flux => FLUX.name, Which::Jade => JADE.name,
@@ -178,6 +185,7 @@ impl Which {
             Which::Coupe => "DRIVE FASTBACK",
             Which::Kart => "DRIVE KART",
             Which::Plough => "DRIVE PLOUGH",
+            Which::FireEngine => "DRIVE FIRE ENGINE",
             Which::Snowmobile => crate::words::RIDE_SLED,
             Which::Odyssey => "DRIVE RC",
             Which::Arc => "DRIVE ARC", Which::Flux => "DRIVE FLUX", Which::Jade => "DRIVE JADE",
@@ -465,11 +473,11 @@ impl Companion {
     #[cfg(test)]
     fn tick(&mut self, land:&dyn Land, country:Option<&dyn Country>, solids:&[Solid], taken:&[[f64;2]],
             (time,lead):(f64,&Trail), sky:DriveSky) {
-        self.drive(land,country,solids,taken,(time,lead,&plough::Snow::default(),&jumps::Jumps::default()),sky);
+        self.drive(land,country,solids,taken,(time,lead,&plough::Snow::default(),&jumps::Jumps::default(),&crate::blaze::engine::Duty::default(),None),sky);
     }
 
     fn drive(&mut self, land:&dyn Land, country:Option<&dyn Country>, solids:&[Solid], taken:&[[f64;2]],
-             (time,lead,job,jumps):(f64,&Trail,&plough::Snow,&jumps::Jumps), sky:DriveSky) {
+             (time,lead,job,jumps,fire_duty,derby):(f64,&Trail,&plough::Snow,&jumps::Jumps,&crate::blaze::engine::Duty,Option<&derby::Derby>), sky:DriveSky) {
         let (snow,wet) = road_weather(sky, self.car.pos, country);
         if let Some(mut person) = self.walk.person {
             self.near.look(person.pos, land);
@@ -477,6 +485,7 @@ impl Companion {
             let mut obstacles = solids.to_vec();
             if sky.snowy() { obstacles.extend(job.traffic()); }
             obstacles.push(car_solid(&self.car));
+            person.slip = fire_duty.ice_at(person.pos.x, person.pos.z);
             self.walk.step(&mut person, false, &self.near, &obstacles, land, country);
             self.walk.person = Some(person);
             return;
@@ -496,13 +505,20 @@ impl Companion {
         let (near, high) = (&self.near, self.car.floor().y);
         let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
         let packed = |p| self.trail.packed(p,time).max(lead.packed(p,time));
+        if self.which != Which::FireEngine {
+            self.car.extra_mass = 0.0;
+        }
         self.car.step_on(&pedals, &|x, z| {
             let patch = jumps.patch(x, z, snow, near.driven_patch([x, z], high, land, country, packed, snow));
+            let patch = derby.map_or(patch, |d| d.patch(x, z, land, snow, patch));
             if self.which==Which::Snowmobile {
                 return contact(guns_flight::car::sled::surface(patch,snow,speed),wet,speed,[x,z])
             }
-            contact(if sky.snowy() { job.patch(x,z,patch) } else { patch },wet,speed,[x,z])
+            let (mut foot, loose) = if sky.snowy() { job.patch(x, z, patch) } else { patch };
+            fire_duty.apply_wheel_ice(1, x, z, &mut foot);
+            contact((foot, loose), wet, speed, [x, z])
         });
+        if let Some(d) = derby { d.contain(&mut self.car); }
         for solid in self.near.rails_at(self.car.floor().y).chain(&self.near.solids).filter(|s| s.who != under::FENCE).filter(|s| s.who != 2 || !taken.iter().any(|t| sq(t[0] - s.at[0]) + sq(t[1] - s.at[1]) < 1.0)).chain(solids) {
             run_into(&mut self.car, solid);
         }
@@ -566,6 +582,8 @@ enum Target {
     Current,
     Fleet(usize),
     Lot([f64; 2], f64),
+    /// Officer's second seat in Player 1's fire engine.
+    SecondSeat,
 }
 
 /// Open-world walking, parked vehicles, and optional second split-screen driver in [`Wheels`].
@@ -747,7 +765,7 @@ fn road_film_follows_loaded_tyres_and_stays_off_the_glass() {
         (Which::Buggy, Shape::HarePanels), (Which::Flux, Shape::HarePanels),
     ] {
         let car = Car::new(which.make(), [0.;2], 0., 0.);
-        let shell = |wear| car_bodies(which, &Pose::of(&car), false, true, None, &car, Finish { wear, buggy: SUNSET, textured_cab: false });
+        let shell = |wear| car_bodies(which, &Pose::of(&car), false, true, None, &car, Finish { wear, buggy: SUNSET, textured_cab: false, fire: Default::default(), time: 0. });
         let dirty = shell(0.7);
         assert!(dirty.iter().any(|b| b.shape == tail && b.pose[1] == 0.7));
         for (a, b) in dirty.iter().zip(shell(0.)) {
@@ -765,7 +783,7 @@ fn pickup_tyres_keep_the_patch_under_load_and_release_in_flight() {
     let car = Car::new(which.make(), [0.;2], 0., 0.);
     let mut p = Pose::of(&car);
     p.loads = [0., 2750., 5500., 50_000.];
-    let parts = car_bodies(which, &p, false, true, None, &car, Finish { wear: 0., buggy: SUNSET, textured_cab: false });
+    let parts = car_bodies(which, &p, false, true, None, &car, Finish { wear: 0., buggy: SUNSET, textured_cab: false, fire: Default::default(), time: 0. });
     let wheels: Vec<_> = parts.iter().filter(|part| part.shape == Shape::TrailWheel).collect();
     assert_eq!(wheels.len(),4);
     for (i, wheel) in wheels.iter().enumerate() {
@@ -785,7 +803,7 @@ fn pickup_reverse_is_independent_of_dirt_and_the_brake_pedal() {
     for (occupied, reverse, brake) in [(true,false,1.), (true,true,0.), (true,true,1.), (false,true,0.)] {
         car.pressure = brake;
         let parts = car_bodies(which, &Pose::of(&car), false, occupied, Some((&motor, reverse)), &car,
-            Finish { wear: 0.4, buggy: SUNSET, textured_cab: false });
+            Finish { wear: 0.4, buggy: SUNSET, textured_cab: false, fire: Default::default(), time: 0. });
         let bed = parts.iter().find(|part| part.shape == Shape::TruckBed).unwrap();
         assert_eq!(bed.pose[0] > 0., occupied && reverse);
         assert_eq!(bed.pose[1], 0.4);
@@ -810,12 +828,18 @@ fn cab_view(follow:&Follow,which:Which,ride:&Ride) -> Camera {
         camera.att=camera.att*Quat::from_axis_angle(V3::UP,deg(5.))*Quat::from_axis_angle(V3::RIGHT,deg(4.));
         camera.fov_y+=deg(12.);
     }
+    if which == Which::FireEngine {
+        // High panoramic cab view showing the dashboard, switches, wheel, mirrors and road ahead.
+        camera.att = camera.att * Quat::from_axis_angle(V3::RIGHT, deg(3.0));
+        camera.fov_y += deg(10.0);
+    }
     camera
 }
 
 fn ride_of(which: Which, shown: &Pose) -> Ride {
     let (eye, back, up) = match which {
         Which::Plough => (v3(-0.52,2.39,1.25),11.,4.4),
+        Which::FireEngine => (v3(-0.58, 2.40, 2.26), 14.2, 5.2),
         Which::Snowmobile => (v3(0.,1.51,-0.61),5.4,2.12),
         Which::Tug => (v3(-0.40, 1.62, -0.34), 7.6, 3.0),
         Which::Truck => (v3(-0.40, 1.46, -0.22), 9.0, 3.1),
@@ -919,7 +943,7 @@ fn road_car_clock_faces_clear_the_rim_and_hub_from_the_drivers_eye() {
     }
 }
 
-struct Finish { wear: f32, buggy: [f32; 3], textured_cab: bool }
+struct Finish { wear: f32, buggy: [f32; 3], textured_cab: bool, fire: fire_engine::Rig, time: f64 }
 
 const SUNSET: [f32; 3] = [0.94, 0.19, 0.019];
 const GLACIER: [f32; 3] = [0.012, 0.42, 0.83];
@@ -959,8 +983,38 @@ fn rain_screen_only_for_the_wet_driver_and_wraps_on_simulation_time() {
     assert_eq!(pane(true, 1., 1.25).unwrap().pose[0], -2.);
 }
 
+/// Render any vehicle in `cars::RING` with a custom paint tint and optional body scale (used by derby rivals).
+pub(super) fn vehicle_bodies(which: Which, car: &Car, paint: [f32; 3], scale: f32) -> Vec<Body> {
+    vehicle_bodies_seated(which, car, paint, scale, true)
+}
+
+pub(super) fn parked_vehicle_bodies(which: Which, car: &Car, paint: [f32; 3], scale: f32) -> Vec<Body> {
+    vehicle_bodies_seated(which, car, paint, scale, false)
+}
+
+fn vehicle_bodies_seated(which: Which, car: &Car, paint: [f32; 3], scale: f32, occupied: bool) -> Vec<Body> {
+    let pose = Pose::of(car);
+    let mut parts = car_bodies(which, &pose, false, occupied, None, car, Finish { wear: 0.0, buggy: paint, textured_cab: false, fire: fire_engine::Rig::default(), time: 0.0 });
+    for b in &mut parts {
+        if matches!(
+            b.shape,
+            Shape::OwnTruck | Shape::TruckFenders | Shape::TruckBed | Shape::TruckNose
+            | Shape::Buggy | Shape::HarePanels | Shape::HareCooler
+            | Shape::Kart | Shape::KartTail | Shape::SledHull
+        ) {
+            b.tint = paint;
+        }
+        if (scale - 1.0).abs() > 1e-4 {
+            let rel = b.at - pose.floor;
+            b.at = pose.floor + rel * f64::from(scale);
+            b.scale *= scale;
+        }
+    }
+    parts
+}
+
 fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Option<(&Motor, bool)>, car: &Car, finish: Finish) -> Vec<Body> {
-    let Finish { wear, buggy, textured_cab } = finish;
+    let Finish { wear, buggy, textured_cab, fire, time } = finish;
     let truck_glb_inside = which == Which::Truck && inside && textured_cab;
     if which==Which::Snowmobile { return sled::bodies(p,car,inside,occupied,buggy) }
     let body = |shape, at: V3, turn: Quat, tint| Body { shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: p.vel };
@@ -995,6 +1049,14 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
             all.push(body(Shape::Blade,place(0.,0.18,0.),p.att,paint));
             for x in [-0.86,0.86] { all.push(body(Shape::Beacon,place(x,2.98,1.22),p.att,WHITE)); }
             (place(-0.52,1.99,1.82),26.)
+        }
+        Which::FireEngine => {
+            let paint = weathered(fire_engine::LIME_YELLOW, wear);
+            for shape in [Shape::FireEngine, Shape::FireEngineTrim, Shape::FireEngineGear, Shape::FireEngineGlass] {
+                all.push(body(shape, p.floor, p.att, paint));
+            }
+            fire_engine::draw_parts(&mut all, p, car.make.radius, &fire, time);
+            (place(-0.58, 2.02, 2.74), 26.0)
         }
         Which::Tug => {
             all.push(body(Shape::OwnTug, p.floor, p.att, weathered(YELLOW, wear)));
@@ -1088,7 +1150,10 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
         }
     };
     for part in &mut all {
-        if part.shape.carries_road_film() { part.pose[1] = wear.clamp(0., 1.); }
+        if part.shape.carries_road_film() {
+            let film = if part.shape == Shape::FireEngine { wear.max(0.54) } else { wear };
+            part.pose[1] = film.clamp(0., 1.);
+        }
     }
     // Reserve negative pose.z on the shell for stop lamps. Keep the driver,
     // running gear and stationary vehicles independent of the pedal.
@@ -1114,8 +1179,9 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
     if occupied {
         let seat = match which {
             Which::Plough => place(-0.52,1.61,1.14),
+            Which::FireEngine => place(-0.58, 1.66, 2.26),
             Which::Tug => place(-0.40, 0.84, -0.36),
-            Which::Truck => place(-0.40, 0.74, -0.34),
+            Which::Truck => place(-0.40, 0.78, -0.34),
             Which::Buggy | Which::Flux => place(-0.36, 0.76, -0.30),
             Which::Coupe | Which::Arc => place(-0.36, 0.428, -0.30),
             Which::Odyssey | Which::Snowmobile => unreachable!(),
@@ -1123,7 +1189,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
             Which::Tourer | Which::Jade => place(-0.36, 0.477, -0.30),
             Which::Rally => place(-0.36, 0.40, -0.30),
         };
-        let pickup = matches!(which,Which::Truck|Which::Plough);
+        let pickup = matches!(which,Which::Truck|Which::Plough|Which::FireEngine);
         if racer || pickup {
             let suit = if pickup { COAT } else { [0.021, 0.037, 0.065] };
             if !inside {
@@ -1177,13 +1243,14 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
         let gears = gears(which);
         let dash = match which {
             Which::Plough => v3(-0.16,1.17,1.57),
+            Which::FireEngine => v3(-0.22, 1.18, 2.48),
             Which::Truck => v3(-0.04,0.30,0.09),
             Which::Buggy | Which::Flux => v3(0.,0.348,-0.09),
             Which::Tourer | Which::Jade => v3(0.,0.055,0.),
             _ => V3::ZERO,
         };
-        if works || matches!(which,Which::Truck|Which::Plough) {
-            let cluster = if matches!(which,Which::Truck|Which::Plough) { Shape::TruckInstruments } else { Shape::WorksBinnacle };
+        if works || matches!(which,Which::Truck|Which::Plough|Which::FireEngine) {
+            let cluster = if matches!(which,Which::Truck|Which::Plough|Which::FireEngine) { Shape::TruckInstruments } else { Shape::WorksBinnacle };
             all.push(body(cluster, p.floor+p.att.rotate(dash), p.att, WHITE));
             if which==Which::Rally { all.push(body(Shape::WorksTrim, p.floor, p.att, WHITE)); }
             let mut led = |x, y, angle, size, color| {
@@ -1214,7 +1281,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
             Which::Tug => ([motor.revs / gears.most, p.vel.length() / 13.4], [v3(-0.62, 1.085, 0.360), v3(-0.18, 1.085, 0.360)], 0.62),
             // Read along the truck's longitudinal axis, including reverse. Suspension
             // movement while settling on the ramp should not move the speed needle.
-            Which::Plough | Which::Truck => ([motor.revs * 60. / 5000., p.vel.dot(p.att.forward()).abs() / (100. * 0.44704)],
+            Which::Plough | Which::FireEngine | Which::Truck => ([motor.revs * 60. / 5000., p.vel.dot(p.att.forward()).abs() / (100. * 0.44704)],
                 [v3(-0.456,0.805,0.473),v3(-0.264,0.805,0.473)], 1.12),
             Which::Odyssey | Which::Snowmobile => unreachable!(),
             Which::Kart => ([motor.revs / gears.most, p.vel.length() / 27.5], [v3(-0.059, 0.425, 0.372), v3(0.059, 0.425, 0.372)], 0.52),
@@ -1225,6 +1292,10 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
             let turn = Quat::from_axis_angle(V3::FORWARD, deg(125.0 - 250.0 * share.clamp(0.0, 1.0)));
             all.push(Body { scale: size, ..body(if works { Shape::WorksPointer } else { Shape::Needle }, place(at.x+dash.x, at.y+dash.y, at.z+dash.z), p.att * turn, WHITE) });
         }
+    }
+    // The fire engine draws its own three-axle wheels (front + tandem rear) in `fire_engine::draw_parts`.
+    if which == Which::FireEngine {
+        return all;
     }
     // Keep the suspension ray beyond droop for projection only. An
     // unloaded wheel still makes no contact mark and carries no force.
@@ -1279,7 +1350,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
 }
 
 /// Where they stand: on the long ramp, by the row of heavy aircraft. East, north and heading.
-const STANDS: [([f64; 2], f64); 13] = [
+const STANDS: [([f64; 2], f64); 14] = [
     ([-35_230.0, -6_440.0], 270.0),
     ([-35_222.0, -6_436.0], 270.0),
     ([-35_214.0, -6_440.0], 270.0),
@@ -1292,6 +1363,7 @@ const STANDS: [([f64; 2], f64); 13] = [
     ([-35_222.0, -6_450.0], 270.0),
     ([-35_218.0, -6_445.0], 270.0),
     ([-35_218., -6_456.],270.),
+    ([-35_228., -6_456.], 270.),
     ([-35_211., -6_456.],270.),
 ];
 
@@ -1340,6 +1412,9 @@ impl Pose {
 }
 
 pub struct Wheels {
+    pub fire_rig: [fire_engine::Rig; 2],
+    pub fire_station: crate::blaze::engine::Station,
+    pub fire_duty: crate::blaze::engine::Duty,
     snow_job: plough::Snow,
     fences: fences::Fences,
     marines: Option<Box<marines::Landing>>,
@@ -1401,6 +1476,7 @@ pub struct Wheels {
     strip: strip::Strip,
     ski_bases: Vec<skibase::Stop>,
     track: Option<Box<karting::Track>>,
+    pub(crate) derby: Option<Box<derby::Derby>>,
     pickup: Option<pickup::Pickup>,
     /// The jet he came in, where it was parked.
     own_jet: Option<JetFrame>,
@@ -1474,6 +1550,8 @@ impl Wheels {
         let mut w = Wheels::at_level(which, at, heading, land, level);
         if let Some(s) = saved.filter(|s| s.has_saved) {
             w.cars.plough = s.plough;
+            w.cars.engine = s.engine;
+            w.fire_duty.best_saved = s.fire_best;
             w.wear = s.wear;
             w.sky = s.sky;
             w.radio = DriveRadio::from_id(&s.radio);
@@ -1501,6 +1579,11 @@ impl Wheels {
         if !pacific && *land.map() == maps::ALASKA {
             w.strip = strip::Strip::lay(land);
             w.track = Some(Box::new(karting::Track::lay(land)));
+            let mut derby = derby::Derby::lay(land);
+            if let Some(s) = saved.filter(|s| s.has_saved) {
+                derby.best = s.derby_best;
+            }
+            w.derby = Some(Box::new(derby));
             w.jumps = jumps::Jumps::lay(land);
             if let Some(s) = saved.filter(|s| s.has_saved) {
                 w.jumps.records = s.jumps;
@@ -1510,6 +1593,7 @@ impl Wheels {
                 w.snow_job.star=s.plough_star;
                 w.snow_job.resume(&s.snow_cuts);
             }
+            w.fire_station = crate::blaze::engine::Station::lay(land);
          }
         if pacific { w.explore.coast_stops = coast::arrivals(land); }
         else { w.explore.events.survey(land); }
@@ -1540,6 +1624,7 @@ impl Wheels {
                 }
             }
             w.roadside.extend(bowl::furniture());
+            w.roadside.extend(w.fire_station.solids.iter().copied());
             w.ski_bases = skibase::furniture(land,&mut w.roadside);
             w.parked.extend_from_slice(&w.roadside);
         }
@@ -1554,8 +1639,15 @@ impl Wheels {
             .filter(|_| w.sky.snowy() && *land.map()==maps::ALASKA)
             .filter(|&(x,z)| sq(at[0]-x)+sq(at[1]-z)>24.)
             .map(|(x,z)| (Which::Plough,[x,z],180.)))
+        .chain(w.fire_station.present.then_some((
+            Which::FireEngine,
+            w.fire_station.engine_at,
+            guns_core::units::to_deg(w.fire_station.engine_heading),
+        )).into_iter().filter(|&(_, p, _)| sq(at[0] - p[0]) + sq(at[1] - p[1]) > 36.0 && which != Which::FireEngine))
         .chain(bowl::PARK.into_iter().filter(|p| *land.map()==maps::ALASKA &&
             sq(at[0]-p[0])+sq(at[1]-p[1])>25.).map(|p|(Which::Snowmobile,p,270.)))
+        .chain(derby::shed_machines().into_iter().filter(|(_, p, _)| *land.map()==maps::ALASKA &&
+            sq(at[0]-p[0])+sq(at[1]-p[1])>25.).map(|(v, p, h)| (v, p, h.to_degrees())))
         .filter(|_| !pacific)
         .filter(|(v, _, _)| *v != which || sq(at[0] + 35_222.0) + sq(at[1] + 6_436.0) > 400.0)
         .map(|(v, p, h)| Parked::at(v, p, deg(h), land))
@@ -1599,6 +1691,9 @@ impl Wheels {
         let car = Car::new(which.make(), at, heading, near.footing(at, high, land, None).height + 0.05);
         let pose = Pose::of(&car);
         Wheels {
+            fire_rig: [fire_engine::Rig::default(); 2],
+            fire_station: Default::default(),
+            fire_duty: Default::default(),
             snow_job: Default::default(),
             fences: Default::default(),
             marines: None,
@@ -1652,6 +1747,7 @@ impl Wheels {
             strip: strip::Strip::default(),
             ski_bases:Vec::new(),
             track: None,
+            derby: None,
         }
     }
 
@@ -1732,6 +1828,7 @@ impl Wheels {
                 Which::Buggy => "LONG TRAVEL - CROSS COUNTRY",
                 Which::Coupe => "REAR DRIVE - ROAD SPRINTS",
                 Which::Plough => "FOUR WHEEL DRIVE",
+                Which::FireEngine => "ALL WHEEL DRIVE",
                 Which::Snowmobile => crate::words::SLED,
                 Which::Odyssey => "ELECTRIC RC",
                 Which::Kart => "SINGLE SPEED - TIGHT TURNS",
@@ -1930,8 +2027,9 @@ impl Wheels {
         let level = Some(self.person().map_or_else(|| self.car.floor().y, |p| p.pos.y));
         DriveSave {
             sled_stars:[self.sled_star(0),self.sled_star(1)],
-            plough:self.cars.plough, plough_star:self.snow_job.star, snow_cuts:self.snow_job.cuts(),
+            plough:self.cars.plough, plough_star:self.snow_job.star, engine:self.cars.engine, fire_best:self.fire_duty.best_saved, snow_cuts:self.snow_job.cuts(),
             jumps:self.jumps.records,
+            derby_best:self.derby.as_ref().and_then(|d| d.best),
             charge:self.car.charge, level, lessons:self.lessons.done, stages:self.stages.records.clone(),
             second_lessons:self.second_knows | self.companion().map_or(0, |c| c.lessons.done),
             ..DriveSave::capture(at,heading,self.which,self.wear,self.sky,&self.radio,&self.explore)
@@ -1996,6 +2094,14 @@ impl Wheels {
 
     pub fn companion_mut(&mut self) -> Option<&mut Companion> {
         self.world.as_mut().and_then(|w| w.companion.as_deref_mut())
+    }
+
+    pub fn derby(&self) -> Option<&derby::Derby> {
+        self.derby.as_deref()
+    }
+
+    pub fn derby_mut(&mut self) -> Option<&mut derby::Derby> {
+        self.derby.as_deref_mut()
     }
 
     pub fn jumps_result(&self, pane: usize) -> Option<(usize, u32)> {
@@ -2179,11 +2285,16 @@ impl Wheels {
             out.extend(stages::scene(self, eye));
             self.strip.draw(self,eye,&mut out);
             self.kart_scene(eye,&mut out);
+            if let Some(d) = &self.derby {
+                out.extend(derby::scene(d, eye, land, self.sky.snowy(), self.sky.lamps(&maps::ALASKA)));
+            }
             if self.sky.snowy() {
                 let drivers=[self.car.pos,self.companion().map_or(self.car.pos,|c| c.car.pos)];
                 self.snow_job.draw(eye,land,&drivers,&mut out);
             }
             self.bowl_scene(eye,land,&mut out);
+            self.fire_station.draw(eye, self.time, self.fire_duty.bell_left > 0.0, self.sky.lamps(land.map()).max(0.20), &mut out);
+            crate::blaze::engine::fight::draw_hoses(&self.fire_duty, land, &mut out);
             self.jumps.draw(eye,self.sky.snowy(),&mut out);
             rough::draw(eye,land,self.sky.road_weather(eye).0 as f32,&mut out);
             out.extend(stages::confetti(self, eye));
@@ -2267,6 +2378,9 @@ impl Wheels {
             }
         };
         offer(car_solid(car), Target::Current, which.drive_prompt());
+        if seat == 1 && self.which == Which::FireEngine && !self.is_walking() {
+            offer(car_solid(&self.car), Target::SecondSeat, "RIDE FIRE ENGINE");
+        }
         for (i, parked) in w.fleet.iter().enumerate() {
             offer(parked.solid(), Target::Fleet(i), parked.which.drive_prompt());
         }
@@ -2294,6 +2408,7 @@ impl Wheels {
             Target::Current => car_solid(&self.companion()?.car).at,
             Target::Fleet(i) => self.world.as_ref()?.fleet[i].solid().at,
             Target::Lot(at,_) | Target::Jet(at) => at,
+            Target::SecondSeat => car_solid(&self.car).at,
         };
         Some((target,at))
     }
@@ -2336,6 +2451,16 @@ impl Wheels {
             self.climbed_in = true;
             return;
         }
+        if target == Target::SecondSeat && seat == 1 {
+            if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
+                c.walk = Walk::default();
+                c.hands.rest();
+                c.inside = true;
+                c.cut = true;
+                self.fire_duty.passenger = true;
+            }
+            return;
+        }
         let split = self.panes() == 2;
         let Some(w) = &mut self.world else { return };
         let (car,which,near) = if seat == 0 { (&self.car,self.which,&self.near) } else {
@@ -2347,7 +2472,7 @@ impl Wheels {
         let chosen = match target {
             Target::Current => old,
             Target::Fleet(i) => std::mem::replace(&mut w.fleet[i],old),
-            Target::Jet(_) => old,
+            Target::Jet(_) | Target::SecondSeat => old,
             Target::Lot(at, heading) => {
                 w.fleet.push(old);
                 w.taken.push(at);
@@ -2394,6 +2519,15 @@ impl Wheels {
     pub fn read_all(&mut self, party: &[Option<DeviceInput>; PLACES], wide: f32, glass: Option<Glass>, land: &dyn Land, dt: f64) -> Vec<Order> {
         if self.marines.is_some() { return self.read_tank(party,land); }
         if self.winter.is_some() { return self.read_snow_at(party,wide,glass); }
+        // Any button press advances the post-finish derby sequence (clip -> hay-bale podium -> Free Drive) in either pane.
+        if self.derby.as_ref().is_some_and(|d| d.ending_active()) {
+            if party.iter().flatten().any(|d| d.pressed != 0 || d.keys_pressed != 0)
+                && let Some(d) = &mut self.derby
+            {
+                d.advance_ending();
+            }
+            return Vec::new();
+        }
         // Keep both karts on the course. The up button normally opens the map
         // or starts a jet, and changing cars would invalidate the shared start.
         let mut driving;
@@ -2493,6 +2627,12 @@ impl Wheels {
             let mut party = [None; PLACES];
             party[0] = Some(*input);
             return self.read_snow_at(&party,wide,glass);
+        }
+        if self.derby.as_ref().is_some_and(|d| d.ending_active()) {
+            if (input.pressed != 0 || input.keys_pressed != 0) && let Some(d) = &mut self.derby {
+                d.advance_ending();
+            }
+            return Vec::new();
         }
         if self.explore.places.is_some() {
             self.place_input([Some(*input),None],wide,land);
@@ -2604,6 +2744,7 @@ impl Wheels {
             && (self.pickup_ready() || crate::glass::under(&page::action_box(wide, glass), wide, input));
         if self.is_walking() {
             self.hoots = false;
+            self.fire_duty.seats[0].read_input(input, self.device, true);
             if let Some(w) = &mut self.world {
                 let _ = w.walk.foot_hands.read(input, true, dt);
             }
@@ -2613,17 +2754,22 @@ impl Wheels {
                 || (self.device == Device::Pad && input.pressed & button::UP != 0)) {
                 self.explore.map_view = self.explore.map_view.next();
             }
+            let hose_remote = self.device == Device::Remote
+                && self.fire_duty.seats[0].mode == crate::blaze::engine::Mode::Hose
+                && self.nearby_car(0).is_none();
             let act = match self.device {
                 Device::Pad => input.pressed & button::A != 0,
-                Device::Remote => input.pressed & button::CLICK != 0,
+                Device::Remote => !hose_remote && input.pressed & button::CLICK != 0,
                 Device::Touch => touched,
-                _ => input.keys_pressed & (key::ENTER | key::SPACE) != 0,
+                _ => input.keys_pressed & (key::ENTER | key::SPACE) != 0 && self.fire_duty.seats[0].mode != crate::blaze::engine::Mode::Hose
+                    || input.keys_pressed & key::ENTER != 0,
             };
             if act && !self.go_in(land) {
                 self.get_in(land,input);
             }
             return Vec::new();
         }
+        self.fire_duty.seats[0].read_input(input, self.device, false);
         if self.world.is_some() && self.car.vel.length() < 0.6 {
             let out = match self.device {
                 Device::Pad => input.pressed & button::A != 0,
@@ -2631,7 +2777,7 @@ impl Wheels {
                 Device::Touch => touched,
                 _ => input.keys_pressed & key::ENTER != 0,
             };
-            if out && (self.swap_sled(0,land,input) || self.take_plough(0,land,input)) { return Vec::new(); }
+            if out && (self.swap_sled(0,land,input) || self.take_plough(0,land,input) || self.take_fire_engine(0, land, input)) { return Vec::new(); }
             if out && self.go_in(land) { return Vec::new(); }
             if out {
                 // Leave an untimed route waiting at the parked car.
@@ -2646,7 +2792,31 @@ impl Wheels {
                 return Vec::new();
             }
         }
-        self.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;
+        let carrying = self.derby.as_ref().is_some_and(|d| d.carrying(0));
+        let fire_drone = match self.device {
+            Device::Pad => input.pressed & button::X != 0,
+            Device::Remote => input.pressed & button::CLICK != 0,
+            _ => input.keys_pressed & key::H != 0,
+        };
+        if fire_drone && carrying && let Some(d) = &mut self.derby {
+            d.queue_fire(0);
+        }
+        let trick_btn = match self.device {
+            Device::Pad => input.pressed & (button::A | button::RB) != 0 || (!carrying && input.pressed & button::X != 0),
+            Device::Remote => input.pressed & button::CLICK != 0,
+            _ => input.keys_pressed & key::SPACE != 0 || (!carrying && input.keys_pressed & key::H != 0),
+        };
+        if let Some(d) = &mut self.derby && d.active() {
+            if trick_btn { d.queue_trick(0); }
+            if self.device == Device::Remote && input.pressed & button::CLICK != 0 {
+                d.queue_remote_click(0);
+            }
+        }
+        self.hoots = if self.which == Which::FireEngine {
+            self.fire_rig[0].read_horn(input, dt)
+        } else {
+            !carrying && (input.buttons & button::X != 0 || input.keys & key::H != 0)
+        };
         if self.is_open_world() {
             self.hands.read_road(input,self.invitation().is_some_and(|(host,_)| host == 1),self.car.speed());
         } else { self.hands.read(input); }
@@ -2706,6 +2876,7 @@ impl Wheels {
     pub fn put(&mut self, car: Car) {
         self.car = car;
         (self.car.vel, self.car.spin, self.car.pulled) = (V3::ZERO, V3::ZERO, None);
+        self.fire_rig[0].reset_motion(V3::ZERO);
         let pose = Pose::of(&self.car);
         (self.before, self.now, self.shown) = (pose, pose, pose);
     }
@@ -2731,15 +2902,27 @@ impl Wheels {
             self.cars.plough = true;
             self.explore.dirty = true;
         }
+        let at_station = self.fire_station.visited([self.car.pos.x, self.car.pos.z])
+            || self.companion().is_some_and(|c| self.fire_station.visited([c.car.pos.x, c.car.pos.z]));
+        if !self.cars.engine && (self.which == Which::FireEngine || at_station || self.companion().is_some_and(|c| c.which == Which::FireEngine)) {
+            self.cars.engine = true;
+            self.explore.dirty = true;
+        }
         self.hands.strip_lane = self.strip.steering(0);
         let help = self.kart_help();
-        self.hands.kart_steady = self.kart_steady(0);
-        let second = self.kart_steady(1);
-        self.hands.kart_help = help[0];
+        let d_help = self.derby_help();
+        let k0 = self.kart_steady(0);
+        let k1 = self.kart_steady(1);
+        let d0 = self.derby_steady(0);
+        let d1 = self.derby_steady(1);
+        self.hands.kart_steady = if k0 != 0. { k0 } else { d0 };
+        let second = if k1 != 0. { k1 } else { d1 };
+        self.hands.kart_help = if help[0] != 0. { help[0] } else { d_help[0] };
         if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
             c.cars.plough = self.cars.plough;
+            c.cars.engine = self.cars.engine;
             c.hands.strip_lane = self.strip.steering(1);
-            c.hands.kart_help = help[1];
+            c.hands.kart_help = if help[1] != 0. { help[1] } else { d_help[1] };
             c.hands.kart_steady = second;
         }
         self.drive_tick(land,country,others);
@@ -2759,6 +2942,7 @@ impl Wheels {
         if self.explore.map_view != explore::MapView::Full {
             self.strip_step();
             self.kart_step(land,country);
+            self.derby_step(land);
             self.strip_rival(land,country);
         }
     }
@@ -2769,6 +2953,9 @@ impl Wheels {
         if let Some(snow) = &mut self.winter { return snow.tick(seats); }
         if let Some(heat) = &mut self.explore.kart && heat.start > 0 {
             heat.start -= 1;
+            return;
+        }
+        if self.derby.as_ref().is_some_and(|d| d.ending_active()) {
             return;
         }
         // A stage is left at once by the full map, a walk, a boat or a flight: the plate goes, and that is all.
@@ -2801,7 +2988,8 @@ impl Wheels {
         let [lead, guest] = [stop(0), stop(1)];
         self.hands.stopping = lead;
         if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
-            c.hands.stopping = guest;
+            let p2_cannon = self.fire_duty.in_cannon(1) && !self.fire_duty.seats[1].cmd_drive_off;
+            c.hands.stopping = guest || p2_cannon || self.fire_duty.passenger;
         }
         // A guest can still drive while the host is away from the car.
         if self.is_walking() || self.jet_for(0).is_some() || self.afloat().is_some() { self.break_fences(); }
@@ -2813,7 +3001,7 @@ impl Wheels {
             let solids: Vec<_> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid))
                 .chain([car_solid(&self.car)]).collect();
             if let Some(c) = &mut w.companion {
-                c.drive(land, country, &solids, &w.taken, (self.time,&self.trail,&self.snow_job,&self.jumps), self.sky);
+                c.drive(land, country, &solids, &w.taken, (self.time,&self.trail,&self.snow_job,&self.jumps,&self.fire_duty,self.derby.as_deref()), self.sky);
             }
             self.sky.step(DT);
             self.events_tick();
@@ -2835,11 +3023,13 @@ impl Wheels {
             solids.extend(karting::nearby(&self.track,person.pos));
             if self.strip.present() { solids.extend(rough::furniture(person.pos)); }
             solids.extend(self.jumps.nearby(person.pos));
+            if let Some(d) = &self.derby { solids.extend(d.nearby(person.pos, true)); }
             solids.push(car_solid(&self.car));
             solids.extend(w.fleet.iter().map(Parked::solid));
             if let Some(c) = w.companion.as_deref().or_else(|| w.parked_pilot()) {
                 solids.push(car_solid(&c.car));
             }
+            person.slip = self.fire_duty.ice_at(person.pos.x, person.pos.z);
             w.walk.step(&mut person, self.inside, &self.near, &solids, land, country);
             let p_at = [person.pos.x, person.pos.z];
             let p_speed = person.vel.length();
@@ -2849,8 +3039,9 @@ impl Wheels {
                 let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).chain([car_solid(&self.car)])
                     .chain(self.strip.nearby(c.position()).chain(karting::nearby(&self.track,c.position())))
                     .chain(rough::furniture(c.position()).filter(|_| self.strip.present()))
-                    .chain(self.jumps.nearby(c.position())).collect();
-                c.drive(land, country, &p2_solids, &w.taken, (time,&self.trail,&self.snow_job,&self.jumps), self.sky);
+                    .chain(self.jumps.nearby(c.position()))
+                    .chain(self.derby.iter().flat_map(|d| d.nearby(c.position(), c.person().is_some()))).collect();
+                c.drive(land, country, &p2_solids, &w.taken, (time,&self.trail,&self.snow_job,&self.jumps,&self.fire_duty,self.derby.as_deref()), self.sky);
                 Some([c.position().x, c.position().z])
             } else {
                 None
@@ -2866,7 +3057,13 @@ impl Wheels {
             return;
         }
         self.hands.cruise = self.is_open_world();
-        let mut pedals = self.hands.driving(&self.car,self.device,self.which);
+        let hold_fire = (self.fire_duty.in_cannon(0) && !self.fire_duty.seats[0].cmd_drive_off)
+            || (self.fire_duty.end_left > 0.0 && self.fire_duty.was_at_fire);
+        let mut pedals = if hold_fire {
+            Pedals { brake: 0.85, handbrake: true, ..Default::default() }
+        } else {
+            self.hands.driving(&self.car, self.device, self.which)
+        };
         if *land.map() == maps::ALASKA { rough::assist(&self.car,&mut pedals,self.hands.gentle); }
         self.jumps.assist(&self.car, &mut pedals, self.hands.gentle);
         self.learn(&pedals, country, self.near.paved_here([self.car.pos.x, self.car.pos.z], land), DT);
@@ -2913,6 +3110,7 @@ impl Wheels {
         standing.extend(karting::nearby(&self.track,was));
         if self.strip.present() { standing.extend(rough::furniture(was)); }
         standing.extend(self.jumps.nearby(was));
+        if let Some(d) = &self.derby { standing.extend(d.nearby(was, false)); }
         let joined: Vec<Solid> = if standing.is_empty() { Vec::new() } else { others.iter().copied().chain(standing).collect() };
         let others = if joined.is_empty() { others } else { &joined[..] };
         self.near.look(self.car.pos, land);
@@ -2926,12 +3124,19 @@ impl Wheels {
         let guest = self.world.as_ref().and_then(|w| w.companion.as_ref());
         let packed = |p| self.trail.packed(p,self.time).max(guest.map_or(0.,|c| c.trail.packed(p,self.time)));
         let landing = self.marines.is_some();
+        if self.which == Which::FireEngine {
+            self.fire_rig[0].step(&mut self.car);
+        } else {
+            self.car.extra_mass = 0.0;
+        }
         self.car.step_on(&pedals, &|x, z| {
             let patch = self.jumps.patch(x, z, snow, near.driven_patch([x, z], high, land, country, packed, snow));
+            let patch = self.derby.as_ref().map_or(patch, |d| d.patch(x, z, land, snow, patch));
             if self.which==Which::Snowmobile {
                 return contact(guns_flight::car::sled::surface(patch,snow,speed),wet,speed,[x,z])
             }
             let (mut foot,loose)=if self.sky.snowy() { self.snow_job.patch(x,z,patch) } else { patch };
+            self.fire_duty.apply_wheel_ice(0, x, z, &mut foot);
             // Tidal mud is marked as water in the broad cover map. The
             // tracked vehicle can wade across the beach on its own power.
             if landing && foot.soft>=0.5 && (x-marines::X).abs()<130. && z<=marines::BEACH+15. {
@@ -2940,6 +3145,7 @@ impl Wheels {
             }
             contact((foot,loose),wet,speed,[x,z])
         });
+        if let Some(d) = &self.derby { d.contain(&mut self.car); }
         let taken = self.world.as_ref().map(|w| &w.taken[..]).unwrap_or(&[]);
         for solid in self.near.rails_at(self.car.floor().y).chain(&self.near.solids).filter(|s| s.who != under::FENCE).filter(|s| s.who != 2 || !taken.iter().any(|t| sq(t[0] - s.at[0]) + sq(t[1] - s.at[1]) < 1.0)).chain(&self.parked).chain(others) {
             run_into(&mut self.car, solid);
@@ -2951,12 +3157,17 @@ impl Wheels {
             }
         }
         let p2_at = if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
+            if c.which == Which::FireEngine && c.person().is_none() && !self.fire_duty.passenger {
+                self.fire_rig[1].step(&mut c.car);
+            }
             let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid))
-                .chain(self.strip.nearby(c.position()).chain(karting::nearby(&self.track,c.position())).chain(rough::furniture(c.position()).filter(|_| self.strip.present())).chain(self.jumps.nearby(c.position()))
+                .chain(self.strip.nearby(c.position()).chain(karting::nearby(&self.track,c.position())).chain(rough::furniture(c.position()).filter(|_| self.strip.present())).chain(self.jumps.nearby(c.position())).chain(self.derby.iter().flat_map(|d| d.nearby(c.position(), c.person().is_some())))
                     .filter(|s| sq(s.at[0]-was.x)+sq(s.at[1]-was.z) >= sq(30.))).collect();
-            c.drive(land, country, &p2_solids, &w.taken, (self.time,&self.trail,&self.snow_job,&self.jumps), self.sky);
+            c.drive(land, country, &p2_solids, &w.taken, (self.time,&self.trail,&self.snow_job,&self.jumps,&self.fire_duty,self.derby.as_deref()), self.sky);
             if c.person().is_some() {
                 run_into(&mut self.car, &car_solid(&c.car));
+            } else if self.derby.as_ref().is_some_and(|d| d.active()) {
+                derby::knocks::derby_bump_car(&mut self.car, &mut c.car);
             } else {
                 self.car.bump_car(&mut c.car);
             }
@@ -3021,6 +3232,7 @@ impl Wheels {
     pub fn follow(&mut self, blend: f64, dt: f64) {
         self.strip.follow(blend,dt);
         if let Some(t) = &mut self.track { t.follow(blend,dt); }
+        if let Some(d) = &mut self.derby { d.follow(blend); }
         if self.explore.fade_in > 0. { self.explore.fade_in -= dt; }
         if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
             c.follow_view(blend, dt);
@@ -3072,6 +3284,12 @@ impl Wheels {
         if let Some(w) = &self.world && w.walk.person.is_some() {
             return w.walk.camera(self.inside, land);
         }
+        if let Some(cam) = self.derby_end_camera() {
+            return cam;
+        }
+        if let Some(cam) = self.derby_knock_camera(0, land) {
+            return cam;
+        }
         if self.inside { cab_view(&self.follow,self.which,&self.ride()) } else { self.follow.chase(&self.ride(), self.which.make(), &|x, z| land.height(x, z)) }
     }
 
@@ -3079,7 +3297,22 @@ impl Wheels {
     pub fn camera_for(&self, pane: usize, land: &dyn Land) -> Camera {
         if let Some(m) = &self.marines { return m.camera(&self.shown,pane,land); }
         if let Some(air) = self.world.as_ref().and_then(|w| w.air.get(pane)?.as_ref()) { return air.camera() }
+        if let Some(cam) = self.derby_end_camera() {
+            return cam;
+        }
+        if pane == 1 && let Some(cam) = self.derby_knock_camera(1, land) {
+            return cam;
+        }
         if pane == 1 && let Some(c) = self.companion() {
+            if self.fire_duty.passenger && self.which == Which::FireEngine {
+                let mut ride = self.ride();
+                ride.eye = v3(0.58, 2.40, 2.26);
+                return if c.inside {
+                    cab_view(&self.follow, Which::FireEngine, &ride)
+                } else {
+                    self.follow.chase(&ride, Which::FireEngine.make(), &|x, z| land.height(x, z))
+                };
+            }
             return c.camera(land);
         }
         self.camera(land)
@@ -3185,8 +3418,18 @@ impl Wheels {
             }
             rough::splash(&self.car,self.time,land,&mut puffs);
             if let Some(c)=self.companion() { rough::splash(&c.car,self.time,land,&mut puffs); }
+            if let Some(d)=&self.derby {
+                d.splash(&self.car,self.time,self.sky.snowy(),&mut puffs);
+                d.feel_puffs(0, &self.car, self.time, &mut puffs);
+                if let Some(c)=self.companion() {
+                    d.splash(&c.car,self.time,self.sky.snowy(),&mut puffs);
+                    d.feel_puffs(1, &c.car, self.time, &mut puffs);
+                }
+                d.ambient_puffs(eye, self.time, &mut puffs);
+            }
         }
         if let Some(m) = &self.marines { m.smoke(&mut puffs); }
+        self.fire_duty.end_puffs(&mut puffs);
         self.front_cloud(eye,land,&mut puffs);
         puffs
     }
@@ -3231,18 +3474,19 @@ impl Wheels {
         let lamps = |pose: &Pose, which: Which, car: &Car| {
             // Centres of the two stop lenses in the shell's local frame.
             let (x,y,z) = match which {
-                Which::Truck => (0.90,0.90,-3.08),
+                Which::Truck => (0.905,0.92,-3.08),
                 Which::Rally => (0.47,0.78,-1.94),
                 Which::Tourer | Which::Jade => (0.78,0.85,-2.14),
                 Which::Coupe | Which::Arc => (0.64,0.81,-2.20),
                 Which::Buggy | Which::Flux => (0.36,0.96,-1.69),
                 Which::Snowmobile => (0.12,0.45,-1.5),
                 Which::Plough => (0.96,0.86,-3.19),
+                Which::FireEngine => (1.04, 0.83, -4.60),
                 Which::Odyssey => (0.15,0.19,-0.39),
                 Which::Kart => (0.375,0.175,-0.78),
                 Which::Tug => (0.,0.,0.),
             };
-            let high=if which==Which::Plough {1.89} else {0.72};
+            let high=if matches!(which, Which::Plough | Which::FireEngine) {1.89} else {0.72};
             (pose.floor + pose.att.up()*high, pose.att, [x,y-high as f32,z,car.stop_lamps() as f32],which==Which::Plough)
         };
         let first = (self.jet_for(0).is_none() && !self.is_walking() && self.craft().is_none())
@@ -3255,12 +3499,12 @@ impl Wheels {
     /// A second driver sees the occupied car, never the dashboard camera or its trails.
     pub fn exterior(&self) -> Vec<Body> {
         car_bodies(self.which, &self.shown, false, true, Some((&self.motor, self.hands.back)), &self.car,
-            Finish { wear: self.wear, buggy: SUNSET, textured_cab: false })
+            Finish { wear: self.wear, buggy: SUNSET, textured_cab: false, fire: self.fire_rig[0], time: self.time })
     }
 
     /// Live pickup cab state for `pane` when seated inside `Which::Truck`.
     pub(crate) fn cab_pose(&self, pane: usize, walking: bool, radio_freq10: f64, rain: f64, snow: bool) -> Option<guns_render::jets::CabPose> {
-        if self.marines.is_some() || self.jet_for(pane).is_some() {
+        if self.marines.is_some() || self.jet_for(pane).is_some() || self.race_is_ending() {
             return None;
         }
         let (which, inside, shown, car, motor, hands) = if pane == 1 {
@@ -3312,6 +3556,74 @@ impl Wheels {
         })
     }
 
+    /// The drone race shows its filmed clip or its winners, and nobody's own car.
+    fn race_is_ending(&self) -> bool {
+        self.derby.as_ref().is_some_and(|d| d.ending_active())
+    }
+
+    /// Collect exterior poses for every pickup (`Which::Truck`) visible from `pane` when textured
+    /// exterior models (`pickup_body*`) are loaded on the graphics card.
+    pub(crate) fn car_body_poses(&self, pane: usize, walking: bool, rain: f64, snow: bool) -> Vec<guns_render::jets::CarBodyPose> {
+        if self.marines.is_some() || self.race_is_ending() {
+            return Vec::new();
+        }
+        const KODIAK_BLUE: [f32; 3] = [0.016, 0.104, 0.178];
+        let wipers_on = rain > 0.001 || snow;
+        let wiper_phase = (self.time * 0.8).fract() as f32;
+        let build = |p: &Pose, car: &Car, wear: f32, scuffs: u32, occupied: bool, inside: bool, reverse: bool| -> guns_render::jets::CarBodyPose {
+            let radius = car.make.radius;
+            const VISUAL_RADIUS: f64 = 0.415;
+            let wheels = core::array::from_fn(|i| {
+                let (at, steer, spin) = p.wheels[i];
+                let squash = (p.loads[i] / (360_000.0 * radius)).clamp(0.0, 0.055);
+                let centre = at + p.att.up() * (VISUAL_RADIUS - radius - VISUAL_RADIUS * squash);
+                (centre, steer, spin, VISUAL_RADIUS * squash)
+            });
+            let indicator = if occupied && p.steer.abs() > 0.14 { p.steer.signum() as f32 } else { 0.0 };
+            guns_render::jets::CarBodyPose {
+                floor: p.floor,
+                att: p.att,
+                paint: KODIAK_BLUE,
+                wear: wear.clamp(0.0, 1.0),
+                snow: if snow { 1.0 } else { 0.0 },
+                damage: (scuffs as f32 / 8.0).clamp(0.0, 1.0),
+                brake: if occupied { car.stop_lamps() as f32 } else { 0.0 },
+                reverse: if occupied && reverse { 1.0 } else { 0.0 },
+                indicator,
+                occupied,
+                inside,
+                wipers_on: occupied && wipers_on,
+                wiper_phase,
+                wheel_lock: -9.0 * p.steer,
+                time: self.time,
+                wheels,
+                bare: false,
+            }
+        };
+
+        let mut out = Vec::new();
+        let driving = self.jet_for(0).is_none() && !walking && self.craft().is_none();
+        let p1_inside = driving && pane == 0 && self.inside;
+        if self.which == Which::Truck {
+            out.push(build(&self.shown, &self.car, self.wear, self.scuffs, driving || self.is_fetched(), p1_inside, self.hands.back));
+        }
+        if let Some(w) = &self.world {
+            if let Some(c) = &w.companion && c.which == Which::Truck {
+                let p2_inside = pane == 1 && c.inside && c.person().is_none();
+                out.push(build(&c.shown, &c.car, c.wear, c.scuffs, c.person().is_none(), p2_inside, c.hands.back));
+            }
+            if let Some(c) = w.parked_pilot() && c.which == Which::Truck {
+                out.push(build(&c.shown, &c.car, c.wear, c.scuffs, false, false, false));
+            }
+            for p in &w.fleet {
+                if p.which == Which::Truck {
+                    out.push(build(&Pose::of(&p.car), &p.car, 0.0, 0, false, false, false));
+                }
+            }
+        }
+        out
+    }
+
     pub fn bodies_for(&self, pane: usize) -> Vec<Body> {
         self.bodies_for_cab(pane, false)
     }
@@ -3354,11 +3666,16 @@ impl Wheels {
     }
 
     fn draw_cars(&self, pane: usize, walking: bool, mut partner: Option<&mut Vec<Body>>, textured_cab: bool) -> Vec<Body> {
+        if self.derby.as_ref().is_some_and(|d| d.ending_active()) {
+            return Vec::new();
+        }
         let mut all: Vec<Body> = self.trail.lines(self.time).chain(self.trail.stones(self.time)).collect();
         if let Some(stand) = self.world.as_ref().and_then(|w| w.stand) { all.push(stand.body()); }
         if let Some(v) = self.world.as_ref().and_then(|w| w.vessel.as_ref()) { v.bodies(&mut all); }
         let driving = self.jet_for(0).is_none() && !walking && self.craft().is_none();
-        let p1_inside = driving && pane == 0 && self.inside;
+        let knock_out0 = self.derby.as_ref().is_some_and(|d| d.knock_camera_behind(0));
+        let knock_out1 = self.derby.as_ref().is_some_and(|d| d.knock_camera_behind(1));
+        let p1_inside = driving && pane == 0 && self.inside && !knock_out0;
         let mut add = |all: &mut Vec<Body>, seat, mut parts:Vec<Body>| {
             if self.sky.snowy() && let Some(hull)=parts.first().filter(|b| b.shape==Shape::SledHull).copied() {
                 if self.seated(seat) {sled::sit(&mut parts,hull);}
@@ -3388,6 +3705,13 @@ impl Wheels {
                     }
                 }
             }
+            let inside_seat = pane == seat && if seat == 0 { p1_inside } else { self.companion().is_some_and(|c| c.inside && !knock_out1) };
+            if !inside_seat && self.derby.as_ref().is_some_and(|d| d.active()) {
+                let (which, p) = if seat == 0 { (self.which, &self.shown) }
+                    else if let Some(c) = self.companion() { (c.which, &c.shown) }
+                    else { (self.which, &self.shown) };
+                parts.extend(derby::cast::player_plates(which, p.floor, p.att, p.vel));
+            }
             if seat != pane && let Some(out) = partner.take() {
                 *out = parts;
             } else {
@@ -3395,27 +3719,44 @@ impl Wheels {
             }
         };
         add(&mut all, 0, car_bodies(self.which, &self.shown, p1_inside, driving || self.is_fetched(), Some((&self.motor, self.hands.back)), &self.car,
-            Finish { wear: self.wear, buggy: if self.panes() == 2 { GLACIER } else { SUNSET }, textured_cab: textured_cab && pane == 0 }));
+            Finish { wear: self.wear, buggy: if self.panes() == 2 { GLACIER } else { SUNSET }, textured_cab: textured_cab && pane == 0, fire: self.fire_rig[0], time: self.time }));
+        if self.fire_duty.passenger && self.which == Which::FireEngine {
+            let p2_cab = pane == 1 && self.companion().is_some_and(|c| c.inside);
+            if !p2_cab {
+                let seat2 = self.shown.floor + self.shown.att.rotate(v3(0.58, 1.66, 2.26));
+                all.push(Body {
+                    shape: Shape::PickupDriver,
+                    at: seat2,
+                    turn: self.shown.att,
+                    scale: 1.0,
+                    tint: [0.85, 0.22, 0.025],
+                    pose: [0.0; 4],
+                    vel: self.shown.vel,
+                });
+            }
+        }
         if let Some(w) = &self.world {
             let rain = if self.is_open_world() { self.sky.road_weather(self.car.pos).1 } else { 0. };
             all.extend(rain_screen(self.which, &self.shown, p1_inside, rain, self.time));
             if let Some(c) = &w.companion {
                 all.extend(c.trail.lines(self.time).chain(c.trail.stones(self.time)));
-                let p2_inside = pane == 1 && c.inside && c.person().is_none();
+                let p2_inside = pane == 1 && c.inside && c.person().is_none() && !knock_out1;
                 all.extend(rain_screen(c.which, &c.shown, p2_inside, self.sky.road_weather(c.car.pos).1, self.time));
                 if c.person().is_some() { all.push(c.walk.shown.explorer([0.85, 0.22, 0.025])); }
                 add(&mut all, 1, car_bodies(c.which, &c.shown, p2_inside, c.person().is_none(), Some((&c.motor, c.hands.back)), &c.car,
-                    Finish { wear: c.wear, buggy: SUNSET, textured_cab: textured_cab && pane == 1 }));
+                    Finish { wear: c.wear, buggy: SUNSET, textured_cab: textured_cab && pane == 1, fire: self.fire_rig[1], time: self.time }));
             }
             if let Some(c) = w.parked_pilot() {
                 all.extend(car_bodies(c.which, &c.shown, false, false, None, &c.car,
-                    Finish { wear: c.wear, buggy: SUNSET, textured_cab: false }));
+                    Finish { wear: c.wear, buggy: SUNSET, textured_cab: false, fire: fire_engine::Rig::default(), time: self.time }));
             }
             for p in &w.fleet {
-                if matches!(p.which,Which::Plough|Which::Snowmobile) && (p.car.pos-self.car.pos).length()>350.
-                    && !w.companion.as_ref().is_some_and(|c| (c.car.pos-p.car.pos).length()<350.) { continue }
+                // A big one is seen from further off.
+                let far = if matches!(p.which, Which::Plough|Which::FireEngine) { 450. } else { 350. };
+                if matches!(p.which,Which::Plough|Which::FireEngine|Which::Snowmobile|Which::Buggy|Which::Kart|Which::Odyssey) && (p.car.pos-self.car.pos).length()>far
+                    && !w.companion.as_ref().is_some_and(|c| (c.car.pos-p.car.pos).length()<far) { continue }
                 let buggy=if p.which==Which::Snowmobile && p.car.pos.z>51660. {GLACIER}else{SUNSET};
-                all.extend(car_bodies(p.which, &Pose::of(&p.car), false, false, None, &p.car, Finish { wear:0.,buggy, textured_cab: false }));
+                all.extend(car_bodies(p.which, &Pose::of(&p.car), false, false, None, &p.car, Finish { wear:0.,buggy, textured_cab: false, fire: fire_engine::Rig::default(), time: self.time }));
             }
             if walking && (pane != 0 || !self.inside) {
                 all.push(w.walk.shown.explorer([0.012, 0.19, 0.45]));
@@ -3434,6 +3775,62 @@ impl Wheels {
         (load as f32,self.snow_job.horn(self.time))
     }
 
+    /// True when the player is in a side activity (kart heat, ski resort, tank landing) where roadside fires pause.
+    pub(crate) fn is_side_activity(&self) -> bool {
+        self.explore.kart.is_some() || self.winter.is_some() || self.marines.is_some()
+    }
+
+    /// Apply hose recoil pushback to a walking firefighter and turn them smoothly toward their nozzle aim.
+    pub(crate) fn push_walker(&mut self, seat: usize, dv: V3, face_heading: f64) {
+        let Some(w) = &mut self.world else { return };
+        let person = if seat == 0 {
+            w.walk.person.as_mut()
+        } else {
+            w.companion.as_mut().and_then(|c| c.walk.person.as_mut())
+        };
+        if let Some(p) = person {
+            p.vel += dv;
+            p.heading = wrap_pi(p.heading + wrap_pi(face_heading - p.heading) * lag(DT, 0.10));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn place_walker_for_test(&mut self, seat: usize, at: [f64; 2], land: &dyn Land) {
+        let Some(w) = &mut self.world else { return };
+        let walk = if seat == 0 {
+            &mut w.walk
+        } else if let Some(c) = w.companion.as_mut() {
+            &mut c.walk
+        } else {
+            return;
+        };
+        walk.arrive(Person::at(at, 0.0, land));
+    }
+
+    /// World positions of any active fire-engine sirens (for extended-range traffic pull-over).
+    pub(crate) fn siren_positions(&self) -> Vec<V3> {
+        let mut out = Vec::new();
+        if self.which == Which::FireEngine && self.fire_rig[0].siren {
+            out.push(self.car.pos);
+        }
+        if let Some(c) = self.companion() && c.which == Which::FireEngine && self.fire_rig[1].siren {
+            out.push(c.car.pos);
+        }
+        out
+    }
+
+    /// Fire engine audio mix levels: `(siren, bell, water, fire_roar)`.
+    pub(crate) fn fire_sound(&self) -> (f32, f32, f32, f32) {
+        let siren_on = (self.which == Which::FireEngine && self.fire_rig[0].siren)
+            || self.companion().is_some_and(|c| c.which == Which::FireEngine && self.fire_rig[1].siren);
+        (
+            if siren_on { 1.0 } else { 0.0 },
+            self.fire_duty.sound_bell,
+            self.fire_duty.sound_water,
+            self.fire_duty.sound_roar,
+        )
+    }
+
     /// What of it is drawn (single-pane view).
     pub fn bodies(&self) -> Vec<Body> {
         self.bodies_for(0)
@@ -3449,6 +3846,7 @@ fn gears(which: Which) -> &'static motor::Box {
         Which::Buggy => &motor::BUGGYS,
         Which::Coupe => &motor::COUPES,
         Which::Plough => &motor::PLOUGHS,
+        Which::FireEngine => &motor::FIRE_ENGINES,
         Which::Snowmobile => &motor::KARTS,
         Which::Odyssey => &motor::RC,
         Which::Kart => &motor::KARTS,

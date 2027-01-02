@@ -68,7 +68,7 @@ pub fn good(which: Which) -> &'static str {
     match which {
         Which::Arc | Which::Jade | Which::Coupe => "FAST",
         Which::Rally | Which::Buggy => "DIRT",
-        Which::Snowmobile | Which::Plough | Which::Tourer | Which::Truck | Which::Flux => "SNOW",
+        Which::Snowmobile | Which::Plough | Which::FireEngine | Which::Tourer | Which::Truck | Which::Flux => "SNOW",
         Which::Kart | Which::Odyssey | Which::Tug => "SMALL",
     }
 }
@@ -77,6 +77,7 @@ pub fn good(which: Which) -> &'static str {
 pub fn name(which: Which) -> &'static str {
     match which {
         Which::Plough => "PLOUGH",
+        Which::FireEngine => "FIRE ENGINE",
         Which::Snowmobile => crate::words::SLED,
         Which::Truck => "PICKUP",
         Which::Kart => "KART",
@@ -122,21 +123,36 @@ pub struct Strip {
     /// Seconds left before it goes away. Nought when it is away.
     pub left: f64,
     pub plough: bool,
+    pub engine: bool,
 }
 
 impl Strip {
+    fn list(&self, which: Which) -> Vec<Which> {
+        let mut ring = ORDER.to_vec();
+        if self.plough || which == Which::Plough {
+            ring.push(Which::Plough);
+        }
+        if self.engine || which == Which::FireEngine {
+            ring.push(Which::FireEngine);
+        }
+        ring.push(Which::Snowmobile);
+        ring
+    }
+
     pub fn offset(&self, which: Which, by: isize) -> Which {
-        if !self.plough && which!=Which::Plough { return away(which,by); }
-        let mut ring=[Which::Plough;ORDER.len()+2];
-        ring[..ORDER.len()].copy_from_slice(&ORDER);
-        ring[ORDER.len()+1]=Which::Snowmobile;
-        let i=ring.iter().position(|&w| w==which).unwrap();
-        ring[(i as isize+by).rem_euclid(ring.len() as isize) as usize]
+        if !self.plough && !self.engine && !matches!(which, Which::Plough | Which::FireEngine) {
+            return away(which, by);
+        }
+        let ring = self.list(which);
+        let i = ring.iter().position(|&w| w == which).unwrap_or(0);
+        ring[(i as isize + by).rem_euclid(ring.len() as isize) as usize]
     }
 
     pub fn next(&self, which: Which, way: Way) -> Which {
-        if !self.plough && which!=Which::Plough { return step(which,way); }
-        self.offset(which,if way==Way::On {1} else {-1})
+        if !self.plough && !self.engine && !matches!(which, Which::Plough | Which::FireEngine) {
+            return step(which, way);
+        }
+        self.offset(which, if way == Way::On { 1 } else { -1 })
     }
 
     pub fn shown(&self) -> bool {
@@ -493,6 +509,34 @@ fn draw_car(which: Which, large: bool) -> Rc<[Line]> {
             prism(&mut faces,&[[0.4,1.1],[2.54,1.1],[2.3,2.9],[0.4,2.9]],[-1.2,1.2],yellow,px);
             faces.push(Face::flat(&[[0.7,1.9],[2.26,1.9],[2.1,2.7],[0.7,2.7]],1.21,GLASS,px));
             prism(&mut faces,&[[3.4,1.4],[3.3,0.48],[3.9,0.27],[3.65,1.4]],[-1.65,1.65],yellow,px);
+        }
+        Which::FireEngine => {
+            let lime = super::fire_engine::LIME_YELLOW;
+            let chrome = [0.76, 0.79, 0.82];
+            let shutter = [0.42, 0.45, 0.48];
+            let red = [0.80, 0.04, 0.03];
+            // Three axles: front + tandem rear
+            for along in [m.front, -1.35, -2.70] {
+                for side in [-1.0, 1.0] {
+                    let (z0, z1) = (side * m.track * 0.5 - 0.16, side * m.track * 0.5 + 0.16);
+                    prism(&mut faces, &octagon(along, m.radius, m.radius), [z0, z1], TYRE, px);
+                    let (a, b) = if side > 0.0 { (z1 - 0.03, z1 + 0.005) } else { (z0 - 0.005, z0 + 0.03) };
+                    prism(&mut faces, &octagon(along, m.radius, m.radius * 0.55), [a, b], HUB, px);
+                }
+            }
+            // Apparatus body + crew cab
+            prism(&mut faces, &[[-4.55, 0.72], [1.22, 0.72], [1.22, 2.86], [-4.55, 2.86]], [-1.24, 1.24], lime, px);
+            prism(&mut faces, &[[1.28, 1.08], [3.52, 1.08], [3.36, 2.98], [1.28, 2.98]], [-1.24, 1.24], lime, px);
+            // Chrome front bumper & rear tailboard
+            prism(&mut faces, &[[3.44, 0.56], [3.74, 0.56], [3.74, 0.94], [3.44, 0.94]], [-1.26, 1.26], chrome, px);
+            prism(&mut faces, &[[-4.94, 0.56], [-4.50, 0.56], [-4.50, 0.72], [-4.94, 0.72]], [-1.26, 1.26], chrome, px);
+            // Roller shutter lockers, cab glass, ladder, roof beacons & cannon
+            faces.push(Face::flat(&[[1.46, 1.96], [3.44, 1.96], [3.32, 2.80], [1.46, 2.80]], 1.25, GLASS, px));
+            faces.push(Face::flat(&[[-3.26, 1.32], [-0.82, 1.32], [-0.82, 2.52], [-3.26, 2.52]], 1.25, [shutter[0], shutter[1], shutter[2], 1.0], px));
+            faces.push(Face::flat(&[[-4.42, 0.78], [-3.52, 0.78], [-3.52, 2.52], [-4.42, 2.52]], 1.25, [shutter[0], shutter[1], shutter[2], 1.0], px));
+            prism(&mut faces, &[[-4.45, 2.26], [0.95, 2.26], [0.95, 2.66], [-4.45, 2.66]], [1.26, 1.34], chrome, px);
+            prism(&mut faces, &[[2.92, 3.00], [3.18, 3.00], [3.18, 3.24], [2.92, 3.24]], [-0.95, 0.95], red, px);
+            prism(&mut faces, &[[0.44, 2.92], [1.48, 3.44], [1.42, 3.58], [0.44, 3.30]], [-0.08, 0.08], chrome, px);
         }
         Which::Truck => pickup(&mut faces, which, px),
         Which::Kart => kart(&mut faces, which, px),

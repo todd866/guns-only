@@ -28,3 +28,29 @@ fn a_shed_that_nobody_helps_is_lost_and_one_that_is_hosed_is_not() {
     assert!(matches!(helped.outcome(), Some(Outcome::Saved(left)) if left > 0.6), "{:?}", helped.outcome());
     assert!(alone.fire.lost() > helped.fire.lost() + 0.3);
 }
+
+#[test]
+fn hillside_left_alone_crosses_the_slope_in_about_eight_minutes_and_takes_the_cabins() {
+    let mut blaze = Blaze::begin(Site::Hillside, 7, &crate::Plain, hillside::air(), Tuning::default());
+    let mut cabins_hit = None;
+    for sec in 1..=720 {
+        for _ in 0..120 {
+            blaze.step(&crate::Plain);
+        }
+        if cabins_hit.is_none() && blaze.fire.homes_lost() > 0.01 {
+            cabins_hit = Some(sec);
+        }
+        if sec % 60 == 0 {
+            println!(
+                "t={sec:3}s slope_standing={:.1}% homes_lost={:.1}% burning={} power={:.0}kW",
+                blaze.slope_standing() * 100.0,
+                blaze.fire.homes_lost() * 100.0,
+                blaze.fire.burning(),
+                blaze.fire.power(),
+            );
+        }
+    }
+    println!("cabins first hit at {:?} s, final homes_lost={:.1}%", cabins_hit, blaze.fire.homes_lost() * 100.0);
+    assert!(cabins_hit.is_some(), "fire never reached cabins");
+    assert!(blaze.fire.homes_lost() > 0.25, "cabins did not burn: {:.1}%", blaze.fire.homes_lost() * 100.0);
+}

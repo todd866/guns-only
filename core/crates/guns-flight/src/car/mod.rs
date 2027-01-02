@@ -255,6 +255,8 @@ pub struct Car {
     pub hit: f64,
     /// Newtons that something on a bar pulls with, and where. Set for each tick by whoever tows.
     pub pulled: Option<(V3, V3)>,
+    /// Additional carried mass (e.g. water in a fire engine tank), kg. Zero for all ordinary vehicles.
+    pub extra_mass: f64,
     /// How it is helped out of a slide, radians a second each second.
     kind: f64,
     pub lean: f64,
@@ -488,7 +490,7 @@ impl Car {
         Car { make, pos, att, vel: V3::ZERO, spin: V3::ZERO, wheels, steer: 0.0, push: 0.0, pressure: 0.0, charge: 1., combustion: 0., regen: 0.,
             release: 0.,
             gearbox: std::ptr::eq(make,&makes::RALLY).then(gearbox::Gearbox::default),
-            hit: 0.0, pulled: None, lean: 0., kind: 0.0 }
+            hit: 0.0, pulled: None, extra_mass: 0.0, lean: 0., kind: 0.0 }
     }
 
     /// Under a strong lift the following car needs the same warning
@@ -759,13 +761,14 @@ impl Car {
 
     fn part(&mut self, pedals: &Pedals, speed: f64, relief: f64, under: &dyn Fn(f64, f64) -> (Footing, f64)) {
         let m = self.make;
+        let mass = m.weight + self.extra_mass.max(0.0);
         let (up, forward) = (self.att.up(), self.att.forward());
-        let mut force = V3::UP * (-m.weight * G0);
+        let mut force = V3::UP * (-mass * G0);
         let mut twist = V3::ZERO;
         let mut reaction = 0.;
         let mut airborne = true;
         // Wheel inertia I = equivalent mass * radius², tuned for jumps.
-        let equivalent = 0.013 * m.weight;
+        let equivalent = 0.013 * mass;
         // The air, and what the engine can do at this speed.
         let fast = self.vel.length();
         force -= self.vel * (0.5 * 1.2 * m.blunt * fast);
@@ -803,7 +806,7 @@ impl Car {
             let engaged = smoothstep(speed,3.,7.)*(1.-smoothstep(self.pressure,0.,0.35));
             overrun*(1.+engaged*(box_.overrun(speed)-1.))
         } else { overrun };
-        let drag = driveline(m.weight*overrun,m.drives_front);
+        let drag = driveline(mass * overrun, m.drives_front);
         let braking = self.pressure;
         let (fronts, backs) = if m.tracked { (0.,0.) } else { (tan(self.steer), -tan(m.crabs * self.steer)) };
         let round = (fronts - backs) / (m.front + m.back);
@@ -843,7 +846,7 @@ impl Car {
             let wheel = &mut self.wheels[i];
             // Each end's springs are as strong as what they carry.
             let part = if front { m.back } else { m.front } * 2.0 / (m.front + m.back);
-            let (share, spring) = (m.weight / 4.0, m.spring * part);
+            let (share, spring) = (mass / 4.0, m.spring * part);
             // Every wheel points along its own circle, and the inner one's is smaller.
             let turned = atan((if front { fronts } else { backs }) / (1.0 - hand * 0.5 * m.track * round).max(0.2));
             (wheel.turned, wheel.press) = (turned, press.clamp(0.0, m.reach));
@@ -1135,7 +1138,7 @@ impl Car {
             force += pull;
             twist += (at - self.pos).cross(pull);
         }
-        self.vel += force * (STEP / m.weight);
+        self.vel += force * (STEP / mass);
         // Turning is worked out in its own axes, where how hard it is to turn does not change.
         let mine = self.att.unrotate(twist);
         let mut w = self.att.unrotate(self.spin);
@@ -1152,7 +1155,7 @@ impl Car {
             let back = self.att.unrotate(up.cross(V3::UP));
             w = w + back * (9.0 * STEP / 0.5) - v3(w.x, 0.0, w.z) * (2.5 * STEP);
         }
-        w += v3(mine.x / (m.weight * a), mine.y / (m.weight * b), mine.z / (m.weight * c)) * STEP;
+        w += v3(mine.x / (mass * a), mine.y / (mass * b), mine.z / (mass * c)) * STEP;
         w *= 1.0 - 0.25 * STEP;
         self.spin = self.att.rotate(w);
         self.pos += self.vel * STEP;
@@ -1187,14 +1190,15 @@ impl Car {
         if into <= 0.0 {
             return;
         }
+        let mass = m.weight + self.extra_mass.max(0.0);
         let lever = arm.cross(out).y;
-        let heavy = 1.0 / m.weight + sq(lever) / (m.weight * m.lazy[1]);
+        let heavy = 1.0 / mass + sq(lever) / (mass * m.lazy[1]);
         let give = 1.15 * into / heavy;
         let scrape = v.reject(out).flat();
         let rub = scrape.unit_or(V3::ZERO) * -(0.25 * give).min(scrape.length() / heavy * 0.5);
         let push = out * give + rub;
-        self.vel += push * (1.0 / m.weight);
-        self.spin += V3::UP * (arm.cross(push).y / (m.weight * m.lazy[1]));
+        self.vel += push * (1.0 / mass);
+        self.spin += V3::UP * (arm.cross(push).y / (mass * m.lazy[1]));
         self.hit = self.hit.max(into);
     }
 }

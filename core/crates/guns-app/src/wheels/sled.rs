@@ -56,7 +56,7 @@ pub(super) fn bodies(p:&Pose,car:&Car,inside:bool,occupied:bool,paint:[f32;3])->
 fn both_strips_and_save_keep_the_sled() {
     use cars::{Strip,Way};
     for plough in [false,true] {
-        let strip=Strip{plough,left:0.};
+        let strip=Strip{plough,engine:false,left:0.};
         let before=if plough {Which::Plough}else{Which::Tug};
         assert_eq!(strip.next(before,Way::On),Which::Snowmobile);
         assert_eq!(strip.next(Which::Truck,Way::Back),Which::Snowmobile);

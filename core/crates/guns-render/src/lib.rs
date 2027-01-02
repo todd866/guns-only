@@ -48,6 +48,7 @@ pub mod weather;
 mod wiring;
 
 pub use darkroom::Darkroom;
+pub use finish::{THERMAL_SPOTS, ThermalSpot};
 pub use cloud_field::{CloudField, Grid};
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
@@ -178,6 +179,9 @@ pub struct Renderer {
     pub space: space::Space,
     upscaling: Option<Upscaling>,
     panes: panes::Panes,
+    thermal: bool,
+    smoke_blind: f32,
+    thermal_spots: Vec<ThermalSpot>,
 }
 
 impl Renderer {
@@ -247,7 +251,17 @@ impl Renderer {
         let hall = hall::Hall::new(&gpu, format);
         #[cfg(not(target_arch = "wasm32"))]
         let space = space::Space::new(&gpu, format);
-        Renderer { alpine: alpine::Pass::new(format), gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, been_thick: false, windscreen, finish, contact, targets, land, sea, jets, trails, life, upscaling, panes: panes::Panes::default(), #[cfg(not(target_arch = "wasm32"))] hall, #[cfg(not(target_arch = "wasm32"))] space }
+        Renderer { alpine: alpine::Pass::new(format), gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, been_thick: false, windscreen, finish, contact, targets, land, sea, jets, trails, life, upscaling, panes: panes::Panes::default(), thermal: false, smoke_blind: 0.0, thermal_spots: Vec::with_capacity(THERMAL_SPOTS), #[cfg(not(target_arch = "wasm32"))] hall, #[cfg(not(target_arch = "wasm32"))] space }
+    }
+
+    /// Configure the last-pass heat camera and ordinary-view smoke blinding for the next finished frame.
+    /// `spots` holds fire/coal/drone emitters in camera-relative metres; warm living bodies (people,
+    /// animals, vehicles) from [`Life`] are added automatically when `active` is true.
+    pub fn set_thermal(&mut self, active: bool, smoke_blind: f32, spots: &[ThermalSpot]) {
+        self.thermal = active;
+        self.smoke_blind = smoke_blind;
+        self.thermal_spots.clear();
+        self.thermal_spots.extend_from_slice(&spots[..spots.len().min(THERMAL_SPOTS)]);
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -370,6 +384,11 @@ impl Renderer {
         u.shift[3]=f32::from(self.life.cutaway);
         u.road[0] = self.life.road_water;
         (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
+        if u.plume_look[2] <= 0.0 && self.gpu.quality.detail > 0 {
+            (u.plume, u.plume_look) = self.life.fire_shimmer(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
+        }
+        u.fires = self.life.fire_glows(scene.camera.eye, self.gpu.quality.detail);
+        u.hearths = life::blaze::hearth::hearths(&u.fires, u.sun[3], u.sun[1]);
         if self.sea.level.is_none() {
             let (season, at) = (&self.land.season, scene.frame.player.pos);
             let ground = self.land.ground().map_or(at.y - 2.0, |g| g.height(at.x, at.z));
@@ -396,7 +415,7 @@ impl Renderer {
             // A flyover shares the driver's night sky even when both cars
             // are parked. Only occupied cars supply beams in road_lights.
             if let Some(lamps) = self.life.road_lights
-                && (night || u.road[0] > 0.001 || lamps.iter().flatten().any(|lamp| lamp.3)) {
+                && (night || u.road[0] > 0.001 || lamps.iter().flatten().any(|lamp| lamp.3 || lamp.2[3] > 0.01)) {
                 use guns_core::math::smoothstep;
                 u.road[1] = f32::from(night);
                 let running = 0.08*(1.-smoothstep(scene.light.sun.y,-0.025,0.09));
@@ -407,7 +426,7 @@ impl Renderer {
                     if delta.length_sq() > 160. * 160. { continue; }
                     u.headlights[i][..3].copy_from_slice(&delta.to_f32());
                     u.headlights[i][3] = if *plough { 2. } else { f32::from(night) };
-                    if stops[0] > 0. && u.road[0] > 0.001 {
+                    if stops[0] > 0. {
                         u.stops[i] = *stops;
                         u.stops[i][3] = (smoothstep(f64::from(stops[3]),0.01,0.18)+running) as f32;
                     }
@@ -440,12 +459,18 @@ impl Renderer {
         }
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
         self.trails.prepare(&self.gpu, scene.camera.eye);
-        self.jets.prepare(&self.gpu, scene, t.scene, t.display.1, u.view_proj, self.land.variation());
-        self.life.reflect(&self.gpu, self.sea.level.is_none().then_some(&self.land), scene.camera.eye);
         self.life.parked.clear();
         if self.sea.level.is_none() {
             self.life.parked.extend_from_slice(&self.land.parked);
         }
+        let use_traffic = self.jets.has_traffic() && self.sea.level.is_none();
+        self.life.traffic_workshop = use_traffic;
+        if use_traffic && !self.jets.is_traffic_override() {
+            self.jets.clear_traffic();
+            self.life.collect_traffic(self.land.season.winter, self.jets.traffic_poses_mut());
+        }
+        self.jets.prepare(&self.gpu, scene, t.scene, t.display.1, u.view_proj, self.land.variation());
+        self.life.reflect(&self.gpu, self.sea.level.is_none().then_some(&self.land), scene.camera.eye);
         self.life.prepare(&self.gpu, scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         self.clouds.draw(&mut encoder, &self.frame_groups.layers[1 - layer], layer);
         self.jets.before_scene(&mut encoder, &self.frame_groups.layers[layer]);
@@ -510,8 +535,25 @@ impl Renderer {
 
     /// The same in one part of it, and whether that is the first.
     fn finish_in(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView, at: Option<(panes::Rect, bool)>) {
+        let mut spots = self.thermal_spots.clone();
+        if self.thermal {
+            self.life.warm_spots(scene.camera.eye, &mut spots);
+            // Keep fire/coal spots first, then nearest warm living/mechanical bodies up to THERMAL_SPOTS.
+            if spots.len() > THERMAL_SPOTS {
+                spots.sort_by(|a, b| {
+                    let fire_cmp = b.info[1].total_cmp(&a.info[1]);
+                    if fire_cmp != std::cmp::Ordering::Equal {
+                        return fire_cmp;
+                    }
+                    let da = a.at[0] * a.at[0] + a.at[1] * a.at[1] + a.at[2] * a.at[2];
+                    let db = b.at[0] * b.at[0] + b.at[1] * b.at[1] + b.at[2] * b.at[2];
+                    da.total_cmp(&db)
+                });
+                spots.truncate(THERMAL_SPOTS);
+            }
+        }
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("finish") });
-        self.finish.run(&self.gpu, &mut encoder, (&self.frame_groups.layers[self.layer],&self.jets), scene, output, at);
+        self.finish.run(&self.gpu, &mut encoder, (&self.frame_groups.layers[self.layer],&self.jets), scene, output, at, self.thermal, self.smoke_blind, &spots);
         self.gpu.queue.submit([encoder.finish()]);
     }
 }

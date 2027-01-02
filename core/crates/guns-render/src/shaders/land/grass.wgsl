@@ -427,6 +427,7 @@ fn stone_lit(in: V, along: vec3f, down: vec3f, lit: f32) -> vec3f {
   // In the beam a stone and its drift get the same light as the bank below them.
   var lamps = vec3f(0.);
   if (driving_dark() > 0.) { lamps = headlamps(in.p)*open; }
+  else if (frame.fires[0].w > 0.) { lamps = fire_light(in.p)*open; }
   return albedo * (in.color * lit * max(dot(n,frame.sun.xyz),0.) * mix(0.55+0.45*up,1.,snow) + sky_light(n)*open + lamps);
 }
 

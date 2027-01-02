@@ -6,6 +6,7 @@
 //! [`Jets::draw_solid`] goes into the scene before the sky, and [`Jets::draw_clear`] after it.
 
 mod cab;
+mod car;
 mod cockpit;
 mod dials;
 mod draw;
@@ -25,14 +26,17 @@ mod sheet;
 mod signs;
 mod sunmap;
 mod sunview;
+mod traffic;
 mod vapour;
 
 pub use cab::CabPose;
+pub use car::{CarBodyFiles, CarBodyPose};
 pub use cockpit::CockpitFiles;
 #[cfg(not(target_arch = "wasm32"))]
 pub use cockpit::instrument_sheet;
 pub use ground::{GroundShadows, ground_shadow_wgsl};
 pub use hangar::AircraftFiles;
+pub use traffic::{ALASKA_PAINTS, SCHOOL_BUS_PAINT, TRAFFIC_KINDS, TRAFFIC_LODS, TrafficFiles, TrafficKind, TrafficMetrics, TrafficPose, alaska_paint};
 
 use crate::affine::Affine;
 use crate::bindings::{group, picture, sampler};
@@ -128,6 +132,12 @@ pub struct Jets {
     cab: Option<cab::Cab>,
     cab_pose: Option<CabPose>,
     seated_cab: Option<cab::SeatedCab>,
+    car_body: Option<car::CarBody>,
+    car_poses: Vec<CarBodyPose>,
+    car_draws: Vec<car::CarBodyDraw>,
+    traffic_cars: Option<traffic::TrafficCars>,
+    traffic_poses: Vec<TrafficPose>,
+    traffic_override: bool,
     edge: wgpu::Sampler,
     near: Vec<Draw>,
     /// Small jets, each with the little picture it goes into.
@@ -213,6 +223,12 @@ impl Jets {
             cab: None,
             cab_pose: None,
             seated_cab: None,
+            car_body: None,
+            car_poses: Vec::new(),
+            car_draws: Vec::new(),
+            traffic_cars: None,
+            traffic_poses: Vec::new(),
+            traffic_override: false,
             edge,
             near: Vec::new(),
             far: Vec::new(),
@@ -328,6 +344,8 @@ impl Jets {
         if !inside && let Some(pose) = self.cab_pose {
             self.place_cab(gpu, &view, &pose);
         }
+        self.place_car_bodies(&view);
+        self.place_traffic(gpu, &view);
         for (jet, aircraft, seen) in &order {
             let own = scene.seat != Seat::Outside && jet.id == player.id;
             if own && !inside {
@@ -416,6 +434,13 @@ impl Jets {
         let paint_light = if tile.is_some() && jet.kind == JetKind::F22 {
             seen::fighter_light(seen.width)
         } else { 1.0 };
+        let apron_snow = if jet.kind == JetKind::Gunship {
+            let low = 1.0 - guns_core::math::smoothstep(jet.agl, 0.08, 0.45);
+            let still = 1.0 - guns_core::math::smoothstep(jet.surfaces.rotors.spin[0] as f64, 0.5, 3.5);
+            (low * still) as f32
+        } else {
+            0.0
+        };
         let uniforms = JetUniforms {
             clip: world.projected(&clip),
             world: world.rows(),
@@ -432,7 +457,7 @@ impl Jets {
             paint_light: [paint_light; 4],
             channel: channel.unwrap_or(0),
             instruments: [0.0; 4],
-            air: [0.0; 4],
+            air: [0.0, 0.0, apron_snow, 0.0],
             readings: [0.0; 4],
             approach: [0.0; 4],
             motion: [0.0; 4],
@@ -558,7 +583,8 @@ fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
         // Flat paint, so that nothing glints.
         JetKind::F22 => [0.03, 0.50, 0.0, 0.0],
-        JetKind::Gunship | JetKind::Heron => [0.03, 0.52, 0.0, 0.0],
+        JetKind::Gunship => [0.02, 0.68, 0.0, 0.0],
+        JetKind::Heron => [0.03, 0.52, 0.0, 0.0],
         JetKind::Ship => [0.03, 0.46, 0.0, 0.0],
         // Gloss paint, polished by students.
         JetKind::Swift => [0.045, 0.16, 0.0, 0.0],

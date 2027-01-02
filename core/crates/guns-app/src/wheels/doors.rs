@@ -144,6 +144,7 @@ impl Wheels {
 
     pub(super) fn way_out(&self, seat: usize) -> &'static str {
         if self.at_tandem(seat) { return crate::words::TANDEM }
+        if self.beside_fire_engine(seat).is_some() { return Which::FireEngine.drive_prompt() }
         self.ski_action(seat).unwrap_or("GET OUT")
     }
 

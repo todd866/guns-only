@@ -1,7 +1,8 @@
 //! Draws what [`guns_life`] says is there: vehicles, birds, animals and people, their shadows, and
 //! dust, smoke and spray.
 
-mod blaze;
+pub(crate) mod blaze;
+pub use blaze::FireStats;
 mod coachlight;
 pub use coachlight::MirrorRoad;
 mod folds;
@@ -46,7 +47,7 @@ struct Rival {
 }
 
 fn glazing(shape: Shape) -> bool {
-    matches!(shape, Shape::PloughGlass | Shape::TruckGlass | Shape::RallyGlass | Shape::NorthGlass | Shape::SaloonGlass | Shape::TourGlass)
+    matches!(shape, Shape::PloughGlass | Shape::FireEngineGlass | Shape::TruckGlass | Shape::RallyGlass | Shape::NorthGlass | Shape::SaloonGlass | Shape::TourGlass | Shape::ScooperGlass)
 }
 
 impl Rival {
@@ -167,6 +168,7 @@ pub struct Life {
     pub road_water: f32,
     pub mirror_road: MirrorRoad,
     tracers: tracer::Tracers,
+    blaze: blaze::BlazePass,
     kinds: Vec<Kind>,
     corners: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -196,6 +198,7 @@ pub struct Life {
 
     /// What to draw next, as it was given.
     bodies: Vec<Body>,
+    traffic_motion: Vec<guns_life::TrafficMotion>,
     marks: Vec<Body>,
     rival: Rival,
     ghost: Vec<(Body,f32)>,
@@ -209,6 +212,10 @@ pub struct Life {
     passing: passing::Traffic,
     /// Those in the car parks: see land/parked.rs.
     pub(crate) parked: Vec<Body>,
+    /// World floor origins of pickups rendered via `Jets::car_body`.
+    textured_trucks: Vec<(V3, bool)>,
+    /// True when `Jets::traffic_cars` draws road traffic & parked cars as workshop GLBs.
+    pub(crate) traffic_workshop: bool,
     /// Rows of each model in `ones`.
     batches: [(u32, u32); KINDS * TIERS],
     rows: Vec<One>,
@@ -274,6 +281,7 @@ impl Life {
             rich: gpu.quality.detail > 0,
             skyline, reflection, reflecting: false, reflection_layout: layout.clone(), shadow_views: Vec::with_capacity(2),
             tracers: tracer::Tracers::new(&pipes),
+            blaze: blaze::BlazePass::new(gpu, frame, &folds_layout),
             kinds,
             corners: full("life corners", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&corners)),
             indices: full("life indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&indices)),
@@ -300,6 +308,7 @@ impl Life {
             motion_layout: wiring::layout(&gpu.device, "motion of life", wgpu::ShaderStages::VERTEX, &[Slot::Uniform]),
             motion: None,
             bodies: Vec::with_capacity(BODIES),
+            traffic_motion: Vec::with_capacity(128),
             marks: Vec::with_capacity(MARKS),
             rival: Rival::default(),
             ghost: Vec::new(),
@@ -311,6 +320,8 @@ impl Life {
             chosen: Vec::with_capacity(BODIES),
             passing: passing::Traffic::default(),
             parked: Vec::new(),
+            textured_trucks: Vec::new(),
+            traffic_workshop: false,
             batches: [(0, 0); KINDS * TIERS],
             rows: Vec::with_capacity(BODIES),
             shade_rows: Vec::with_capacity(SHADES+MARKS),
@@ -323,6 +334,7 @@ impl Life {
 
     /// Have this in the next pictures, until something else is shown.
     pub fn show(&mut self, picture: &Picture) {
+        self.blaze.clear();
         self.cutaway=false;
         self.mirror_road = MirrorRoad::default();
         self.bodies.clear();
@@ -331,6 +343,8 @@ impl Life {
         self.ghost.clear();
         self.reflected.clone_from(&picture.reflected);
         self.bodies.extend_from_slice(&picture.bodies);
+        self.traffic_motion.clear();
+        self.traffic_motion.extend_from_slice(&picture.traffic_motion);
         self.puffs.clear();
         self.puffs.extend_from_slice(&picture.puffs);
         self.churned.clear();
@@ -415,8 +429,200 @@ impl Life {
         self.reflecting = strip.is_some();
     }
 
+    /// Register world floor positions of pickups rendered via textured GLB `pickup_body*`, and whether each
+    /// is its body alone, so that its plain wheels stay.
+    pub fn set_textured_trucks(&mut self, floors: Vec<(V3, bool)>) {
+        self.textured_trucks = floors;
+    }
+
+    fn replaced_by_traffic_workshop(shape: Shape) -> bool {
+        matches!(
+            shape,
+            Shape::Car
+                | Shape::Wagon
+                | Shape::Pickup
+                | Shape::Lorry
+                | Shape::Bus
+                | Shape::CarSnow
+                | Shape::WagonSnow
+                | Shape::PickupSnow
+        )
+    }
+
+    /// Collect all road traffic and parked vehicles into instanced workshop [`crate::jets::TrafficPose`]s.
+    pub(crate) fn collect_traffic(&self, winter: f32, out: &mut Vec<crate::jets::TrafficPose>) {
+        use crate::jets::{TrafficKind, TrafficPose};
+        let hash_pos = |at: V3| -> u32 {
+            let x = (at.x * 2.0).round() as i32 as u32;
+            let z = (at.z * 2.0).round() as i32 as u32;
+            let mut h = x.wrapping_mul(374_761_393) ^ z.wrapping_mul(668_265_263) ^ 0x9e37_79b9;
+            h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+            h ^ (h >> 16)
+        };
+        let pick_kind = |shape: Shape, id: u32, parked: bool| -> TrafficKind {
+            let r = (id.wrapping_mul(2_654_435_761) >> 24) % 100;
+            match shape {
+                Shape::Bus => TrafficKind::Bus,
+                Shape::Lorry => TrafficKind::Van,
+                Shape::Pickup => if r < 70 { TrafficKind::WorkPickup } else { TrafficKind::Suv },
+                Shape::Wagon => if r < 55 { TrafficKind::Estate } else { TrafficKind::Suv },
+                _ if parked => {
+                    if r < 45 {
+                        TrafficKind::Saloon
+                    } else if r < 70 {
+                        TrafficKind::Estate
+                    } else if r < 90 {
+                        TrafficKind::Suv
+                    } else {
+                        TrafficKind::Van
+                    }
+                }
+                _ => {
+                    if r < 45 {
+                        TrafficKind::Saloon
+                    } else if r < 70 {
+                        TrafficKind::Estate
+                    } else if r < 85 {
+                        TrafficKind::Suv
+                    } else {
+                        TrafficKind::Van
+                    }
+                }
+            }
+        };
+        let snow_at = |list: &[Body], at: V3| -> bool {
+            list.iter().any(|s| {
+                matches!(s.shape, Shape::CarSnow | Shape::WagonSnow | Shape::PickupSnow)
+                    && (s.at - at).length_sq() < 0.04
+            })
+        };
+        let mut push_body = |b: &Body, motion: Option<&guns_life::TrafficMotion>, parked_list: Option<&[Body]>| {
+            if !matches!(b.shape, Shape::Car | Shape::Wagon | Shape::Pickup | Shape::Lorry | Shape::Bus) {
+                return;
+            }
+            if b.scale < 0.08 {
+                return;
+            }
+            let is_live = motion.is_some();
+            let occupied = is_live || b.pose[1] > 0.5 || b.vel.length_sq() > 0.04;
+            let parked = parked_list.is_some() || !occupied;
+            let car_number = motion.map_or_else(|| hash_pos(b.at), |m| m.seed);
+            let kind = pick_kind(b.shape, car_number, parked);
+            let metrics = kind.metrics();
+            let back_off = match b.shape {
+                Shape::Bus => 3.00,
+                Shape::Lorry => 2.45,
+                Shape::Pickup => if is_live { 1.80 } else { 1.60 },
+                Shape::Wagon => 1.27,
+                _ => if is_live { 1.35 } else { 1.27 },
+            };
+            let floor = b.at + b.turn.forward() * (back_off * f64::from(b.scale));
+            // Parked Pickup bodies are scaled to 0.88 by `parked_pair`; restore to 0.96 so real-scale
+            // workshop WorkPickup/SUV fills bays cleanly without protruding into neighbouring bays.
+            let scale = if parked && b.shape == Shape::Pickup && (b.scale - 0.88).abs() < 0.03 {
+                0.96
+            } else {
+                b.scale
+            };
+            let (wheel_spin, wheel_steer, pitch_dip, indicator, brake) = match motion {
+                Some(m) => (
+                    (m.along / metrics.tyre_radius).rem_euclid(core::f64::consts::TAU),
+                    f64::from(m.steer),
+                    f64::from(m.pitch_dip),
+                    m.indicator,
+                    if m.braking { 1.0 } else { 0.0 },
+                ),
+                None => (
+                    f64::from(b.pose[0]),
+                    0.0,
+                    0.0,
+                    0.0,
+                    if b.pose[2] < -0.1 { 1.0 } else { 0.0 },
+                ),
+            };
+            let h_frac = ((car_number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)) >> 16) as f32 / 65535.0;
+            let has_snow = if winter > 0.25 && parked {
+                parked_list.map_or_else(
+                    || snow_at(&self.bodies, b.at) || h_frac > 0.42,
+                    |list| snow_at(list, b.at),
+                )
+            } else {
+                false
+            };
+            let dirt = if winter > 0.25 {
+                if parked { 0.24 + 0.42 * h_frac } else { 0.34 + 0.48 * h_frac }
+            } else {
+                0.16 + 0.34 * h_frac
+            };
+            let frost = if winter > 0.25 && parked {
+                if has_snow { 0.62 + 0.34 * h_frac } else { 0.16 + 0.28 * h_frac }
+            } else {
+                0.0
+            };
+            let scraped = if frost > 0.45 {
+                match car_number % 6 {
+                    0 | 3 => 0.92,
+                    1 => 0.56,
+                    _ => 0.0,
+                }
+            } else {
+                0.0
+            };
+            // Preserve cream/white ski-resort shuttle paint when explicitly requested on a bus.
+            let paint_override = if kind == TrafficKind::Bus && b.tint[0] > 0.55 && b.tint[2] > 0.45 {
+                Some(([0.78, 0.76, 0.70], 0.08))
+            } else {
+                None
+            };
+            out.push(TrafficPose {
+                kind,
+                floor,
+                att: b.turn,
+                scale,
+                car_number,
+                paint_override,
+                wheel_spin,
+                wheel_steer,
+                pitch_dip,
+                occupied,
+                parked,
+                brake,
+                indicator,
+                dirt,
+                frost,
+                scraped,
+                snow_cap: has_snow,
+            });
+        };
+
+        for (i, b) in self.bodies.iter().enumerate() {
+            let motion = self.traffic_motion.iter().find(|m| m.body_index == i);
+            push_body(b, motion, None);
+        }
+        for b in &self.parked {
+            push_body(b, None, Some(&self.parked));
+        }
+    }
+
+    fn replaced_by_textured_truck(&self, b: &Body) -> bool {
+        if self.textured_trucks.is_empty() {
+            return false;
+        }
+        let max_d2 = match b.shape {
+            Shape::OwnTruck | Shape::TruckFenders | Shape::TruckBed | Shape::TruckNose | Shape::TruckFittings => 0.25,
+            // Preserve inside wet windscreen rain-wiper overlay (`pose[0] < -1.0`).
+            Shape::TruckGlass if b.pose[0] >= -1.0 => 0.25,
+            Shape::HandWheel => 3.0,
+            Shape::TrailWheel => 12.0,
+            _ => return false,
+        };
+        let wheel = b.shape == Shape::TrailWheel;
+        self.textured_trucks.iter().any(|&(floor, bare)| !(bare && wheel) && (b.at - floor).length_sq() < max_d2)
+    }
+
     pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, aspect: f64) {
         self.tracers.prepare(gpu, scene);
+        self.blaze.prepare(gpu);
         let eye = scene.camera.eye;
         let gap = scene.time - self.last_time;
         self.last_time = scene.time;
@@ -448,15 +654,18 @@ impl Life {
                 if away > limit * b.scale { 2 } else { 0 }
             };
             let which = b.shape as usize * TIERS + tier;
-            let seen = sight.shows(b.at, (kind.reach * b.scale) as f64);
+            let workshop_replaced = self.traffic_workshop && Self::replaced_by_traffic_workshop(b.shape);
+            let seen = !workshop_replaced && !self.replaced_by_textured_truck(b) && sight.shows(b.at, (kind.reach * b.scale) as f64);
             self.chosen.push(if seen { which as u16 } else { u16::MAX });
             counts[which] += seen as u32;
         }
         let kinds = &self.kinds;
+        let workshop = self.traffic_workshop;
         let parked = self.parked.iter().map(|b| {
             let kind = &kinds[b.shape as usize];
             let far = (b.at - eye).length() as f32 > if rich { 45.0 } else { 20.0 };
-            (*b, if sight.shows(b.at, (kind.reach * b.scale) as f64) { b.shape as u16 * TIERS as u16 + if far { 2 } else { 0 } } else { u16::MAX })
+            let hide = workshop && Self::replaced_by_traffic_workshop(b.shape);
+            (*b, if !hide && sight.shows(b.at, (kind.reach * b.scale) as f64) { b.shape as u16 * TIERS as u16 + if far { 2 } else { 0 } } else { u16::MAX })
         });
         self.passing.prepare(&self.bodies, &mut self.chosen, &mut counts, eye, rich, parked);
         self.rival.separate(&self.chosen, &mut counts);
@@ -633,6 +842,7 @@ impl Life {
                 blocks:[[width,0.,half,0.,0.,depth,loose,4.],[m.tint[0],m.tint[1],m.tint[2],0.,0.,0.,0.,0.]],
             });
         }
+        self.blaze.shadows(eye, &mut self.shade_rows);
         self.ball_rows.clear();
         self.ball_rows.extend(self.puffs.iter().map(|p| {
             let [x, y, z] = (p.at - eye).to_f32();
@@ -687,6 +897,7 @@ impl Life {
             pass.set_bind_group(1, self.shadow_views.first().map_or(&self.reflection, |(_,group)| group), &[]);
             self.draw_bodies(pass, false, false);
         }
+        self.blaze.draw_solid(pass);
     }
 
     /// Shadows, dust and lamps, once the land and the sky are there.
@@ -721,7 +932,7 @@ impl Life {
                 self.draw_rival(pass);
             }
         }
-        if !self.ghost_draws.is_empty() || [Shape::PloughGlass,Shape::TruckGlass,Shape::RallyGlass,Shape::NorthGlass,Shape::SaloonGlass,Shape::TourGlass].iter().any(|shape| {
+        if !self.ghost_draws.is_empty() || [Shape::PloughGlass,Shape::FireEngineGlass,Shape::TruckGlass,Shape::RallyGlass,Shape::NorthGlass,Shape::SaloonGlass,Shape::TourGlass].iter().any(|shape| {
             let start = *shape as usize * TIERS;
             self.batches[start..start + TIERS].iter().any(|(first,end)| end > first)
         }) {
@@ -733,6 +944,7 @@ impl Life {
             }
         }
         self.tracers.draw(pass);
+        self.blaze.draw_clear(pass, &self.folds);
         if !self.ball_rows.is_empty() {
             pass.set_bind_group(1, &self.folds, &[]);
             pass.set_vertex_buffer(0, self.balls.slice(..));
@@ -754,6 +966,44 @@ impl Life {
             pass.set_bind_group(1, group, &[]);
             self.draw_bodies(pass, false, false);
             if self.rival.opacity >= 0.5 { self.draw_rival(pass); }
+        }
+    }
+
+    /// Collect warm thermal emitters from living bodies (people, animals, running engines/vehicles, drones).
+    pub fn warm_spots(&self, eye: V3, out: &mut Vec<crate::ThermalSpot>) {
+        use Shape::*;
+        for b in &self.bodies {
+            let d = b.at - eye;
+            let dist_sq = d.length_sq();
+            if dist_sq > 260.0 * 260.0 || dist_sq < 0.04 {
+                continue;
+            }
+            let spec: Option<(V3, f32, f32, f32)> = match b.shape {
+                Person | Explorer | Driver | PickupDriver | Skier | Boarder | Marine
+                | DerbyDriverBeard | DerbyDriverWelder | DerbyDriverGoggles | DerbyDriverHiVis
+                | DerbyDriverSnowsuit | DerbyDriverGown | DerbyCrowdCheer | DerbyCrowdWarm | DerbyCrowdPhone => {
+                    Some((V3::UP * 1.0, 0.55, 0.54, 1.85))
+                }
+                Moose | Horse | Cow | Bear => Some((V3::UP * 1.15, 0.95, 0.55, 1.15)),
+                Sheep | Dog => Some((V3::UP * 0.55, 0.50, 0.52, 0.95)),
+                Goose | SnowGoose | Gull | Crow | Eagle | Crane | Drake => Some((V3::ZERO, 0.35, 0.48, 0.85)),
+                Car | Pickup | OwnTruck | Lorry | Bus | Tractor | FuelTruck | Tug | OwnTug | Engine
+                | Plough | RallyCar | Buggy | Fastback | Estate | Saloon | TourSides | NorthSides
+                | Odyssey | Kart | SledHull | DerbyQuad | Seiner | Launch | HarbourTug => {
+                    // Warm engine bay and cab.
+                    let fwd = b.turn.forward() * 1.35 + V3::UP * 0.95;
+                    Some((fwd, 1.45, 0.52, 0.85))
+                }
+                FireDrone | Drone => Some((V3::ZERO, 0.55, 0.46, 0.85)),
+                _ => None,
+            };
+            if let Some((off, radius, temp, stretch_y)) = spec {
+                let rel = (d + off).to_f32();
+                out.push(crate::ThermalSpot {
+                    at: [rel[0], rel[1], rel[2], radius * b.scale.max(0.5)],
+                    info: [temp, 0.0, stretch_y, 0.0],
+                });
+            }
         }
     }
 }

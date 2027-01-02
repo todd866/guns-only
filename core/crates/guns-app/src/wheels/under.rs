@@ -331,7 +331,7 @@ impl Near {
                 } else {
                     let lo = i.saturating_sub(1);
                     let hi = (j+2).min(cuts.places.len());
-                    let bed = roads::way_bed(&cuts.places[lo..hi],w,&|x,z| land.height(x,z));
+                    let bed = roads::way_bed(cuts,lo..hi,w,&|x,z| land.height(x,z));
                     (i..=j).map(|n| (station(n),bed[n-lo])).collect()
                 };
                 let skew = if w.surface == Surface::Gravel && !deck && w.kind != Kind::Track {
@@ -397,7 +397,13 @@ impl Near {
                 _ => half,
             };
             let half = if b.build == Build::Mast || b.build == Build::Pylon { half.map(|h| h.max(0.3)) } else { half };
-            self.solids.push(Solid { at, heading: b.heading.into(), half, top: land.height(at[0], at[1]) + f64::from(b.height), vel: V3::ZERO, who: 0 });
+            let roads_for_floor = (*land.map() != guns_render::guns_world::maps::PACIFIC).then_some(net.as_ref());
+            let top = if matches!(b.build, Build::Block | Build::Tower | Build::House) {
+                b.floor_from_fn(|x, z| land.height(x, z), roads_for_floor) + f64::from(b.height)
+            } else {
+                land.height(at[0], at[1]) + f64::from(b.height)
+            };
+            self.solids.push(Solid { at, heading: b.heading.into(), half, top, vel: V3::ZERO, who: 0 });
             if b.build == Build::House && guns_render::guns_life::streets::furnished_house(b) {
                 for item in guns_render::guns_life::streets::house_yard_items(b, |x, z| land.height(x, z), net, towns) {
                     if let Some(yhalf) = item.solid_half {
@@ -577,6 +583,7 @@ impl Near {
         let mut out = blend(foot, 1.);
         if *land.map() == maps::ALASKA {
             super::jumps::alaska_patch(x, z, land, snow, &mut out);
+            super::derby::course::alaska_patch(x, z, land, snow, &mut out);
         }
         out
     }

@@ -8,10 +8,10 @@ A stranger waits for the download and feels every slow frame. Both are part of t
 
 | Files | At most | Why |
 |---|---|---|
-| `core/assets` | 87 MB | the whole game's data as it is stored; raised from 60 on 22 December 2026 because there are two maps, of which a player waits for one at a time, and from 80 on 2 January 2027 with the models and the pickup's own cab |
+| `core/assets` | 89 MB | the whole game's data as it is stored; raised from 60 on 22 December 2026 because there are two maps, of which a player waits for one at a time, and from 80 on 2 January 2027 with the models, the pickup's own cab and the cars of the streets |
 | `core/assets/world/world.*` | 32 MB | the first land, which is nearly all of the first wait |
 | `core/assets/world/alaska.*` | 32 MB | the second, the same |
-| `core/assets/models` | 29 MB | one jet and one cockpit take 16; raised from 22 on 2 January 2027 because five insides now carry their own daylight, 1.5 MB, and their surfaces are being remade; the pickup's cab, 2.7 MB, is fetched quietly once somebody drives. They arrive after the first flight has begun |
+| `core/assets/models` | 30 MB | one jet and one cockpit take 16; raised from 22 on 2 January 2027 because five insides now carry their own daylight, 1.5 MB, and their surfaces are being remade; the pickup's cab, 2.7 MB, is fetched quietly once somebody drives; six cars of the streets with four sizes each are 1.4 MB. They arrive after the first flight has begun |
 | `apps/web` | 0.2 MB | the page is a shell and holds no game |
 
 ## Time

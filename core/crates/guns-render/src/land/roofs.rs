@@ -21,9 +21,11 @@ pub struct Blanket {
     left: f32,
 }
 
-/// Whether this sort of building has a pitched roof that holds its snow.
-pub(super) fn holds(build: u8) -> bool {
-    (64..192).contains(&build) || [Build::House, Build::Shed, Build::Barn, Build::Trailer].iter().any(|b| *b as u8 == build)
+/// Whether this sort of building holds a 3D snow blanket on its roof (pitched roofs and low/mid flat commercial roofs).
+pub(super) fn holds(build: u8, height_half_m: u8) -> bool {
+    (64..192).contains(&build)
+        || [Build::House, Build::Shed, Build::Barn, Build::Trailer].iter().any(|b| *b as u8 == build)
+        || ((build == Build::Block as u8 || build == super::towns::SHOP_BOARDED) && height_half_m <= 32)
 }
 
 /// All of a map's, square by square.

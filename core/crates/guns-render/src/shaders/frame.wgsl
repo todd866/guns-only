@@ -21,6 +21,8 @@ struct Frame {
   stops: array<vec4f, 2>,
   floods: array<vec4f,5>,
   lamp_turns: array<vec4f, 2>,
+  fires: array<vec4f, 4>,
+  hearths: array<vec4f, 4>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

@@ -7,8 +7,10 @@ mod aircraft;
 mod rescue;
 mod driven;
 mod alpine;
+mod fire_air;
 mod sled;
 mod explorer;
+pub mod fire_engine;
 mod kodiak;
 mod odyssey;
 mod marine;
@@ -19,6 +21,7 @@ mod leap;
 pub mod derby;
 pub mod derby_machines;
 pub mod derby_people;
+pub mod fire_drones;
 mod saloon;
 pub mod hangar;
 pub mod homestead;
@@ -181,6 +184,26 @@ fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
         Shape::OdysseyPyramid => (odyssey::pyramid(true), odyssey::pyramid(false), [[3.,2.6,3.,2.6,0.,1.],NOTHING]),
         Shape::OdysseyStrip => (odyssey::strip(true), odyssey::strip(false), [[1.,1.9,4.8,1.9,-1.8,1.],NOTHING]),
         Shape::PloughGlass => (driven::plough_glass(), driven::plough_glass(), [NOTHING;2]),
+        Shape::FireEngineGlass => (fire_engine::glass(), fire_engine::glass(), [NOTHING; 2]),
+        Shape::FireEngine | Shape::FireEngineTrim | Shape::FireEngineGear => {
+            let part = |near| {
+                let [body, trim, gear] = fire_engine::engine(near);
+                match shape {
+                    Shape::FireEngineTrim => trim,
+                    Shape::FireEngineGear => gear,
+                    _ => body,
+                }
+            };
+            let shade = if shape == Shape::FireEngine { [1.26, 1.05, 4.10, 1.50, -0.55, 1.0] } else { NOTHING };
+            (part(true), part(false), [shade, NOTHING])
+        }
+        Shape::FireBeaconRed => (fire_engine::beacon(true), fire_engine::beacon(true), [NOTHING; 2]),
+        Shape::FireBeaconBlue => (fire_engine::beacon(false), fire_engine::beacon(false), [NOTHING; 2]),
+        Shape::FireCannonBase => (fire_engine::cannon_base(), fire_engine::cannon_base(), [NOTHING; 2]),
+        Shape::FireCannonBarrel => (fire_engine::cannon_barrel(), fire_engine::cannon_barrel(), [NOTHING; 2]),
+        Shape::FireHose => (fire_engine::hose(), fire_engine::hose(), [NOTHING; 2]),
+        Shape::FireStation => (fire_engine::station(true), fire_engine::station(false), [[7.8, 3.0, 7.0, 3.0, 0.0, 1.0], [2.0, 6.6, 2.0, 6.6, -4.8, 1.0]]),
+        Shape::FireBell => (fire_engine::bell(), fire_engine::bell(), [NOTHING; 2]),
         Shape::Plough | Shape::GritBin | Shape::PloughTrim | Shape::PloughGear => {
             let part=|near| {
                 let [cab,hopper,trim,gear]=driven::plough(near);
@@ -199,6 +222,15 @@ fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
         Shape::SledCoat => (sled::coat(),Solid::default(),[NOTHING;2]),
         Shape::SledHelmet => (sled::helmet(),Solid::default(),[NOTHING;2]),
         Shape::SledBoot => (sled::boot(),Solid::default(),[NOTHING;2]),
+        Shape::FireBucket => fire_air::bucket(),
+        Shape::FireLine => fire_air::line(),
+        Shape::DropMark => fire_air::drop_mark(),
+        Shape::WetPatch => fire_air::wet_patch(),
+        Shape::Scooper => fire_air::scooper(),
+        Shape::ScooperWings => fire_air::scooper_wings(),
+        Shape::ScooperGlass => fire_air::scooper_glass(),
+        Shape::ScooperCab => fire_air::scooper_cab(),
+        Shape::ScooperPanel => fire_air::scooper_panel(),
         Shape::SledSleeve => (sled::sleeve(),Solid::default(),[NOTHING;2]),
         Shape::SledSnow => (sled::snow(),Solid::default(),[NOTHING;2]),
         Shape::SledDial => (sled::dial(),Solid::default(),[NOTHING;2]),
@@ -280,6 +312,12 @@ fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
         Shape::Toolbox => (hangar::toolbox(), hangar::toolbox(), [[0.62, 0.44, 0.34, 0.56, 0.0, 1.0], NOTHING]),
         Shape::Drone => (hangar::drone(), hangar::drone(), [[0.10, 0.02, 0.10, 0.0, 0.0, 0.9], NOTHING]),
         Shape::Blades => (hangar::blades(), hangar::blades(), [NOTHING; 2]),
+        Shape::FireDrone => (fire_drones::airframe(true), fire_drones::airframe(false), [[0.48, 0.12, 0.48, 0.0, 0.0, 0.85], NOTHING]),
+        Shape::FireDroneBlades => (fire_drones::blades(), fire_drones::blades(), [NOTHING; 2]),
+        Shape::FireDroneRing => (fire_drones::lamp_ring(), fire_drones::lamp_ring(), [NOTHING; 2]),
+        Shape::FireDroneBag => (fire_drones::bag_full(true), fire_drones::bag_full(false), [NOTHING; 2]),
+        Shape::FireDroneBagEmpty => (fire_drones::bag_empty(true), fire_drones::bag_empty(false), [NOTHING; 2]),
+        Shape::FireDroneHose => (fire_drones::hose(true), fire_drones::hose(false), [NOTHING; 2]),
         Shape::Line => (driven::line(), driven::line(), [NOTHING; 2]),
         Shape::Needle => (driven::needle(), driven::needle(), [NOTHING; 2]),
         Shape::Skid => (driven::skid(), driven::skid(), [NOTHING; 2]),
@@ -300,8 +338,8 @@ fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
         Shape::TalusA | Shape::TalusB | Shape::TalusC | Shape::TalusD |
         Shape::TrailRock | Shape::Ruts | Shape::Ford | Shape::TimberBridge =>
             (driven::rough(shape), driven::rough(shape), [NOTHING; 2]),
-        Shape::JumpSnow => (leap::snow(true), leap::snow(false), [NOTHING; 2]),
-        Shape::JumpEarth => (leap::earth(true), leap::earth(false), [NOTHING; 2]),
+        Shape::JumpSnow => (leap::snow(derby_machines::Lod::from_detail(detail)), leap::snow(derby_machines::Lod::Far), [NOTHING; 2]),
+        Shape::JumpEarth => (leap::earth(derby_machines::Lod::from_detail(detail)), leap::earth(derby_machines::Lod::Far), [NOTHING; 2]),
         Shape::JumpBoard => (leap::board(), leap::board(), [[0.58, 0.45, 0.08, 0.45, 0.0, 0.9], NOTHING]),
         Shape::JumpSign => (leap::sign(), leap::sign(), [NOTHING; 2]),
         Shape::DerbyPickupKit => (derby_machines::pickup_kit(derby_machines::Lod::from_detail(detail)), derby_machines::pickup_kit(derby_machines::Lod::Far), [NOTHING; 2]),
@@ -328,7 +366,7 @@ fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
         Shape::DerbyDroneTow => (derby::drone_tow(derby_machines::Lod::from_detail(detail)), derby::drone_tow(derby_machines::Lod::Far), [[0.48, 0.38, 0.48, -0.25, 0.0, 0.8], NOTHING]),
         Shape::DerbyDroneUmbrella => (derby::drone_umbrella(derby_machines::Lod::from_detail(detail)), derby::drone_umbrella(derby_machines::Lod::Far), [[0.64, 0.20, 0.64, 0.32, 0.0, 0.9], NOTHING]),
         Shape::DerbyBarn => (derby::barn(derby_machines::Lod::from_detail(detail)), derby::barn(derby_machines::Lod::Far), [[3.2, 2.9, 5.4, 2.9, 0.0, 1.0], NOTHING]),
-        Shape::DerbyStartArch => (derby::start_arch(derby_machines::Lod::from_detail(detail)), derby::start_arch(derby_machines::Lod::Far), [[3.8, 2.3, 0.3, 2.3, 0.0, 0.6], NOTHING]),
+        Shape::DerbyStartArch => (derby::start_arch(derby_machines::Lod::from_detail(detail)), derby::start_arch(derby_machines::Lod::Far), [[6.7, 2.7, 0.35, 2.7, 0.0, 0.5], NOTHING]),
         Shape::DerbyTyreWall => (derby::tyre_wall(derby_machines::Lod::from_detail(detail)), derby::tyre_wall(derby_machines::Lod::Far), [[1.56, 0.40, 0.45, 0.40, 0.0, 1.0], NOTHING]),
         Shape::DerbyBaleWall => (derby::bale_wall(derby_machines::Lod::from_detail(detail)), derby::bale_wall(derby_machines::Lod::Far), [[1.56, 0.56, 0.38, 0.56, 0.0, 1.0], NOTHING]),
         Shape::DerbyFireDrum => (derby::fire_drum(derby_machines::Lod::from_detail(detail)), derby::fire_drum(derby_machines::Lod::Far), [[0.38, 0.34, 0.38, 0.34, 0.0, 1.0], NOTHING]),
@@ -336,6 +374,10 @@ fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
         Shape::DerbyCampChair => (derby::camp_chair(derby_machines::Lod::from_detail(detail)), derby::camp_chair(derby_machines::Lod::Far), [[0.30, 0.44, 0.30, 0.44, 0.0, 0.7], NOTHING]),
         Shape::DerbySledge => (derby::sledge(derby_machines::Lod::from_detail(detail)), derby::sledge(derby_machines::Lod::Far), [[0.26, 0.12, 0.58, 0.12, 0.0, 0.8], NOTHING]),
         Shape::DerbySoupTrailer => (derby::soup_trailer(derby_machines::Lod::from_detail(detail)), derby::soup_trailer(derby_machines::Lod::Far), [[1.04, 1.18, 1.60, 1.24, 0.0, 1.0], NOTHING]),
+        Shape::DerbyChevronBoard => (derby::chevron_board(derby_machines::Lod::from_detail(detail)), derby::chevron_board(derby_machines::Lod::Far), [[0.95, 1.20, 0.18, 1.20, 0.0, 0.7], NOTHING]),
+        Shape::DerbyTyreStack => (derby::tyre_stack(derby_machines::Lod::from_detail(detail)), derby::tyre_stack(derby_machines::Lod::Far), [[0.44, 0.74, 0.44, 0.74, 0.0, 1.0], NOTHING]),
+        Shape::DerbyBonfire => (derby::bonfire(derby_machines::Lod::from_detail(detail)), derby::bonfire(derby_machines::Lod::Far), [[1.15, 0.55, 1.15, 0.55, 0.0, 1.0], NOTHING]),
+        Shape::DerbyCrowdTrailer => (derby::crowd_trailer(derby_machines::Lod::from_detail(detail)), derby::crowd_trailer(derby_machines::Lod::Far), [[1.18, 0.45, 2.55, 0.55, 0.0, 1.0], NOTHING]),
         Shape::DerbyLooseFurHat => (derby::loose_fur_hat(derby_machines::Lod::from_detail(detail)), derby::loose_fur_hat(derby_machines::Lod::Far), [NOTHING; 2]),
         Shape::DerbyLooseCap => (derby::loose_cap(derby_machines::Lod::from_detail(detail)), derby::loose_cap(derby_machines::Lod::Far), [NOTHING; 2]),
         Shape::DerbyLooseHubCap => (derby::loose_hub_cap(derby_machines::Lod::from_detail(detail)), derby::loose_hub_cap(derby_machines::Lod::Far), [NOTHING; 2]),
@@ -343,6 +385,7 @@ fn raw_model_at(shape: Shape, detail: u32) -> (Solid, Solid, [Block; 2]) {
         Shape::DerbyLooseDoor => (derby::loose_door(derby_machines::Lod::from_detail(detail)), derby::loose_door(derby_machines::Lod::Far), [NOTHING; 2]),
         Shape::DerbyLooseChair => (derby::loose_chair(derby_machines::Lod::from_detail(detail)), derby::loose_chair(derby_machines::Lod::Far), [NOTHING; 2]),
         Shape::DerbyLooseBale => (derby::loose_bale(derby_machines::Lod::from_detail(detail)), derby::loose_bale(derby_machines::Lod::Far), [[0.50, 0.28, 0.34, 0.28, 0.0, 0.9], NOTHING]),
+        Shape::DerbyPlate => (derby_machines::number_plate(derby_machines::Lod::from_detail(detail)), derby_machines::number_plate(derby_machines::Lod::Far), [NOTHING; 2]),
         Shape::StripSign => (driven::strip_sign(false), driven::strip_sign(false), [NOTHING; 2]),
         Shape::StageArch => (driven::stage_arch(), driven::stage_arch(), [[5.6, 2.4, 0.45, 2.4, 0.0, 0.6], NOTHING]),
         Shape::RaceSleeve => (driven::gloves::sleeve(false), driven::gloves::sleeve(false), [NOTHING; 2]),
@@ -1249,11 +1292,53 @@ fn washing() -> Solid {
 
 fn fuel_truck(near: bool) -> Solid {
     let mut s = Solid::default();
-    s.block([-0.5, 0.5, -1.9], [0.5, 0.95, 5.8], &IRON.open(0.4));
-    s.tube(&[[-2.0, 1.85, 0.85, 0.65], [-1.8, 1.85, 1.15, 0.92], [3.9, 1.85, 1.15, 0.92], [4.1, 1.85, 0.85, 0.65]], if near { 10 } else { 6 }, |_, _| ink([0.52, 0.54, 0.52], Stuff::Paint));
-    s.slab(&[[4.35, 0.62, 1.08], [4.35, 2.35, 1.02], [5.35, 2.38, 1.00], [5.75, 1.55, 1.05], [6.05, 1.35, 1.02], [6.12, 0.6, 1.05]], &BODY, &BODY.open(0.85));
+    s.block([-0.55, 0.48, -1.95], [0.55, 0.94, 5.85], &IRON.open(0.4));
+    s.tube(
+        &[[-2.0, 1.86, 0.84, 0.64], [-1.8, 1.86, 1.15, 0.92], [3.85, 1.86, 1.15, 0.92], [4.05, 1.86, 0.84, 0.64]],
+        if near { 10 } else { 6 },
+        |_, _| ink([0.52, 0.54, 0.50], Stuff::Paint),
+    );
+    s.slab(
+        &[[4.32, 0.62, 1.08], [4.32, 2.38, 1.02], [5.32, 2.40, 1.00], [5.72, 1.56, 1.05], [6.05, 1.38, 1.02], [6.12, 0.60, 1.05]],
+        &BODY,
+        &BODY.open(0.85),
+    );
     s.face(&[[-0.92, 2.28, 5.42], [0.92, 2.28, 5.42], [0.96, 1.58, 5.77], [-0.96, 1.58, 5.77]], [0.0, 1.4, 4.4], &GLASS);
     s.wheels(&[0.0, 1.3, 5.0], 0.48, 1.12, 0.32, if near { 10 } else { 6 });
+    if near {
+        let beacon = ink([0.85, 0.38, 0.02], Stuff::Lamp);
+        let tape_w = ink([0.78, 0.80, 0.80], Stuff::Enamel);
+        // Heavy front steel bumper, radiator grille, and roof beacon.
+        s.block([-1.14, 0.46, 6.08], [1.14, 0.78, 6.26], &STEEL);
+        s.face(&[[-0.64, 1.30, 6.13], [0.64, 1.30, 6.13], [0.64, 0.82, 6.13], [-0.64, 0.82, 6.13]], [0.0, 1.0, 5.0], &BLACK);
+        s.block([-0.10, 2.40, 4.78], [0.10, 2.62, 4.98], &beacon);
+        // Tank top non-slip walkway, twin guardrails, and two fill manhole domes.
+        s.block([-0.48, 2.74, -1.65], [0.48, 2.82, 3.65], &BLACK);
+        for mz in [-0.45_f32, 2.35] {
+            s.block([-0.22, 2.82, mz - 0.22], [0.22, 2.94, mz + 0.22], &STEEL);
+        }
+        // Rear bumper + conspicuity tape bar.
+        s.block([-1.12, 0.50, -2.06], [1.12, 0.74, -1.88], &STEEL);
+        s.block([-0.92, 0.58, -2.09], [0.92, 0.66, -2.05], &TAIL);
+        for hand in [-1.0_f32, 1.0] {
+            let x = 1.06 * hand;
+            // Side cab windows, West Coast mirrors, boarding steps, headlamps, and tail lamps.
+            s.face(
+                &[[1.035 * hand, 1.62, 4.50], [1.035 * hand, 1.62, 5.42], [1.035 * hand, 2.28, 5.26], [1.035 * hand, 2.28, 4.50]],
+                [0.0, 1.9, 4.9],
+                &GLASS,
+            );
+            s.block([x.min(x + 0.22 * hand), 1.72, 5.18], [x.max(x + 0.22 * hand), 2.18, 5.26], &BLACK);
+            s.block([x.min(x + 0.14 * hand), 0.44, 4.56], [x.max(x + 0.14 * hand), 0.52, 5.24], &STEEL);
+            s.block([0.82 * hand - 0.14, 0.92, 6.08], [0.82 * hand + 0.14, 1.14, 6.17], &LAMP);
+            s.block([0.86 * hand - 0.12, 0.78, -2.04], [0.86 * hand + 0.12, 0.92, -1.94], &TAIL);
+            // Tank walkway guardrail, side hose cabinet, and reflective conspicuity tape.
+            s.block([0.50 * hand - 0.025, 2.94, -1.60], [0.50 * hand + 0.025, 2.98, 3.60], &STEEL);
+            s.block([(0.68 * hand).min(1.12 * hand), 0.56, 2.10], [(0.68 * hand).max(1.12 * hand), 1.24, 3.45], &IRON.open(0.75));
+            s.block([(1.11 * hand).min(1.16 * hand), 1.24, -1.65], [(1.11 * hand).max(1.16 * hand), 1.32, 3.65], &tape_w);
+            s.block([(1.12 * hand).min(1.17 * hand), 1.24, -0.60], [(1.12 * hand).max(1.17 * hand), 1.32, 0.80], &TAIL);
+        }
+    }
     s
 }
 
@@ -1640,16 +1725,33 @@ mod tests {
             } else if shape == Shape::TruckBed {
                 // Only the close shell carries the authored tail. Keep the original limit beyond it.
                 near <= 4_000 && far <= 700
-            } else if shape == Shape::Explorer { near <= 4_000 && far <= 440 } else if around { near <= 6_000 } else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 };
+            } else if shape == Shape::Explorer { near <= 4_000 && far <= 440 } else if around { near <= 6_000 }
+            // The scooping aeroplane and the fire engine are counted as a whole below; the station is one building.
+            else if matches!(
+                shape,
+                Shape::Scooper | Shape::ScooperWings | Shape::ScooperGlass
+                    | Shape::FireEngine | Shape::FireEngineTrim | Shape::FireEngineGear | Shape::FireEngineGlass
+            ) { far <= near }
+            else if shape == Shape::FireStation { near <= 6_000 && far <= near }
+            else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 };
             if !fits { over.push((shape, near, far)); }
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
             // What is driven has its wheels apart, a pylon light sits near the top of its pylon, and snow lies on a car.
-            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat | Shape::Boards | Shape::PylonLight | Shape::CarSnow | Shape::WagonSnow | Shape::PickupSnow) {
+            // The fire station's apron stands on a bank that reaches down to wherever the ground is.
+            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat | Shape::Boards | Shape::PylonLight | Shape::CarSnow | Shape::WagonSnow | Shape::PickupSnow | Shape::FireStation) {
                 let low = m.near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
                 assert!(low.abs() < 0.3, "{shape:?} stands at {low}");
             }
         }
         assert!(over.is_empty(), "Over triangle budget (shape, near, far): {over:?}");
+        // Whole machines: the scooping aeroplane at most 9,000 near and 1,500 in its lighter copy, the engine 9,000 near.
+        let sum = |parts: &[Shape]| parts.iter().map(|&p| { let m = model(p); (m.near.indices.len() / 3, m.far.indices.len() / 3) })
+            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        let scooper = sum(&[Shape::Scooper, Shape::ScooperWings, Shape::ScooperGlass]);
+        let engine = sum(&[Shape::FireEngine, Shape::FireEngineTrim, Shape::FireEngineGear, Shape::FireEngineGlass]);
+        println!("scooper {scooper:?}, engine {engine:?}");
+        assert!(scooper.0 <= 9_000 && scooper.1 <= 1_500, "scooper {scooper:?}");
+        assert!(engine.0 <= 9_000, "engine {engine:?}");
     }
 
     #[test]

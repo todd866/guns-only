@@ -206,8 +206,9 @@ impl Street {
         };
         let clear = |p,back,near: &[usize]| depth(p,back,near) == STEP_BACK;
         let [first,last] = roads.paint_limits(w);
-        let cuts = roads.way_cuts(w,&[first,last]).places;
-        let bed = (downtown && !alley).then(|| roads::way_bed(&cuts,way,&|x,z| land.height(x,z)));
+        let sections = roads.way_cuts(w,&[first,last]);
+        let bed = (downtown && !alley).then(|| roads::way_bed(&sections,0..sections.places.len(),way,&|x,z| land.height(x,z)));
+        let cuts = sections.places;
         // As in rails_of, the slab sits above the lifted paving, not the bare roadbed.
         let top = |d: f64, hand: f64| {
             let bed = bed.as_ref()?;

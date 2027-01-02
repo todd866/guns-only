@@ -35,6 +35,8 @@ pub struct Person {
     /// Seconds that he has been asked for all of it.
     pushed: f64,
     pub gone: f64,
+    /// Ground ice slip under his boots from frozen fire runoff, 0..1.
+    pub slip: f64,
 }
 
 impl Person {
@@ -51,8 +53,16 @@ impl Person {
         self.run_blend += (wants_run - self.run_blend) * lag(DT, if wants_run > self.run_blend { 0.18 } else { 0.14 });
         let fast = (WALK + (RUN - WALK) * self.run_blend) * push;
         let to = v3(wants[0], 0.0, wants[1]).unit_or(V3::ZERO) * fast;
-        self.vel = self.vel + (to - self.vel) * lag(DT, if push > 0.0 { 0.16 } else { 0.10 });
-        if self.vel.length() < 0.02 {
+        let slip = self.slip.clamp(0.0, 1.0);
+        let tau = if push > 0.0 {
+            0.16 + 1.20 * slip
+        } else {
+            0.10 + 1.75 * slip
+        };
+        self.vel = self.vel + (to - self.vel) * lag(DT, tau);
+        // A push so slight that a step of it is less than this moves nobody, and a worn stick gives one all the time. On ice
+        // every start is as slow as that.
+        if (push == 0.0 || slip == 0.0) && self.vel.length() < 0.02 {
             self.vel = V3::ZERO;
         }
         let from = self.pos;

@@ -22,13 +22,37 @@ pub struct House {
 }
 
 impl House {
-    fn along(&self) -> V3 {
+    pub fn along(&self) -> V3 {
         V3::from_heading(self.heading, 0.0)
     }
-    fn across(&self) -> V3 {
+    pub fn across(&self) -> V3 {
         let a = self.along();
         v3(a.z, 0.0, -a.x)
     }
+    /// The middle of the door's sill, on the long side that faces `across`. Its floor is 0.16 m over `at`.
+    pub fn door(&self) -> V3 {
+        let along = if self.eaves() >= 4.8 { 0.0 } else {
+            -self.length * 0.5 * 0.42 + 0.5 * (self.length * 0.24).clamp(2.2, 2.8)
+        };
+        self.place(along, self.width * 0.5, 0.16)
+    }
+
+    /// The same house stood on what one sees there: as high as its highest corner will let it, but never so high
+    /// that its door is more than a step over the snow in front of it. What it stands over is its foundation.
+    pub fn stand(self, seen: impl Fn(f64, f64) -> f64) -> House {
+        let (hl, hw) = (self.length * 0.5, self.width * 0.5);
+        let corner = |a: f64, b: f64| {
+            let p = self.place(a, b, 0.0);
+            seen(p.x, p.z)
+        };
+        let highest = [(-hl, -hw), (hl, -hw), (-hl, hw), (hl, hw)].into_iter().map(|(a, b)| corner(a, b)).fold(f64::MIN, f64::max);
+        let step = self.door() + self.across() * 1.0;
+        let front = seen(step.x, step.z);
+        // The sill may stand from 0 to 0.6 m over the snow in front of the door; keep it 0.1 to 0.5.
+        let y = highest.min(front + 0.5 - 0.16).max(front + 0.1 - 0.16);
+        House { at: v3(self.at.x, y, self.at.z), ..self }
+    }
+
     /// How far the roof rises from the eaves to the ridge.
     pub fn rise(&self) -> f64 {
         (self.width * 0.25).min(self.height * 0.45)

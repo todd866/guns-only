@@ -1,0 +1,89 @@
+# Kodiak Full-Size Alaska Pickup — Exterior Body Layout
+#
+# All dimensions are in millimetres in car-floor axes (+X right, +Y up, +Z forward,
+# Y = 0 at tyre road contact, origin under vehicle centre of mass).
+# Matches core/crates/guns-flight/src/car/makes.rs (PICKUP) and
+# core/crates/guns-app/src/wheels/mod.rs (car_bodies).
+#
+# Measured side-view proportions (full-size working pickup, ~2005-2015 class):
+#   Overall length:       5905 mm  (+2740 front bumper .. -3165 rear bumper)
+#   Wheelbase:            3600 mm  (WB / L = 0.610; front +1620, rear -1980)
+#   Overall roof crown:   1920 mm  (1950 mm with cab roof clearance lamps; H / L = 0.325)
+#   Tyre outer diameter:   830 mm  (radius 415 mm, 18-in rim 228 mm; D / H = 0.432)
+#   Arch clearance:        110 mm  (hand's width of air above tyre at rest; arch R = 502 mm)
+#   Sill daylight:         450 mm  (rocker bottom 468 mm, tucked step bar bottom 440 mm)
+#   Bonnet back edge:     1234 mm  (cowl centre crown; outer fender shoulder 1185 mm)
+#   Bonnet front edge:    1182 mm  (front centre lip; drop = 52 mm <= 60 mm; H_hood / H_roof = 0.616)
+#   Upright grille:        500 mm  (y = 655..1155 mm; 67% of 745 mm front body height)
+#   High headlamps:        350 mm  (y = 785..1135 mm, tucked right beside grille under hood brow)
+#   Panel shut gaps:         5 mm  (dark matte recessed return, never glossy)
+
+[meta]
+name = "pickup_body"
+description = "Kodiak full-size working Alaska pickup exterior (5.9 m x 2.0 m x 1.95 m)"
+length_mm = 5905
+width_mm = 2000
+height_mm = 1950
+wheel_front_z_mm = 1620
+wheel_rear_z_mm = -1980
+track_mm = 1700
+tyre_radius_mm = 415
+tyre_width_mm = 285
+rim_radius_mm = 228
+default_paint_hex = "#1a5274"
+plate_text = "AK 907"
+tailgate_word = "KODIAK"
+
+[budgets]
+mac_close_tris = 90000
+tv_close_tris = 32600
+mid_25m_tris = 8000
+far_80m_tris = 1500
+max_total_mb = 3.0
+
+[stations_mm]
+bumper_front = 2740
+nose_front = 2665
+hood_rear = 1008
+hood_rear_y = 1234
+hood_front_y = 1182
+grille_bot_y = 655
+grille_top_y = 1155
+headlamp_bot_y = 785
+headlamp_top_y = 1135
+windscreen_top_z = 385
+b_pillar_z = -20
+cab_rear_z = -735
+bed_front_z = -785
+tailgate_z = -3070
+bumper_rear = -3165
+hitch_rear = -3210
+beltline_y = 1150
+bed_rail_y = 1170
+shoulder_y = 1055
+roof_edge_y = 1845
+roof_crown_y = 1920
+bed_floor_y = 720
+rocker_y = 468
+sill_daylight_mm = 450
+
+[wheels]
+front_left  = { node = "wheel_fl", knuckle = "knuckle_fl", at_mm = [-850, 415,  1620], side = -1 }
+front_right = { node = "wheel_fr", knuckle = "knuckle_fr", at_mm = [ 850, 415,  1620], side =  1 }
+rear_left   = { node = "wheel_rl", knuckle = "",           at_mm = [-850, 415, -1980], side = -1 }
+rear_right  = { node = "wheel_rr", knuckle = "",           at_mm = [ 850, 415, -1980], side =  1 }
+
+[wipers]
+left  = { node = "wiper_l", pivot_mm = [-440, 1164, 1020] }
+right = { node = "wiper_r", pivot_mm = [ 120, 1164, 1045] }
+
+[locators]
+loc_eye = [-400, 1460, -220]
+loc_wheel_hub = [-400, 1122, 340]
+loc_headlamp_l = [-740, 965, 2610]
+loc_headlamp_r = [ 740, 965, 2610]
+loc_taillamp_l = [-910, 915, -3090]
+loc_taillamp_r = [ 910, 915, -3090]
+loc_chmsl = [0, 1865, -660]
+loc_exhaust = [880, 355, -2690]
+loc_hitch = [0, 395, -3200]

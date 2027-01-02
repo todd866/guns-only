@@ -15,6 +15,10 @@ pub struct Flame {
     pub strength: f32,
     /// Its own, 0..1, always the same for the same patch.
     pub seed: f32,
+    /// Out of what it burns on: a wall, a roof, or the ground.
+    pub face: V3,
+    /// It burns on open ground, not on something built.
+    pub wild: bool,
 }
 
 /// Light from the fire.
@@ -59,6 +63,8 @@ impl Fire {
                 wide: (c.half * 1.5 * grown * (0.55 + 0.45 * c.flame)) as f32,
                 strength: c.flame as f32,
                 seed: seed as f32,
+                face: c.face,
+                wild: c.fuel.is_wild(),
             }
         })
     }

@@ -2,6 +2,7 @@
 
 use super::LandError;
 use super::bake::{chance, hash};
+use super::broadleaf;
 use super::conifer;
 
 #[repr(C)]
@@ -62,20 +63,29 @@ impl Item {
     }
 }
 
-/// Baked bough and 8-view distant impostor atlases carried in the optional `TREESHT1` trailer of `scenery.gws`.
+/// Baked conifer and broadleaf twig/impostor atlases carried in the optional `TREESHT1` trailer of `scenery.gws`.
 pub struct TreeSheets {
     pub color: guns_models::textures::Picture,
     pub detail: guns_models::textures::Picture,
     pub snow: guns_models::textures::Picture,
+    pub leaf_color: guns_models::textures::Picture,
+    pub leaf_detail: guns_models::textures::Picture,
+    pub leaf_winter: guns_models::textures::Picture,
 }
 
 impl TreeSheets {
+    fn solid(w: u32, h: u32, px: [u8; 4]) -> guns_models::textures::Picture {
+        guns_models::textures::Picture { width: w, height: h, texels: vec![px; (w * h) as usize] }
+    }
+
     pub(super) fn fallback() -> TreeSheets {
-        let solid = |px: [u8; 4]| guns_models::textures::Picture { width: 16, height: 16, texels: vec![px; 256] };
         TreeSheets {
-            color: solid([72, 110, 74, 255]),
-            detail: solid([128, 128, 180, 128]),
-            snow: solid([0, 128, 128, 0]),
+            color: Self::solid(16, 16, [72, 110, 74, 255]),
+            detail: Self::solid(16, 16, [128, 128, 180, 128]),
+            snow: Self::solid(16, 16, [0, 128, 128, 0]),
+            leaf_color: Self::solid(16, 16, [180, 0, 128, 255]),
+            leaf_detail: Self::solid(16, 16, [128, 128, 190, 180]),
+            leaf_winter: Self::solid(16, 16, [80, 120, 60, 128]),
         }
     }
 
@@ -92,6 +102,7 @@ impl TreeSheets {
         let count = word(8)? as usize;
         let mut pos = 12usize;
         let (mut color, mut detail, mut snow) = (None, None, None);
+        let (mut leaf_color, mut leaf_detail, mut leaf_winter) = (None, None, None);
         for _ in 0..count {
             let name_bytes = tail.get(pos..pos + 16).ok_or_else(|| bad("truncated sheet header"))?;
             let name = String::from_utf8_lossy(name_bytes).trim_end_matches('\0').to_string();
@@ -104,11 +115,22 @@ impl TreeSheets {
                 "tree_color" => color = Some(pic),
                 "tree_detail" => detail = Some(pic),
                 "tree_snow" => snow = Some(pic),
+                "leaf_color" => leaf_color = Some(pic),
+                "leaf_detail" => leaf_detail = Some(pic),
+                "leaf_winter" => leaf_winter = Some(pic),
                 _ => {}
             }
         }
         Ok(match (color, detail, snow) {
-            (Some(color), Some(detail), Some(snow)) => TreeSheets { color, detail, snow },
+            (Some(color), Some(detail), Some(snow)) => {
+                let lc = leaf_color.filter(|p| p.width == color.width && p.height == color.height)
+                    .unwrap_or_else(|| Self::solid(color.width, color.height, [180, 0, 128, 255]));
+                let ld = leaf_detail.filter(|p| p.width == detail.width && p.height == detail.height)
+                    .unwrap_or_else(|| Self::solid(detail.width, detail.height, [128, 128, 190, 180]));
+                let lw = leaf_winter.filter(|p| p.width == snow.width && p.height == snow.height)
+                    .unwrap_or_else(|| Self::solid(snow.width, snow.height, [80, 120, 60, 128]));
+                TreeSheets { color, detail, snow, leaf_color: lc, leaf_detail: ld, leaf_winter: lw }
+            }
             _ => Self::fallback(),
         })
     }
@@ -176,18 +198,28 @@ impl Kit {
                 |(low, high), c| (core::array::from_fn(|k| low[k].min(c.at[k])), core::array::from_fn(|k| high[k].max(c.at[k]))),
             )
         };
-        let (low, high) = bounds(false);
+        let (mut low, mut high) = bounds(false);
         let (crown_low, crown_high) = bounds(true);
         let is_tree = crown_low[0] <= crown_high[0] && !name.starts_with("house") && !name.starts_with("farm");
         let pointed = name.starts_with("spruce");
+        let leaf_kind = if is_tree && !pointed { broadleaf::Kind::of_name(&name) } else { None };
         let mut plain = far.1;
+        let mut cutout = false;
         let spans = if is_tree {
             if pointed {
                 let close = self.conifer(near, crown_low, crown_high, 0.06 * crown_high[1], false, if rich { &conifer::MAC } else { &conifer::TV });
                 let middle = self.impostor(low, high, false, 3);
                 let farthest = self.impostor(low, high, false, 2);
                 plain = farthest.1;
+                cutout = true;
                 [close, middle, farthest]
+            } else if let Some(kind) = leaf_kind {
+                let (spans, m_low, m_high) = self.broadleaf(&name, kind, low, high, rich);
+                low = m_low;
+                high = m_high;
+                plain = spans[2].1;
+                cutout = true;
+                spans
             } else {
                 // The simpler models are smooth, and a smooth crown looks like clay. Loose sprays of
                 // leaves give them the broken outline of the full one.
@@ -199,7 +231,7 @@ impl Kit {
         } else {
             [near, far, far]
         };
-        self.items.push(Item { name, spans, plain, low, high, cutout: is_tree && pointed });
+        self.items.push(Item { name, spans, plain, low, high, cutout });
         Some(())
     }
 
@@ -618,6 +650,7 @@ mod tests {
     /// scenery.wgsl has a program for the cut-out trees and one for the rest, and neither knows what the other draws.
     #[test]
     fn a_cut_out_tree_is_made_only_of_what_its_program_draws() {
+        use super::super::broadleaf::{LEAF_BARK, LEAF_IMPOSTOR, LEAF_TWIG};
         use super::super::conifer::{BOUGH, CORE, IMPOSTOR};
         for (rich, coast) in [(true, false), (false, false), (true, true), (false, true)] {
             let mut kit = kit(rich);
@@ -626,7 +659,7 @@ mod tests {
                 for (first, count) in item.spans {
                     for &i in &kit.indices[first as usize..(first + count) as usize] {
                         let stuff = kit.corners[i as usize].normal[3];
-                        let boughs = [BOUGH, CORE, IMPOSTOR].contains(&stuff);
+                        let boughs = [BOUGH, CORE, IMPOSTOR, LEAF_TWIG, LEAF_IMPOSTOR, LEAF_BARK].contains(&stuff);
                         // Bark has no number of its own that matters; leaves and redwood only grow on the coast.
                         assert!(if item.cutout { boughs || stuff == REDWOOD || (stuff == 0 && coast) || stuff == 1 } else { !boughs }, "{}: {stuff}", item.name);
                     }
@@ -643,7 +676,9 @@ mod tests {
                 let (first, count) = tree.spans[2];
                 // Light aircraft have a simple model too, and no leaves. A tree in winter has none either, but costs as much.
                 let near = tree.spans[0];
-                let leafy = kit.indices[near.0 as usize..(near.0 + near.1) as usize].iter().any(|i| matches!(kit.corners[*i as usize].normal[3], 0 | super::super::conifer::BOUGH));
+                let leafy = kit.indices[near.0 as usize..(near.0 + near.1) as usize].iter().any(|i| {
+                    matches!(kit.corners[*i as usize].normal[3], 0 | super::super::conifer::BOUGH | super::super::broadleaf::LEAF_TWIG)
+                });
                 let bare = tree.name.starts_with("bare ");
                 assert!(leafy == !(bare || tree.name.starts_with("plane ") || tree.name.starts_with("float ")), "{}", tree.name);
                 assert!(!(leafy || bare) || corners.contains(&count), "{}: {count}", tree.name);

@@ -6,6 +6,8 @@
 // So far off that a roof is a flat lid, and only the two walls that face the eye are drawn.
 override RICH: bool = false;
 override FAR: bool = false;
+// True only for the dedicated near-field shopfront pipeline (<= 180 m); all other walls run the lean program.
+override SHOP: bool = false;
 
 struct V {
   @builtin(position) clip: vec4f,
@@ -22,24 +24,271 @@ struct V {
   @location(7) @interpolate(flat) pitch: f32,
   // How far the ground stands over the bottom of a works wall, at its left and its right end.
   @location(8) @interpolate(flat) ground: vec2f,
+  // Upper six bits of square: material/shop/prop metadata for commercial blocks and attachments.
+  @location(9) @interpolate(flat) extra: u32,
 }
 
 const HOUSE = 0u; const BLOCK = 1u; const SHED = 2u; const HANGAR = 3u; const TOWER = 4u; const BARN = 5u; const TANK = 6u;
 const TRAILER = 7u; const MAST = 8u; const GLASSHOUSE = 9u; const SILO = 11u; const CONCRETE = 12u; const TIMBER = 13u;
 const STEEL = 14u; const CAR = 15u; const CABIN = 16u; const CONTAINER = 17u;
+const SHOP_BOARDED = 49u; const AWNING = 50u; const SIGNBOARD = 51u;
+const PARAPET_CAP = 52u; const ROOF_UNIT = 53u; const SHOP_PROP = 54u; const CANOPY = 55u;
+
+fn seg_dist(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+  let ab = b - a;
+  let t = saturate(dot(p - a, ab) / max(dot(ab, ab), 1e-6));
+  return length(p - a - ab * t);
+}
+
+// Exact stroke font from core/crates/guns-render/src/lettering.rs (4x6 grid, advance 5.6),
+// compiled as switch helpers so non-signboard pixels carry zero private-memory footprint.
+fn glyph_dist(ch: u32, p: vec2f) -> f32 {
+  var d = 10.0;
+  switch (ch) {
+    case 0u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,4.))); d = min(d, seg_dist(p, vec2f(0.,4.), vec2f(2.,6.))); d = min(d, seg_dist(p, vec2f(2.,6.), vec2f(4.,4.))); d = min(d, seg_dist(p, vec2f(4.,4.), vec2f(4.,0.))); d = min(d, seg_dist(p, vec2f(0.,2.), vec2f(4.,2.))); }
+    case 1u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(4.,5.))); d = min(d, seg_dist(p, vec2f(4.,5.), vec2f(4.,4.))); d = min(d, seg_dist(p, vec2f(4.,4.), vec2f(3.,3.))); d = min(d, seg_dist(p, vec2f(3.,3.), vec2f(0.,3.))); d = min(d, seg_dist(p, vec2f(3.,3.), vec2f(4.,2.))); d = min(d, seg_dist(p, vec2f(4.,2.), vec2f(4.,1.))); d = min(d, seg_dist(p, vec2f(4.,1.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(0.,0.))); }
+    case 2u: { d = min(d, seg_dist(p, vec2f(4.,5.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(1.,6.))); d = min(d, seg_dist(p, vec2f(1.,6.), vec2f(0.,5.))); d = min(d, seg_dist(p, vec2f(0.,5.), vec2f(0.,1.))); d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(4.,1.))); }
+    case 3u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(2.,6.))); d = min(d, seg_dist(p, vec2f(2.,6.), vec2f(4.,4.))); d = min(d, seg_dist(p, vec2f(4.,4.), vec2f(4.,2.))); d = min(d, seg_dist(p, vec2f(4.,2.), vec2f(2.,0.))); d = min(d, seg_dist(p, vec2f(2.,0.), vec2f(0.,0.))); }
+    case 4u: { d = min(d, seg_dist(p, vec2f(4.,6.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(0.,0.))); d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(4.,0.))); d = min(d, seg_dist(p, vec2f(0.,3.), vec2f(3.,3.))); }
+    case 5u: { d = min(d, seg_dist(p, vec2f(4.,6.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(0.,0.))); d = min(d, seg_dist(p, vec2f(0.,3.), vec2f(3.,3.))); }
+    case 6u: { d = min(d, seg_dist(p, vec2f(4.,5.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(1.,6.))); d = min(d, seg_dist(p, vec2f(1.,6.), vec2f(0.,5.))); d = min(d, seg_dist(p, vec2f(0.,5.), vec2f(0.,1.))); d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(4.,1.))); d = min(d, seg_dist(p, vec2f(4.,1.), vec2f(4.,3.))); d = min(d, seg_dist(p, vec2f(4.,3.), vec2f(2.,3.))); }
+    case 7u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(4.,0.), vec2f(4.,6.))); d = min(d, seg_dist(p, vec2f(0.,3.), vec2f(4.,3.))); }
+    case 8u: { d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(2.,0.), vec2f(2.,6.))); d = min(d, seg_dist(p, vec2f(1.,6.), vec2f(3.,6.))); }
+    case 9u: { d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(4.,1.))); d = min(d, seg_dist(p, vec2f(4.,1.), vec2f(4.,6.))); }
+    case 10u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,2.), vec2f(4.,6.))); d = min(d, seg_dist(p, vec2f(1.,3.), vec2f(4.,0.))); }
+    case 11u: { d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(0.,0.))); d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(4.,0.))); }
+    case 12u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(2.,3.))); d = min(d, seg_dist(p, vec2f(2.,3.), vec2f(4.,6.))); d = min(d, seg_dist(p, vec2f(4.,6.), vec2f(4.,0.))); }
+    case 13u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(4.,0.))); d = min(d, seg_dist(p, vec2f(4.,0.), vec2f(4.,6.))); }
+    case 14u: { d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(0.,1.))); d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(0.,5.))); d = min(d, seg_dist(p, vec2f(0.,5.), vec2f(1.,6.))); d = min(d, seg_dist(p, vec2f(1.,6.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(4.,5.))); d = min(d, seg_dist(p, vec2f(4.,5.), vec2f(4.,1.))); d = min(d, seg_dist(p, vec2f(4.,1.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(1.,0.))); }
+    case 15u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(4.,5.))); d = min(d, seg_dist(p, vec2f(4.,5.), vec2f(4.,4.))); d = min(d, seg_dist(p, vec2f(4.,4.), vec2f(3.,3.))); d = min(d, seg_dist(p, vec2f(3.,3.), vec2f(0.,3.))); }
+    case 16u: { d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(0.,1.))); d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(0.,5.))); d = min(d, seg_dist(p, vec2f(0.,5.), vec2f(1.,6.))); d = min(d, seg_dist(p, vec2f(1.,6.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(4.,5.))); d = min(d, seg_dist(p, vec2f(4.,5.), vec2f(4.,1.))); d = min(d, seg_dist(p, vec2f(4.,1.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(2.,2.), vec2f(4.,0.))); }
+    case 17u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(0.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(4.,5.))); d = min(d, seg_dist(p, vec2f(4.,5.), vec2f(4.,4.))); d = min(d, seg_dist(p, vec2f(4.,4.), vec2f(3.,3.))); d = min(d, seg_dist(p, vec2f(3.,3.), vec2f(0.,3.))); d = min(d, seg_dist(p, vec2f(2.,3.), vec2f(4.,0.))); }
+    case 18u: { d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(4.,1.))); d = min(d, seg_dist(p, vec2f(4.,1.), vec2f(4.,2.))); d = min(d, seg_dist(p, vec2f(4.,2.), vec2f(3.,3.))); d = min(d, seg_dist(p, vec2f(3.,3.), vec2f(1.,3.))); d = min(d, seg_dist(p, vec2f(1.,3.), vec2f(0.,4.))); d = min(d, seg_dist(p, vec2f(0.,4.), vec2f(0.,5.))); d = min(d, seg_dist(p, vec2f(0.,5.), vec2f(1.,6.))); d = min(d, seg_dist(p, vec2f(1.,6.), vec2f(3.,6.))); d = min(d, seg_dist(p, vec2f(3.,6.), vec2f(4.,5.))); }
+    case 19u: { d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(4.,6.))); d = min(d, seg_dist(p, vec2f(2.,6.), vec2f(2.,0.))); }
+    case 20u: { d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(0.,1.))); d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(4.,1.))); d = min(d, seg_dist(p, vec2f(4.,1.), vec2f(4.,6.))); }
+    case 21u: { d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(2.,0.))); d = min(d, seg_dist(p, vec2f(2.,0.), vec2f(4.,6.))); }
+    case 22u: { d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(2.,3.))); d = min(d, seg_dist(p, vec2f(2.,3.), vec2f(3.,0.))); d = min(d, seg_dist(p, vec2f(3.,0.), vec2f(4.,6.))); }
+    case 23u: { d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(4.,6.))); d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(4.,0.))); }
+    case 24u: { d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(2.,3.))); d = min(d, seg_dist(p, vec2f(2.,3.), vec2f(4.,6.))); d = min(d, seg_dist(p, vec2f(2.,3.), vec2f(2.,0.))); }
+    case 25u: { d = min(d, seg_dist(p, vec2f(0.,6.), vec2f(4.,6.))); d = min(d, seg_dist(p, vec2f(4.,6.), vec2f(0.,0.))); d = min(d, seg_dist(p, vec2f(0.,0.), vec2f(4.,0.))); }
+    case 26u: { d = min(d, seg_dist(p, vec2f(4.,0.), vec2f(0.,4.))); d = min(d, seg_dist(p, vec2f(0.,4.), vec2f(0.,5.))); d = min(d, seg_dist(p, vec2f(0.,5.), vec2f(1.,6.))); d = min(d, seg_dist(p, vec2f(1.,6.), vec2f(2.,5.))); d = min(d, seg_dist(p, vec2f(2.,5.), vec2f(2.,4.))); d = min(d, seg_dist(p, vec2f(2.,4.), vec2f(0.,2.))); d = min(d, seg_dist(p, vec2f(0.,2.), vec2f(0.,1.))); d = min(d, seg_dist(p, vec2f(0.,1.), vec2f(1.,0.))); d = min(d, seg_dist(p, vec2f(1.,0.), vec2f(2.,0.))); d = min(d, seg_dist(p, vec2f(2.,0.), vec2f(4.,2.))); }
+    default: {}
+  }
+  return d;
+}
+
+fn shop_name_len(id: u32) -> u32 {
+  switch (id) {
+    case 0u: { return 16u; }
+    case 1u: { return 12u; }
+    case 2u: { return 13u; }
+    case 3u: { return 7u; }
+    case 4u: { return 5u; }
+    case 5u: { return 5u; }
+    case 6u: { return 4u; }
+    case 7u: { return 5u; }
+    case 8u: { return 6u; }
+    case 9u: { return 10u; }
+    case 10u: { return 6u; }
+    case 11u: { return 10u; }
+    case 12u: { return 8u; }
+    case 13u: { return 4u; }
+    case 14u: { return 10u; }
+    case 15u: { return 9u; }
+    case 16u: { return 4u; }
+    case 17u: { return 3u; }
+    case 18u: { return 11u; }
+    case 19u: { return 14u; }
+    case 20u: { return 10u; }
+    case 21u: { return 9u; }
+    case 22u: { return 14u; }
+    case 23u: { return 13u; }
+    case 24u: { return 13u; }
+    case 25u: { return 12u; }
+    default: { return 3u; }
+  }
+}
+
+fn shop_name_word(id: u32, w: u32) -> u32 {
+  switch (id * 4u + w) {
+    case 0u: { return 0x0d040f12u; }
+    case 1u: { return 0x1b031100u; }
+    case 2u: { return 0x03110007u; }
+    case 3u: { return 0x04110016u; }
+    case 4u: { return 0x000d040au; }
+    case 5u: { return 0x0e021b08u; }
+    case 6u: { return 0x04040505u; }
+    case 8u: { return 0x0a020013u; }
+    case 9u: { return 0x1a1b040bu; }
+    case 10u: { return 0x0800011bu; }
+    case 11u: { return 0x1b1b1b13u; }
+    case 12u: { return 0x0d14000bu; }
+    case 13u: { return 0x1b181103u; }
+    case 16u: { return 0x1919080fu; }
+    case 17u: { return 0x1b1b1b00u; }
+    case 20u: { return 0x04111813u; }
+    case 21u: { return 0x1b1b1b12u; }
+    case 24u: { return 0x0d16000fu; }
+    case 28u: { return 0x0a0e0e01u; }
+    case 29u: { return 0x1b1b1b12u; }
+    case 32u: { return 0x040a0001u; }
+    case 33u: { return 0x1b1b1811u; }
+    case 36u: { return 0x0513140eu; }
+    case 37u: { return 0x04131308u; }
+    case 38u: { return 0x1b1b1211u; }
+    case 40u: { return 0x01110001u; }
+    case 41u: { return 0x1b1b1104u; }
+    case 44u: { return 0x0e131400u; }
+    case 45u: { return 0x11000f1bu; }
+    case 46u: { return 0x1b1b1213u; }
+    case 48u: { return 0x1100070fu; }
+    case 49u: { return 0x1802000cu; }
+    case 52u: { return 0x080b0403u; }
+    case 56u: { return 0x11000406u; }
+    case 57u: { return 0x121b1a1bu; }
+    case 58u: { return 0x1b1b080au; }
+    case 60u: { return 0x1b181103u; }
+    case 61u: { return 0x030e0e06u; }
+    case 62u: { return 0x1b1b1b12u; }
+    case 64u: { return 0x0d040f0eu; }
+    case 68u: { return 0x1b040208u; }
+    case 72u: { return 0x040b0d08u; }
+    case 73u: { return 0x0e071b13u; }
+    case 74u: { return 0x1b0b0413u; }
+    case 76u: { return 0x13110e0du; }
+    case 77u: { return 0x0d110407u; }
+    case 78u: { return 0x04110f1bu; }
+    case 79u: { return 0x1b1b1212u; }
+    case 80u: { return 0x1b180001u; }
+    case 81u: { return 0x0f0f1412u; }
+    case 82u: { return 0x1b1b180bu; }
+    case 84u: { return 0x0a080d0au; }
+    case 85u: { return 0x0b00071bu; }
+    case 86u: { return 0x1b1b1b0bu; }
+    case 88u: { return 0x02000b06u; }
+    case 89u: { return 0x1b110408u; }
+    case 90u: { return 0x0d080b02u; }
+    case 91u: { return 0x1b1b0208u; }
+    case 92u: { return 0x14110f12u; }
+    case 93u: { return 0x0c1b0402u; }
+    case 94u: { return 0x040a1100u; }
+    case 95u: { return 0x1b1b1b13u; }
+    case 96u: { return 0x01110007u; }
+    case 97u: { return 0x1b11140eu; }
+    case 98u: { return 0x12141113u; }
+    case 99u: { return 0x1b1b1b13u; }
+    case 100u: { return 0x010c0813u; }
+    case 101u: { return 0x071b1104u; }
+    case 102u: { return 0x0412140eu; }
+    default: { return 0x1b1b1b1bu; }
+  }
+}
+
+// Render one of the 26 invented shop/building/status words in lettering.rs's 4x6 stroke font, centred left-to-right on `board_size`.
+fn shop_word(word_id: u32, at: vec2f, board_size: vec2f, wide: f32) -> f32 {
+  let id = min(word_id, 25u);
+  let n_chars = shop_name_len(id);
+  let total_g = f32(n_chars) * 5.6 - 1.6;
+  // Fit cleanly inside the board with generous margins; flip x because wall uv.x runs right-to-left from outside.
+  let max_h = board_size.y * 0.60;
+  let max_w = board_size.x * 0.86;
+  let scale = min(max_h / 6.0, max_w / max(total_g, 1.0));
+  if (scale <= 0.002) { return 0.0; }
+  let at_ltr = vec2f(board_size.x - at.x, at.y);
+  let g = (at_ltr - board_size * 0.5) / scale + vec2f(total_g * 0.5, 3.0);
+  if (g.x < -0.7 || g.x > total_g + 0.7 || g.y < -0.7 || g.y > 6.7) { return 0.0; }
+  let px_g = wide / scale;
+  let sharp = 1.0 - smoothstep(0.75, 1.95, px_g);
+  if (sharp <= 0.001) {
+    let strip = band(g.y, 3.0, 2.2, px_g) * band(g.x, total_g * 0.5, total_g * 0.5, px_g);
+    return strip * 0.38;
+  }
+  let idx = clamp(i32(floor((g.x + 0.8) / 5.6)), 0, i32(n_chars) - 1);
+  let word_pack = shop_name_word(id, u32(idx) / 4u);
+  let ch = (word_pack >> ((u32(idx) & 3u) * 8u)) & 255u;
+  let local = vec2f(g.x - f32(idx) * 5.6, g.y);
+  let d = glyph_dist(ch, local);
+  let r = 0.62;
+  let aa = max(px_g * 0.65, 0.08);
+  let ink = 1.0 - smoothstep(r - aa, r + aa, d);
+  let strip = band(g.y, 3.0, 2.2, max(px_g, 0.2)) * band(g.x, total_g * 0.5, total_g * 0.5, max(px_g, 0.2));
+  return mix(strip * 0.38, ink, sharp);
+}
+
+// Shop accent colour per shop_id (0..15): varied muted Alaskan storefront palettes (switch avoids private-memory arrays).
+fn shop_accent(shop_id: u32) -> vec3f {
+  switch (shop_id & 15u) {
+    case 0u: { return vec3f(0.28, 0.065, 0.042); }  // SPENARD HARDWARE
+    case 1u: { return vec3f(0.11, 0.068, 0.042); }  // KENAI COFFEE
+    case 2u: { return vec3f(0.032, 0.145, 0.135); } // TACKLE & BAIT
+    case 3u: { return vec3f(0.055, 0.135, 0.245); } // LAUNDRY
+    case 4u: { return vec3f(0.36, 0.070, 0.040); }  // PIZZA
+    case 5u: { return vec3f(0.055, 0.065, 0.078); } // TYRES
+    case 6u: { return vec3f(0.38, 0.245, 0.045); }  // PAWN
+    case 7u: { return vec3f(0.055, 0.145, 0.085); } // BOOKS
+    case 8u: { return vec3f(0.32, 0.145, 0.072); }  // BAKERY
+    case 9u: { return vec3f(0.075, 0.125, 0.072); } // OUTFITTERS
+    case 10u: { return vec3f(0.045, 0.085, 0.185); } // BARBER
+    case 11u: { return vec3f(0.30, 0.055, 0.055); } // AUTO PARTS
+    case 12u: { return vec3f(0.045, 0.175, 0.145); } // PHARMACY
+    case 13u: { return vec3f(0.18, 0.095, 0.045); } // DELI
+    case 14u: { return vec3f(0.048, 0.115, 0.195); } // GEAR & SKI
+    default: { return vec3f(0.24, 0.165, 0.085); }  // DRY GOODS
+  }
+}
 
 fn car_sort(b: f32) -> u32 { return min(u32(fract(b * 7.0) * 3.0), 2u); }
 // Seven sorts of tower: pale concrete, buff stone, brown brick, white panels, and three kinds of glass.
 fn tower_sort(a: f32) -> u32 { return min(u32(a * 7.0), 6u); }
 fn tower_wall(a: f32) -> vec3f {
-  var walls = array(vec3f(0.42, 0.40, 0.36), vec3f(0.36, 0.28, 0.19), vec3f(0.21, 0.115, 0.075), vec3f(0.58, 0.57, 0.54),
-    vec3f(0.085, 0.105, 0.125), vec3f(0.10, 0.080, 0.055), vec3f(0.26, 0.28, 0.29));
-  return walls[tower_sort(a)];
+  switch (tower_sort(a)) {
+    case 0u: { return vec3f(0.42, 0.40, 0.36); }
+    case 1u: { return vec3f(0.36, 0.28, 0.19); }
+    case 2u: { return vec3f(0.175, 0.105, 0.084); }
+    case 3u: { return vec3f(0.58, 0.57, 0.54); }
+    case 4u: { return vec3f(0.085, 0.105, 0.125); }
+    case 5u: { return vec3f(0.10, 0.080, 0.055); }
+    default: { return vec3f(0.26, 0.28, 0.29); }
+  }
 }
 // How much of its walls is glass, all told.
 fn tower_glass(a: f32) -> f32 {
-  var shares = array(0.38, 0.32, 0.28, 0.45, 0.92, 0.85, 0.70);
-  return shares[tower_sort(a)];
+  switch (tower_sort(a)) {
+    case 0u: { return 0.38; }
+    case 1u: { return 0.32; }
+    case 2u: { return 0.28; }
+    case 3u: { return 0.45; }
+    case 4u: { return 0.92; }
+    case 5u: { return 0.85; }
+    default: { return 0.70; }
+  }
+}
+fn tower_room_width(style: u32) -> f32 {
+  switch (style) {
+    case 1u: { return 2.3; }
+    case 2u: { return 4.6; }
+    case 3u: { return 3.3; }
+    case 6u: { return 4.5; }
+    default: { return 3.0; }
+  }
+}
+fn works_trim(seed: i32) -> vec3f {
+  switch (u32(seed) % 5u) {
+    case 0u: { return vec3f(0.045, 0.120, 0.130); }
+    case 1u: { return vec3f(0.240, 0.055, 0.030); }
+    case 2u: { return vec3f(0.050, 0.085, 0.165); }
+    case 3u: { return vec3f(0.270, 0.170, 0.060); }
+    default: { return vec3f(0.060, 0.125, 0.070); }
+  }
+}
+fn eaves_bulb(idx: u32) -> vec3f {
+  switch (idx % 5u) {
+    case 0u: { return vec3f(1.45, 0.92, 0.28); }
+    case 1u: { return vec3f(1.35, 0.16, 0.12); }
+    case 2u: { return vec3f(0.18, 1.10, 0.28); }
+    case 3u: { return vec3f(0.24, 0.58, 1.45); }
+    default: { return vec3f(1.40, 0.52, 0.12); }
+  }
 }
 
 fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
@@ -81,8 +330,16 @@ fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
     }
     case CABIN: { return vec3f(0.018, 0.022, 0.026); }
     case CONTAINER: {
-      var paints = array(vec3f(0.050, 0.095, 0.200), vec3f(0.235, 0.050, 0.030), vec3f(0.50, 0.50, 0.48), vec3f(0.255, 0.090, 0.030), vec3f(0.060, 0.130, 0.085), vec3f(0.27, 0.27, 0.27));
-      return paints[min(u32(a * 6.0), 5u)] * (0.75 + 0.4 * b);
+      var paint = vec3f(0.27, 0.27, 0.27);
+      switch (min(u32(a * 6.0), 5u)) {
+        case 0u: { paint = vec3f(0.050, 0.095, 0.200); }
+        case 1u: { paint = vec3f(0.235, 0.050, 0.030); }
+        case 2u: { paint = vec3f(0.50, 0.50, 0.48); }
+        case 3u: { paint = vec3f(0.255, 0.090, 0.030); }
+        case 4u: { paint = vec3f(0.060, 0.130, 0.085); }
+        default: {}
+      }
+      return paint * (0.75 + 0.4 * b);
     }
     default: { return mix(vec3f(0.335, 0.300, 0.250), vec3f(0.270, 0.275, 0.280), a) * (0.72 + 0.5 * b); }
   }
@@ -103,43 +360,29 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
 // A long low block is several fronts side by side, as a street has them; one with more floors is one building.
 fn fronts(long: f32, tall: f32) -> f32 { return select(1., clamp(floor(long / 19. + 0.5), 1., 12.), tall < 15.); }
 
-// One front: what it is made of (brick, plaster or panels), which windows it has, two numbers of its own, metres to where the
-// next begins, and how long it is.
-struct Front { color: vec3f, sort: u32, windows: u32, own: vec2f, edge: f32, long: f32 }
+// Lightweight per-front hash: which window style and two random seeds (zero array allocation).
+struct Front { windows: u32, own: vec2f }
 
 fn front_of(in: V) -> Front {
   let code = -in.wall.z;
   let count = floor(code / 8.);
   let side = code - 8. * count;
   let long = in.wall.x;
-  // Metres along from the same end of the building whichever long wall it is, so that front and back agree. An end wall belongs
-  // to the front that it closes off.
   let along = select(long - in.at.x, in.at.x, side < 1.5);
   var k = select(0., clamp(floor(along / long * count), 0., count - 1.), side < 2.5);
   if (side > 2.5 && side < 3.5) { k = count - 1.; }
   let h = mixed(vec2i(i32(k), i32(in.wall.w * 9000.)), 741u);
-  let a = chance(h);
-  let b = chance(h >> 7u);
-  var paints = array(vec3f(0.200, 0.098, 0.071), vec3f(0.320, 0.228, 0.150), vec3f(0.140, 0.078, 0.060),
-    vec3f(0.460, 0.420, 0.330), vec3f(0.150, 0.205, 0.245), vec3f(0.420, 0.270, 0.105), vec3f(0.185, 0.225, 0.155),
-    vec3f(0.360, 0.360, 0.345), vec3f(0.105, 0.115, 0.125), vec3f(0.400, 0.375, 0.325));
-  let which = min(u32(a * 10.), 9u);
-  var f: Front;
-  f.sort = select(select(2u, 1u, which < 7u), 0u, which < 3u);
-  f.color = paints[which] * (0.85 + 0.3 * b);
-  f.windows = min(u32(chance(h >> 13u) * 3.), 2u);
-  f.own = vec2f(a, b);
-  let part = select(long, long / count, side < 2.5);
-  f.long = part;
-  f.edge = select(1000., min(fract(along / part), 1. - fract(along / part)) * part, side < 2.5 && count > 1.);
-  return f;
+  return Front(min(u32(chance(h >> 13u) * 3.), 2u), vec2f(chance(h), chance(h >> 7u)));
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) size: vec2u, @location(2) kind: vec2u, @location(3) square: u32) -> V {
   let split_house = kind.y >= 64u && kind.y < 192u;
   let is_garage = kind.y >= 128u && kind.y < 192u;
+  let fine_h = kind.y >= AWNING && kind.y <= CANOPY;
+  let pacific_special = kind.y >= 38u && kind.y <= 46u;
+  let extra = square >> 10u;
   var build = kind.y;
-  if (kind.y >= 38u && !split_house) { build = CONCRETE; }
+  if (pacific_special) { build = CONCRETE; }
   if (split_house || (kind.y == 25u || kind.y == 30u) || kind.y == 26u) { build = HOUSE; }
   if (kind.y == 29u) { build = BLOCK; }
   if (kind.y >= 33u && kind.y <= 35u) { build = CONCRETE; }
@@ -163,8 +406,34 @@ fn front_of(in: V) -> Front {
     none.clip = vec4f(2.0, 2.0, 2.0, 1.0);
     return none;
   }
+  // Smooth pop-free fade for close-only commercial attachments before CPU culling drops them.
+  var attach_keep = 1.0;
+  if (fine_h) {
+    if (FAR) {
+      var none: V;
+      none.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+      return none;
+    }
+    var sz = 0.52;
+    switch (build) {
+      case CANOPY: { sz = 0.78; }
+      case PARAPET_CAP: { sz = 0.72; }
+      case AWNING: { sz = 0.62; }
+      case ROOF_UNIT: { sz = 0.58; }
+      case SIGNBOARD: { sz = 0.52; }
+      default: { sz = 0.34; }
+    }
+    let least = select(0.0022, 0.0016, RICH);
+    let cutoff = sz / least;
+    attach_keep = 1.0 - smoothstep(cutoff * 0.70, cutoff * 0.96, length(place));
+    if (attach_keep <= 0.001) {
+      var none: V;
+      none.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+      return none;
+    }
+  }
   let half = vec2f(size) / 32.0;       // along x: the long side; y: the short one
-  var tall = f32(kind.x) * 0.5;
+  var tall = f32(kind.x) * select(0.5, 0.0625, fine_h);
   if (is_garage) { tall -= 0.35 * fract(a * 5.0); }
   if (build == STEEL && kind.x != 5u) { tall = 0.07; }
   // How far the ridge stands above the eaves.
@@ -254,9 +523,32 @@ fn front_of(in: V) -> Front {
     wall = vec4f(2.0 * half.x, half.y, 1.0, a);
   }
   // Use the whole roof footprint for both the two slopes and the distant lid.
-  if (wall.z == 1.0 && (build == BLOCK || build == TOWER)) {
+  if (wall.z == 1.0 && (build == BLOCK || build == SHOP_BOARDED || build == TOWER || fine_h)) {
     uv = q.xz + half;
     wall.y = 2.0 * half.y;
+  }
+  if (build == AWNING) {
+    // Sloped shopfront awning (styles 0, 1, 3) or flat architectural steel canopy (style 2).
+    let sloped = (extra >> 4u) != 2u;
+    if (sloped && q.y > 0.01) {
+      let t_out = saturate((q.z + half.y) / max(2.0 * half.y, 0.05));
+      q.y = mix(tall, tall * 0.28, t_out);
+      if (wall.z > 0.5) {
+        n = normalize(vec3f(0.0, 2.0 * half.y, tall * 0.72));
+      }
+    }
+    if (attach_keep < 0.999) {
+      q.z = mix(-half.y, q.z, attach_keep);
+      q.y *= mix(0.2, 1.0, attach_keep);
+    }
+  } else if (build == SIGNBOARD || build == CANOPY) {
+    if (attach_keep < 0.999) {
+      q.z = mix(-half.y, q.z, attach_keep);
+      q.y *= mix(0.25, 1.0, attach_keep);
+    }
+  } else if (fine_h && attach_keep < 0.999) {
+    let shrink = mix(0.25, 1.0, attach_keep);
+    q = vec3f(q.x * shrink, q.y * attach_keep, q.z * shrink);
   }
   if (build == CABIN) {
     // A car, a tall one, or a truck with a bed behind.
@@ -277,9 +569,25 @@ fn front_of(in: V) -> Front {
     q = vec3f(q.x * thin, q.y, q.z * thin);
   }
   // Sunk a little, so that no gap shows on uneven ground.
+  // Alaska commercial blocks and towers stand at street-side floor height (uv.y = 0) and drop a plain concrete foot down to grade.
+  let commercial = !PACIFIC && (build == BLOCK || build == SHOP_BOARDED || build == TOWER);
   if (PACIFIC && build == TOWER && square >> 10u != 0u && q.y == 0.) { q.y = -0.125*f32(square >> 10u); }
   if (kind.y == 29u && q.y == 0.) { q.y = -0.5; }
-  if (q.y == 0.0 && build != CONCRETE && build < STEEL && kind.y != 25u && kind.y != 30u) { q.y = -0.8; }
+  if (commercial && wall.z == 0.0 && q.y == 0.0) {
+    var drop = 3.0;
+    if (!FAR) {
+      let corner = place + vec3f(q.x * s - q.z * c, 0.0, q.x * c + q.z * s);
+      let wp = place_of(corner);
+      if (max(abs(wp.x), abs(wp.y)) < NEAR_HALF - 60.0) {
+        let g = ground_height(wp);
+        drop = clamp((place.y + frame.eye.y) - g + 0.85, 0.8, 12.0);
+      }
+    }
+    q.y = -drop;
+    uv.y = -drop;
+  } else if (!commercial && q.y == 0.0 && build != CONCRETE && (build < STEEL || build == SHOP_BOARDED) && kind.y != 25u && kind.y != 30u) {
+    q.y = -0.8;
+  }
   // Along is the heading; across is to its left, which keeps every face the right way round.
   if (build == STEEL) {
     for (var k = 0u; k < 64u; k++) {
@@ -330,9 +638,13 @@ fn front_of(in: V) -> Front {
     if ((join_pos && wall.z == -3.) || (join_neg && wall.z == -4.)) { wall.z = -7.; }
   }
   if (kind.y == 30u && wall.z == -1.) { wall.z = -5.; }
-  if (!PACIFIC && kind.y == BLOCK && wall.z == 0.) {
+  if (!PACIFIC && (kind.y == BLOCK || kind.y == SHOP_BOARDED) && wall.z == 0.) {
     let side = select(select(4., 3., n.x > 0.), select(2., 1., n.z > 0.), abs(n.z) > 0.5);
-    wall.z = -(side + 8. * fronts(2. * half.x, tall));
+    // Split shop units already carry one shop per Box; unsplit wide blocks use side + 8 * count.
+    wall.z = -(side + 8. * select(fronts(2. * half.x, tall), 1., tall <= 15.5));
+  }
+  if (!PACIFIC && fine_h && wall.z == 0.) {
+    wall.z = -select(select(4., 3., n.x > 0.), select(2., 1., n.z > 0.), abs(n.z) > 0.5);
   }
   let facing = vec3f(n.x * s - n.z * c, n.y, n.x * c + n.z * s);
   let height = p.y + frame.eye.y;
@@ -366,7 +678,7 @@ fn front_of(in: V) -> Front {
       if (spot.y < -31000.) { color = select(vec3f(0.89,0.84,0.7),vec3f(0.68,0.25,0.12),a<0.24); }
     }
   }
-  if (kind.y >= 38u && !split_house) {
+  if (pacific_special) {
     wall.w = -f32(kind.y);
     if (kind.y == 38u && tall == 3. && half.x > 8.) {
       if (n.z > 0.5) { wall.w = -41.; }
@@ -383,7 +695,7 @@ fn front_of(in: V) -> Front {
     // A street and its pavement lie this much over it.
     ground = clamp(ground + 0.35, vec2f(0.0), vec2f(4.0));
   }
-  return V(frame.view_proj * vec4f(p, 1.0), p, facing, uv, wall, build, color, vec4f(open_sun_light(p) * lit, lit), rise / max(half.y, 0.1), ground);
+  return V(frame.view_proj * vec4f(p, 1.0), p, facing, uv, wall, build, color, vec4f(open_sun_light(p) * lit, lit), rise / max(half.y, 0.1), ground, extra);
 }
 
 fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half - abs(v - middle)) / soft + 0.5, 0.0, 1.0); }
@@ -440,8 +752,7 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
   let kind = chance(own);
   let close = smoothstep(0.30, 0.05, wide);
   let weather = textureSampleLevel(strokes, repeats, at / vec2f(9.0, 23.0), log2(max(wide * 57.0, 1.0))).rg;
-  var paints = array(vec3f(0.045, 0.120, 0.130), vec3f(0.240, 0.055, 0.030), vec3f(0.050, 0.085, 0.165), vec3f(0.270, 0.170, 0.060), vec3f(0.060, 0.125, 0.070));
-  let trim = paints[u32(seed) % 5u];
+  let trim = works_trim(seed);
 
   // Sheet metal: a fold every hand's breadth, a lap every few metres, streaks from above.
   var paint = metal * (1.0 - 0.13 * band(fract(at.x / 0.30) * 0.30, 0.15, 0.05, wide) * close);
@@ -505,6 +816,210 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
   return out;
 }
 
+// Extract an unbiased 8-bit float in [0, 1] from any bit offset of a 32-bit hash (unlike chance(h >> N), which needs 24 bits).
+fn hash_f(h: u32, shift: u32) -> f32 { return f32((h >> shift) & 255u) / 255.0; }
+
+// Wall colour for Alaska commercial units by material (0 brick, 1 lap siding, 2 corrugated steel, 3 rendered block).
+fn shop_wall_base(mat: u32, a: f32, b: f32) -> vec3f {
+  let tone = 0.88 + 0.24 * b;
+  switch (mat & 3u) {
+    case 0u: {
+      // Alaskan commercial brick: deep kiln clay-red, weathered russet-brown, cool buff brick, dark clinker (calibrated for dusk sun).
+      switch (min(u32(a * 4.0), 3u)) {
+        case 0u: { return vec3f(0.168, 0.074, 0.070) * tone; }
+        case 1u: { return vec3f(0.142, 0.084, 0.076) * tone; }
+        case 2u: { return vec3f(0.265, 0.215, 0.175) * tone; }
+        default: { return vec3f(0.118, 0.080, 0.074) * tone; }
+      }
+    }
+    case 1u: {
+      // Alaskan timber lap / board-and-batten siding: cedar, spruce green, slate blue, weathered cream, barn red.
+      switch (min(u32(a * 5.0), 4u)) {
+        case 0u: { return vec3f(0.235, 0.152, 0.098) * tone; }
+        case 1u: { return vec3f(0.125, 0.175, 0.145) * tone; }
+        case 2u: { return vec3f(0.155, 0.205, 0.255) * tone; }
+        case 3u: { return vec3f(0.455, 0.435, 0.375) * tone; }
+        default: { return vec3f(0.215, 0.082, 0.074) * tone; }
+      }
+    }
+    case 2u: {
+      // Corrugated steel cladding: galvanized grey, dark charcoal, slate blue, spruce metal, warm bronze.
+      switch (min(u32(a * 5.0), 4u)) {
+        case 0u: { return vec3f(0.335, 0.345, 0.355) * tone; }
+        case 1u: { return vec3f(0.135, 0.145, 0.155) * tone; }
+        case 2u: { return vec3f(0.165, 0.215, 0.255) * tone; }
+        case 3u: { return vec3f(0.145, 0.205, 0.175) * tone; }
+        default: { return vec3f(0.245, 0.215, 0.180) * tone; }
+      }
+    }
+    default: {
+      // Rendered concrete block / stucco: warm cream, sand, pale stone, soft sage, muted ochre.
+      switch (min(u32(a * 5.0), 4u)) {
+        case 0u: { return vec3f(0.475, 0.445, 0.385) * tone; }
+        case 1u: { return vec3f(0.395, 0.370, 0.325) * tone; }
+        case 2u: { return vec3f(0.415, 0.410, 0.395) * tone; }
+        case 3u: { return vec3f(0.275, 0.315, 0.275) * tone; }
+        default: { return vec3f(0.365, 0.310, 0.235) * tone; }
+      }
+    }
+  }
+}
+
+// Multi-layer parallax shop interior (shelves, counter, warm hanging lamps, posters, half-drawn blinds, OPEN sign)
+// clipped cleanly to the bay jambs so stock shifts realistically as you drive past without bleeding between shops.
+struct ShopInside { color: vec3f, glow: f32 }
+
+fn shop_interior(
+  shop_bay: f32,
+  y: f32,
+  ray: vec2f,
+  shop_id: u32,
+  bay_idx: i32,
+  seed_y: i32,
+  entry: bool,
+  wide: f32,
+  dusk: f32,
+) -> ShopInside {
+  let detail = 1.0 - smoothstep(0.10, 0.18, wide);
+  let near_d = 1.0 - smoothstep(0.03, 0.09, wide);
+  let accent = shop_accent(shop_id);
+  let bay_h = mixed(vec2i(bay_idx, seed_y), 761u);
+  let r0 = chance(bay_h);
+  let r1 = chance(bay_h >> 7u);
+
+  // Depth Plane 3 (back wall, 2.05 m inside): warm plaster/wood wall, shelving or menu board, hanging pendant lamps.
+  let back = vec2f(shop_bay, y) + ray * 2.05;
+  let in_room = band(back.x, 1.8, 1.72, wide) * band(back.y, 1.55, 1.35, wide);
+  let warm_shop = (shop_id == 1u || shop_id == 4u || shop_id == 7u || shop_id == 8u || shop_id == 13u);
+  var wall_c = select(vec3f(0.28, 0.27, 0.24), vec3f(0.38, 0.26, 0.15), warm_shop);
+  // Back wall shelving rows or menu board.
+  let shelf_row = fract((back.y - 0.55) / 0.42) * 0.42;
+  let shelf_bar = band(shelf_row, 0.04, 0.035, wide) * step(0.55, back.y) * step(back.y, 2.25);
+  let item_col = floor(back.x / 0.24);
+  let item_h = mixed(vec2i(i32(item_col) + i32(shop_id) * 17, i32(floor(back.y / 0.42))), 762u);
+  let item_c = mix(accent * 1.4 + vec3f(0.12), vec3f(0.52, 0.42, 0.22), chance(item_h));
+  let stock = band(shelf_row, 0.21, 0.14 * (0.55 + 0.45 * chance(item_h >> 4u)), wide)
+            * band(fract(back.x / 0.24) * 0.24, 0.12, 0.085, wide)
+            * step(0.55, back.y) * step(back.y, 2.20);
+  if (shop_id == 3u) {
+    // LAUNDRY: row of stainless round-door washers along the back wall.
+    let mach_x = fract(back.x / 0.78) * 0.78 - 0.39;
+    let body = band(back.y, 1.05, 0.52, wide) * band(mach_x, 0.0, 0.34, wide);
+    let drum = 1.0 - smoothstep(0.17, 0.21 + wide, length(vec2f(mach_x, back.y - 1.08)));
+    wall_c = mix(wall_c, vec3f(0.52, 0.54, 0.56), body);
+    wall_c = mix(wall_c, vec3f(0.06, 0.08, 0.10), drum);
+  } else if (warm_shop) {
+    // Coffee / Bakery / Pizza / Deli / Books: wood wainscot + dark menu board or bookshelves.
+    let board = band(back.y, 1.92, 0.38, wide) * band(back.x, 1.8, 1.15, wide);
+    let chalk = band(fract(back.y / 0.13) * 0.13, 0.065, 0.02, wide) * band(back.x, 1.8, 0.92, wide) * board;
+    wall_c = mix(wall_c, vec3f(0.18, 0.10, 0.05), step(back.y, 1.05));
+    wall_c = mix(wall_c, vec3f(0.05, 0.06, 0.055), board);
+    wall_c = mix(wall_c, vec3f(0.75, 0.68, 0.52), chalk * near_d);
+    if (shop_id == 7u) {
+      wall_c = mix(mix(wall_c, vec3f(0.16, 0.10, 0.05), shelf_bar), item_c, stock);
+    }
+  } else {
+    wall_c = mix(mix(wall_c, vec3f(0.18, 0.18, 0.17), shelf_bar), item_c, stock);
+  }
+  var col = wall_c * in_room;
+
+  // Depth Plane 2 (mid counter / display racks, 0.92 m inside).
+  let mid = vec2f(shop_bay, y) + ray * 0.92;
+  let mid_in = band(mid.x, 1.8, 1.48, wide);
+  let counter_h = 0.96 + 0.22 * r0;
+  let counter = mid_in * (1.0 - smoothstep(counter_h - wide, counter_h + wide, mid.y)) * step(0.35, mid.y);
+  let counter_top = mid_in * band(mid.y, counter_h, 0.045, wide);
+  var counter_c = select(accent * 0.65 + vec3f(0.08), vec3f(0.24, 0.14, 0.07), warm_shop);
+  if (shop_id == 5u || shop_id == 11u) {
+    // TYRES / AUTO PARTS: dark stacked tyre silhouettes behind the glass.
+    let tyre_col = abs(fract(mid.x / 0.85) * 0.85 - 0.425);
+    let tyre_rib = band(fract(mid.y / 0.26) * 0.26, 0.13, 0.10, wide);
+    let stack = band(tyre_col, 0.0, 0.30, wide) * step(mid.y, 1.65) * step(0.45, mid.y);
+    col = mix(col, vec3f(0.032, 0.034, 0.038) * (0.75 + 0.45 * tyre_rib), stack);
+  } else if (!entry) {
+    col = mix(col, counter_c, counter);
+    col = mix(col, vec3f(0.54, 0.48, 0.38), counter_top);
+    // Display merchandise sitting on the counter / window plinth.
+    let prop_x = fract(mid.x / 0.62) * 0.62 - 0.31;
+    let prop_h = 0.20 + 0.28 * chance(mixed(vec2i(i32(floor(mid.x / 0.62)), seed_y), 763u));
+    let prop_box = mid_in * band(prop_x, 0.0, 0.16, wide) * band(mid.y, counter_h + prop_h * 0.5, prop_h * 0.5, wide);
+    col = mix(col, mix(accent * 1.6 + vec3f(0.15), vec3f(0.62, 0.55, 0.42), r1), prop_box * 0.85);
+  }
+
+  // Hanging warm pendant lamps (at depth 1.15 m) casting cosy golden light pools inside the shop.
+  let lamp_p = vec2f(shop_bay, y) + ray * 1.15;
+  let lamp_x = fract((lamp_p.x - 0.3) / 1.5) * 1.5 - 0.75;
+  let shade_d = length(vec2f(lamp_x, (lamp_p.y - 2.18) * 1.45));
+  let shade = (1.0 - smoothstep(0.13, 0.17 + wide, shade_d)) * step(lamp_p.y, 2.24);
+  let bulb = 1.0 - smoothstep(0.05, 0.09 + wide, length(vec2f(lamp_x, lamp_p.y - 2.11)));
+  let cord = band(lamp_x, 0.0, 0.014, wide) * step(2.22, lamp_p.y) * step(lamp_p.y, 2.68);
+  let ceiling_strip = band(lamp_p.y, 2.52, 0.065, wide) * band(lamp_p.x, 1.8, 1.35, wide);
+  col = mix(col, vec3f(0.08, 0.07, 0.06), max(cord, shade * 0.85) * near_d);
+  let pool = exp(-dot(vec2f(lamp_x * 0.85, (lamp_p.y - 1.55) * 0.65), vec2f(lamp_x * 0.85, (lamp_p.y - 1.55) * 0.65)));
+
+  // Depth Plane 1 (just behind glass, 0.24 m): half-drawn blinds, window poster, or glowing neon OPEN sign.
+  let front_p = vec2f(shop_bay, y) + ray * 0.24;
+  var blind_mask = 0.0;
+  if (!entry && r0 > 0.62) {
+    let blind_y = 2.02 + 0.34 * r1;
+    let slats = 0.84 + 0.16 * band(fract(front_p.y / 0.055) * 0.055, 0.027, 0.012, wide);
+    blind_mask = smoothstep(blind_y - wide, blind_y + wide, front_p.y) * step(front_p.y, 2.62) * band(front_p.x, 1.8, 1.34, wide);
+    col = mix(col, vec3f(0.56, 0.52, 0.44) * slats, blind_mask * 0.92);
+  }
+  if (!entry && r1 > 0.48) {
+    // Small framed poster / notice taped in the lower corner of the shop window.
+    let px = select(0.92, 2.68, r0 > 0.5);
+    let poster = band(front_p.x, px, 0.28, wide) * band(front_p.y, 1.24, 0.36, wide);
+    let p_band = band(front_p.y, 1.44, 0.09, wide) * poster;
+    col = mix(col, vec3f(0.76, 0.72, 0.62), poster * near_d);
+    col = mix(col, accent * 1.45, p_band * near_d);
+  }
+
+  // Warm interior glow: clear daylight warmth, rich golden interior at dusk/night without blowing out shelves/counters.
+  var glow = (0.14 + 0.52 * dusk) * (0.35 + 0.65 * pool) * (1.0 - 0.72 * blind_mask);
+  // Bright bulb filaments & ceiling light strips add subtle emissive bloom via col boost + glow.
+  let fixture = max(bulb * 1.6, ceiling_strip * 0.75);
+  col += vec3f(1.25, 0.96, 0.55) * fixture * (0.55 + 0.75 * dusk);
+  glow += (0.20 + 0.45 * dusk) * fixture;
+
+  // Glowing red-amber "OPEN" sign hung inside the window beside the door (only evaluated very close where letters resolve).
+  if (!entry && r0 < 0.55 && wide < 0.08) {
+    let sign_box = band(front_p.x, 1.8, 0.34, wide) * band(front_p.y, 1.66, 0.14, wide);
+    let sign_in = band(front_p.x, 1.8, 0.30, wide) * band(front_p.y, 1.66, 0.11, wide);
+    if (sign_box > 0.01 && near_d > 0.01) {
+      let letters = shop_word(16u, front_p - vec2f(1.50, 1.55), vec2f(0.60, 0.22), wide);
+      col = mix(col, vec3f(0.03, 0.025, 0.03), sign_box * near_d);
+      col = mix(col, vec3f(1.45, 0.26, 0.08), letters * sign_in * near_d);
+      glow = max(glow, letters * sign_in * near_d * (0.85 + 1.45 * dusk));
+    }
+  }
+  return ShopInside(col * detail, glow * detail);
+}
+
+// Cheap flat-gradient shop room impression for mid/far glass pixels (>= ~130 m or outside SHOP pipeline; 0 texture reads).
+fn shop_flat_room(y: f32, shop_id: u32, dusk: f32) -> ShopInside {
+  let warm = (shop_id == 1u || shop_id == 4u || shop_id == 7u || shop_id == 8u || shop_id == 13u);
+  let top_lit = smoothstep(0.8, 2.5, y);
+  let base = select(vec3f(0.18, 0.17, 0.15), vec3f(0.28, 0.19, 0.11), warm);
+  return ShopInside(base * (0.55 + 0.55 * top_lit), (0.14 + 0.34 * dusk) * (0.55 + 0.45 * top_lit));
+}
+
+// Procedural shimmering icicles hanging along an awning front lip or doorway header in winter.
+fn icicles(u: f32, y_from_top: f32, wide: f32, seed: i32) -> f32 {
+  if (land.look.w <= 0.05 || wide > 0.09 || y_from_top < 0.0 || y_from_top > 0.42) { return 0.0; }
+  let pitch = 0.13;
+  let cell = floor(u / pitch);
+  let h = mixed(vec2i(i32(cell), seed), 777u);
+  if (chance(h) < 0.32) { return 0.0; }
+  let len = 0.10 + 0.28 * chance(h >> 6u);
+  let x = fract(u / pitch) * pitch - pitch * 0.5 + (chance(h >> 12u) - 0.5) * 0.035;
+  let t = y_from_top / len;
+  if (t > 1.0) { return 0.0; }
+  let half_w = 0.019 * (1.0 - t);
+  let fade = 1.0 - smoothstep(0.035, 0.09, wide);
+  return (1.0 - smoothstep(half_w - wide * 0.4, half_w + wide * 0.4, abs(x))) * fade * land.look.w;
+}
+
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let v = normalize(in.p);
   let wide = max(max(length(dpdx(in.p)), length(dpdy(in.p))), 0.01);
@@ -513,6 +1028,7 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
   var albedo = in.color;
   var glass = 0.0;
   var warm_glow = 0.0;
+  var lamp = vec3f(1.35, 0.88, 0.38);
   var furnishing = vec3f(0.);
   var reveal = 1.;
   var direct = 1.;
@@ -520,11 +1036,13 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
   var lamplight = 0.;
   var eaves_glow = vec3f(0.);
   let roof = in.wall.z > 0.5;
-  let street = !PACIFIC && in.build == BLOCK && in.wall.z < -8.;
+  let is_shop = !PACIFIC && (in.build == BLOCK || in.build == SHOP_BOARDED);
+  let street = is_shop && in.wall.z < -8.;
+  let face_side = select(0.0, (-in.wall.z) - 8.0 * floor((-in.wall.z) / 8.0), in.wall.z < 0.0);
   var front: Front;
   if (street) {
     front = front_of(in);
-    albedo = front.color;
+    albedo = shop_wall_base(in.extra >> 4u, in.wall.w, front.own.y);
   }
   if (PACIFIC && in.wall.w == 33.) {
     if (roof || in.wall.x < 70.) { discard; }
@@ -560,7 +1078,260 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
     albedo = mix(paints[min(4u, u32(which * 5.0))], ink, clamp(border + badge + words, 0.0, 1.0) * close + 0.22 * (1.0 - close));
   }
   let round = in.build == TANK || in.build == SILO;
-  if (round) {
+  if (in.build >= AWNING && in.build <= CANOPY) {
+    let style = in.extra >> 4u;
+    let shop_id = in.extra & 15u;
+    if (!SHOP) {
+      // Lean mid-distance fallback (> 180 m): solid architectural colours, zero lettering or texture reads.
+      switch (in.build) {
+        case AWNING, SIGNBOARD: { albedo = shop_accent(shop_id) * select(0.85, 1.0, in.build == AWNING); }
+        case PARAPET_CAP: { albedo = shop_wall_base(style, in.wall.w, 0.5); }
+        case ROOF_UNIT: { albedo = vec3f(0.42, 0.43, 0.44); }
+        case SHOP_PROP: { albedo = vec3f(0.18, 0.16, 0.14); }
+        default: { albedo = vec3f(0.12, 0.13, 0.14); }
+      }
+    } else {
+    // Close-only 3D commercial & downtown attachments (dedicated SHOP pipeline <= 180 m).
+    let close = smoothstep(0.45, 0.04, wide);
+    let u = in.at.x;
+    let y = in.at.y;
+    let dusk = evening();
+    switch (in.build) {
+      case AWNING: {
+        let accent = shop_accent(shop_id);
+        let cream = vec3f(0.76, 0.72, 0.63);
+        if (style == 0u) {
+          // Striped fabric awning with procedural weave modulation (0 texture reads).
+          let stripe = band(fract(u / 0.56) * 0.56, 0.28, 0.14, wide);
+          let weave = 0.94 + 0.06 * sin(u * 28.0) * cos(y * 28.0);
+          albedo = mix(accent * 1.15, cream, stripe * 0.88) * mix(1.0, weave, close);
+        } else if (style == 1u) {
+          // Standing-seam metal shed awning.
+          let seam = band(fract(u / 0.38) * 0.38, 0.19, 0.025, wide);
+          albedo = accent * (1.0 - 0.30 * seam * close);
+        } else if (style == 2u) {
+          // Flat architectural dark-steel canopy with brushed edge lip.
+          albedo = vec3f(0.11, 0.12, 0.13);
+          let lip = band(y, 0.06, 0.04, wide);
+          albedo = mix(albedo, vec3f(0.32, 0.33, 0.34), lip * close);
+        } else {
+          // Alaskan timber-trimmed metal porch canopy.
+          albedo = select(vec3f(0.24, 0.14, 0.075), accent * 0.85, roof);
+        }
+        // Subtle dark border trim along the bottom valance edge.
+        if (!roof) {
+          let trim_b = band(y, 0.04, 0.035, wide);
+          albedo = mix(albedo, albedo * 0.45, trim_b * close);
+          // Glistening winter icicles hanging down across the front valance.
+          if (face_side < 1.5 && land.look.w > 0.05) {
+            let ic = icicles(u, in.wall.y * 0.35 - y, wide, i32(in.wall.w * 9000.0) + i32(shop_id));
+            albedo = mix(albedo, vec3f(0.76, 0.86, 0.96), ic * 0.90);
+            glass = max(glass, ic * 0.70);
+          }
+        }
+      }
+      case SIGNBOARD: {
+        let name_id = in.extra & 31u;
+        let sign_style = ((in.extra >> 5u) & 1u) * 2u + u32(in.wall.w > 0.5);
+        let accent = shop_accent(name_id);
+        let cream = vec3f(0.82, 0.78, 0.68);
+        let dark_frame = vec3f(0.065, 0.068, 0.074);
+        var bg = accent;
+        var ink = cream;
+        var backlit = 0.0;
+        if (sign_style == 1u) {
+          // Warm backlit lightbox signboard (cream panel, deep dark lettering).
+          bg = vec3f(0.76, 0.73, 0.64);
+          ink = mix(accent * 0.38, vec3f(0.035, 0.04, 0.048), 0.55);
+          backlit = 0.56;
+        } else if (sign_style == 2u) {
+          // Dark slate/navy cabinet with crisp pale gold letters.
+          bg = mix(accent * 0.42, vec3f(0.035, 0.048, 0.072), 0.55);
+          ink = vec3f(0.90, 0.80, 0.48);
+          backlit = 0.34;
+        } else if (sign_style == 3u) {
+          // Painted cream board with dark timber border and high-contrast darkened shop lettering.
+          bg = vec3f(0.76, 0.72, 0.63);
+          ink = accent * 0.48 + vec3f(0.015);
+          backlit = 0.32;
+        } else {
+          // Classic painted Alaskan signboard with crisp cream lettering.
+          bg = accent * 0.68;
+          ink = cream;
+          backlit = 0.30;
+        }
+        let is_blade = in.wall.x < 1.2 && !roof;
+        let front_face = !roof && (face_side < 1.5 || (is_blade && face_side > 2.5));
+        if (front_face) {
+          let bx = min(u, in.wall.x - u);
+          let by = min(y, in.wall.y - y);
+          let border = 1.0 - smoothstep(0.04, 0.07 + wide, min(bx, by));
+          let pin = band(min(bx, by), 0.095, 0.015, wide) * close;
+          let text = select(0.28 * band(y, in.wall.y * 0.5, in.wall.y * 0.26, wide), shop_word(name_id, vec2f(u, y), in.wall.xy, wide), wide < 0.22);
+          albedo = mix(bg, ink, clamp(text + pin * 0.45, 0.0, 1.0));
+          albedo = mix(albedo, dark_frame, border);
+          // Warm lightbox or gooseneck lamp wash across the signboard at dusk & night.
+          let lamp_wash = 0.55 + 0.45 * exp(-pow((u - in.wall.x * 0.5) / max(in.wall.x * 0.45, 0.5), 2.0));
+          eaves_glow += mix(bg, ink, text) * (backlit + 0.35 * text) * (0.12 + 1.15 * dusk) * lamp_wash * (1.0 - border);
+        } else {
+          albedo = dark_frame;
+        }
+      }
+      case PARAPET_CAP: {
+        albedo = shop_wall_base(style, in.wall.w, 0.5);
+        if (!roof) {
+          let top_flash = band(in.wall.y - y, 0.08, 0.08, wide);
+          let cornice = band(y, 0.08, 0.06, wide);
+          albedo = mix(albedo, vec3f(0.32, 0.31, 0.29), top_flash * close);
+          albedo *= 1.0 - 0.32 * cornice * close;
+        } else {
+          albedo = vec3f(0.30, 0.30, 0.29);
+        }
+      }
+      case ROOF_UNIT: {
+        if (in.extra == 0u) {
+          // Galvanized HVAC air-handling unit with recessed louvered intake grille and top fan shroud.
+          let seam = band(fract(u / 0.85) * 0.85, 0.0, 0.02, wide) * close;
+          albedo = vec3f(0.42, 0.43, 0.44) * (1.0 - 0.24 * seam);
+          if (!roof) {
+            let grill = band(u, in.wall.x * 0.5, in.wall.x * 0.34, wide) * band(y, in.wall.y * 0.54, in.wall.y * 0.28, wide);
+            let slat = band(fract(y / 0.09) * 0.09, 0.045, 0.022, wide);
+            albedo = mix(albedo, vec3f(0.08, 0.085, 0.092) * (0.65 + 0.70 * slat), grill * close);
+          } else {
+            let fan_r = length(in.at - in.wall.xy * 0.5);
+            let fan = 1.0 - smoothstep(0.32, 0.38 + wide, fan_r);
+            albedo = mix(albedo, vec3f(0.08, 0.085, 0.09), fan * close);
+          }
+        } else if (in.extra == 1u) {
+          // Galvanized exhaust vent stack with cylindrical normal shading and rain cap.
+          if (!roof) {
+            let t = u / max(in.wall.x, 0.1) * 2.0 - 1.0;
+            n = normalize(n - vec3f(-n.z, 0.0, n.x) * t * 0.45);
+          }
+          albedo = vec3f(0.48, 0.50, 0.52);
+          let collar = band(in.wall.y - y, 0.18, 0.06, wide);
+          albedo = mix(albedo, vec3f(0.10, 0.11, 0.12), collar * close);
+        } else if (in.extra == 2u) {
+          // Roof access hatch.
+          albedo = vec3f(0.24, 0.25, 0.26);
+          let rim = band(in.wall.y - y, 0.05, 0.05, wide);
+          albedo = mix(albedo, vec3f(0.42, 0.43, 0.44), rim * close);
+        } else {
+          // Steel roof access ladder: twin side rails + horizontal rungs.
+          let rail = max(band(u, 0.06, 0.04, wide), band(u, in.wall.x - 0.06, 0.04, wide));
+          let rung = band(fract(y / 0.32) * 0.32, 0.16, 0.03, wide);
+          albedo = mix(vec3f(0.12, 0.13, 0.14), vec3f(0.34, 0.36, 0.38), max(rail, rung));
+        }
+      }
+      case SHOP_PROP: {
+        switch (in.extra) {
+          case 0u: {
+            // Litter bin: dark steel frame + warm vertical cedar slats + hooded slot.
+            let slat = band(fract(u / 0.09) * 0.09, 0.045, 0.032, wide);
+            let slot = band(y, in.wall.y - 0.16, 0.08, wide) * band(u, in.wall.x * 0.5, in.wall.x * 0.34, wide);
+            albedo = mix(vec3f(0.06, 0.065, 0.07), vec3f(0.22, 0.13, 0.065), slat * step(y, in.wall.y - 0.24));
+            albedo = mix(albedo, vec3f(0.02, 0.02, 0.025), slot * close);
+          }
+          case 1u, 8u: {
+            // Wooden sidewalk bench (seat & backrest slats on dark iron legs).
+            let plank = band(fract(y / 0.11) * 0.11, 0.055, 0.042, wide);
+            let end_iron = max(band(u, 0.08, 0.06, wide), band(u, in.wall.x - 0.08, 0.06, wide));
+            albedo = mix(vec3f(0.06, 0.065, 0.07), vec3f(0.26, 0.155, 0.080) * (0.85 + 0.15 * plank), (1.0 - end_iron) * step(0.18, y));
+            if (roof) { albedo = vec3f(0.26, 0.155, 0.080); }
+          }
+          case 2u: {
+            // Alaskan white/blue "ICE" chest merchandiser outside Tackle & Bait / Dry Goods.
+            albedo = vec3f(0.76, 0.78, 0.80);
+            if (!roof) {
+              let stripe = band(y, 0.26, 0.16, wide);
+              albedo = mix(albedo, vec3f(0.055, 0.185, 0.385), stripe);
+              if (face_side < 1.5) {
+                let ice_txt = shop_word(17u, vec2f(u, y - 0.48), vec2f(in.wall.x, in.wall.y - 0.56), wide);
+                albedo = mix(albedo, vec3f(0.045, 0.165, 0.425), ice_txt);
+                let latch = band(u, in.wall.x * 0.5, 0.16, wide) * band(y, in.wall.y - 0.18, 0.035, wide);
+                albedo = mix(albedo, vec3f(0.22, 0.24, 0.26), latch * close);
+              }
+            }
+          }
+          case 3u: {
+            // Galvanized steel bicycle rack hoops.
+            let hoop = band(fract(u / 0.48) * 0.48, 0.24, 0.045, wide);
+            let top_bar = band(y, in.wall.y - 0.05, 0.05, wide);
+            let foot_bar = band(y, 0.05, 0.05, wide);
+            albedo = mix(vec3f(0.08, 0.085, 0.09), vec3f(0.52, 0.54, 0.56), max(hoop, max(top_bar, foot_bar)));
+          }
+          case 4u: {
+            // Stacked black rubber tyres at the tyre / auto parts shop.
+            if (!roof) {
+              let t = u / max(in.wall.x, 0.1) * 2.0 - 1.0;
+              n = normalize(n - vec3f(-n.z, 0.0, n.x) * t * 0.52);
+              let tyre_gap = band(fract(y / 0.25) * 0.25, 0.0, 0.025, wide);
+              let tread = band(fract(u / 0.08) * 0.08, 0.04, 0.018, wide) * close;
+              albedo = vec3f(0.028, 0.030, 0.034) * (1.0 - 0.65 * tyre_gap) * (0.85 + 0.30 * tread);
+            } else {
+              let r = length(in.at - in.wall.xy * 0.5) / max(min(in.wall.x, in.wall.y) * 0.5, 0.1);
+              albedo = select(vec3f(0.016, 0.017, 0.020), vec3f(0.035, 0.037, 0.042), r > 0.48);
+            }
+          }
+          case 6u: {
+            // 5-gallon winter grit / rock-salt bucket with rim, wire bail and grey-brown grit inside the top.
+            if (!roof) {
+              let t = u / max(in.wall.x, 0.1) * 2.0 - 1.0;
+              n = normalize(n - vec3f(-n.z, 0.0, n.x) * t * 0.50);
+              let bucket_c = select(vec3f(0.58, 0.34, 0.045), vec3f(0.06, 0.17, 0.34), in.wall.w > 0.5);
+              let rim = band(y, in.wall.y - 0.035, 0.035, wide);
+              let band_r = band(y, in.wall.y - 0.10, 0.018, wide);
+              albedo = mix(bucket_c, bucket_c * 1.25 + vec3f(0.04), max(rim, band_r) * close);
+            } else {
+              let r = length(in.at - in.wall.xy * 0.5) / max(min(in.wall.x, in.wall.y) * 0.5, 0.1);
+              let grit_speck = chance(mixed(vec2i(floor(in.at * 24.0)), 791u));
+              let grit = mix(vec3f(0.16, 0.15, 0.13), vec3f(0.34, 0.31, 0.27), grit_speck);
+              let rim_c = select(vec3f(0.62, 0.38, 0.06), vec3f(0.08, 0.20, 0.38), in.wall.w > 0.5);
+              albedo = select(grit, rim_c, r > 0.78);
+            }
+          }
+          case 7u: {
+            // Snow shovel scoop blade leaning against the wall: blue/red poly scoop with steel wear-lip and snow dusting.
+            let blade_c = select(vec3f(0.06, 0.18, 0.40), vec3f(0.42, 0.075, 0.045), in.wall.w > 0.5);
+            let lip = band(y, 0.035, 0.035, wide);
+            let rib = band(abs(u - in.wall.x * 0.5), 0.09, 0.018, wide) * close;
+            albedo = mix(blade_c * (0.90 + 0.16 * rib), vec3f(0.48, 0.50, 0.52), lip * close);
+            if (land.look.w > 0.05 && !roof) {
+              let dusted = smoothstep(0.18, 0.03, y) * 0.42 * land.look.w;
+              albedo = mix(albedo, SNOW * 0.90, dusted);
+            }
+          }
+          case 9u: {
+            // Snow shovel wooden shaft and dark moulded D-grip handle at top.
+            let grip = step(in.wall.y - 0.17, y);
+            let hole = band(u, in.wall.x * 0.5, 0.025, wide) * band(y, in.wall.y - 0.085, 0.035, wide);
+            albedo = mix(vec3f(0.34, 0.22, 0.11), vec3f(0.06, 0.065, 0.072), grip);
+            albedo = mix(albedo, vec3f(0.02, 0.02, 0.025), hole * grip * close);
+          }
+          default: {
+            // Dark slatted timber/steel alley gate between split shop bays.
+            let slat = band(fract(u / 0.14) * 0.14, 0.07, 0.052, wide);
+            let rail = max(band(y, 0.45, 0.06, wide), band(y, in.wall.y - 0.42, 0.06, wide));
+            albedo = mix(vec3f(0.035, 0.035, 0.038), vec3f(0.115, 0.095, 0.078), slat);
+            albedo = mix(albedo, vec3f(0.06, 0.062, 0.068), rail);
+          }
+        }
+      }
+      default: {
+        // CANOPY: downtown lobby entrance canopy with brushed steel fascia & warm glowing downlights.
+        albedo = vec3f(0.11, 0.12, 0.135);
+        if (!roof) {
+          let trim_hi = band(y, in.wall.y - 0.06, 0.04, wide);
+          let trim_lo = band(y, 0.05, 0.04, wide);
+          albedo = mix(albedo, vec3f(0.46, 0.47, 0.49), max(trim_hi, trim_lo) * close);
+          // Warm under-canopy downlight glow visible along the lower soffit edge.
+          let soffit_band = band(y, 0.02, 0.04, wide);
+          eaves_glow += vec3f(1.25, 0.88, 0.44) * soffit_band * (0.28 + 1.2 * dusk);
+        }
+      }
+    }
+    }
+  } else if (round) {
     // One of the narrow ends of several boxes that make it: lit as the round thing they stand for.
     if (!roof) { n = normalize(n - vec3f(-n.z, 0.0, n.x) * (in.at.x / max(in.wall.x, 0.1) * 2.0 - 1.0) * 0.27); }
     albedo *= 0.92 + 0.08 * step(0.12, fract(in.at.y / 2.4));
@@ -598,7 +1369,7 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
       }
     }
     if (in.build == SHED || in.build == HANGAR || in.build == BARN) { albedo *= 1.0 - 0.18 * band(fract(in.at.x / 1.2) * 1.2, 0.6, 0.1, wide) * min(1.0, 0.4 / wide); }
-    if ((in.build == BLOCK || in.build == TOWER) && wide < 3.0) {
+    if ((in.build == BLOCK || in.build == SHOP_BOARDED || in.build == TOWER) && wide < 3.0) {
       // Plant on the roof, and the parapet round it.
       let cell = floor(in.at / 7.0);
       let r = mixed(vec2i(cell) + i32(in.wall.w * 9000.0), 710u);
@@ -614,195 +1385,699 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
     let close = smoothstep(0.45, 0.04, wide);
     let u = in.at.x;
     let y = in.at.y;
-    if (in.build == TOWER || in.build == BLOCK) {
+    if (in.build == TOWER || in.build == BLOCK || in.build == SHOP_BOARDED) {
+      if (!PACIFIC && y < 0.0) {
+        // Plain poured concrete foundation running down to grade where the land falls away below street floor.
+        let joint = band(fract(u / 1.8) * 1.8, 0.0, 0.022, wide) * close;
+        let tie = band(fract(u / 0.9) * 0.9, 0.45, 0.022, wide) * band(fract((-y) / 0.65) * 0.65, 0.32, 0.022, wide) * close;
+        let seam = band(y, -0.02, 0.035, wide) * close;
+        albedo = vec3f(0.245, 0.240, 0.228) * (0.90 + 0.10 * smoothstep(-3.0, 0.0, y)) * (1.0 - 0.18 * joint - 0.12 * tie - 0.24 * seam);
+      } else {
       let floors = select(3.4, 3.7, in.build == TOWER);
       let up = fract(y / floors) * floors;
       let top = step(y, in.wall.y - 0.75) * step(0.55, y);
       // Look past the jamb and lintel to the pane set back in the opening.
       let ray = vec2f(dot(v.xz, vec2f(n.z, -n.x)), v.y) / max(0.18, -dot(v, n));
-      let inset = ray * 0.16;
+      let inset = ray * select(0.15, 0.18, in.build == TOWER);
       let pane_up = up + inset.y;
+      let dusk = evening();
       if (in.build == TOWER) {
-        switch (tower_sort(in.wall.w)) {
-          // Punched windows, in ones and in pairs.
-          case 0u, 1u, 2u: {
-            let style = tower_sort(in.wall.w);
-            let pitch = select(3.0, select(2.3, 4.6, style == 2u), style != 0u);
-            let half_w = select(0.95, select(0.55, 1.55, style == 2u), style != 0u);
-            let half_h = select(0.95, select(1.05, 0.80, style == 2u), style != 0u);
-            let center = select(1.8, 1.7, style == 2u);
-            let x = fract(u / pitch) * pitch - pitch * 0.5;
-            let opening = band(up, center, half_h, wide) * band(x, 0.0, half_w, wide);
-            let pane = band(pane_up, center, half_h, wide) * band(x + inset.x, 0.0, half_w, wide);
-            let pier = select(0.0, band(x, 0.0, 0.15, wide), style == 2u);
-            glass = min(opening, pane) * (1.0 - pier);
-            albedo *= 1.0 - 0.62 * (opening - glass) * top;
-            let sill = band(up, center - half_h - 0.07, 0.07, wide) * band(x, 0.0, half_w + 0.1, wide);
-            albedo *= 1.0 + 0.35 * sill * top * close;
-          }
-          // Ribbons from corner to corner, with vertical curtain-wall mullions so close-up walls never look like flat stripes.
-          case 3u: {
-            let mullion = band(fract(u / 1.65) * 1.65, 0.0, 0.07, wide) * smoothstep(1.2, 0.25, wide);
-            glass = band(up, 1.8, 0.90, wide) * (1.0 - 0.82 * mullion);
-            let seam = band(fract(u / 3.3) * 3.3, 0.0, 0.04, wide) * smoothstep(0.6, 0.1, wide);
-            albedo *= 1.0 - 0.18 * seam;
-          }
-          case 6u: {
-            let mullion = band(fract(u / 1.8) * 1.8, 0.0, 0.07, wide) * smoothstep(1.2, 0.25, wide);
-            glass = max(band(up, 1.9, 1.25, wide) * (1.0 - band(fract(u / 9.0) * 9.0, 4.5, 0.7, wide)), 0.0) * (1.0 - 0.78 * mullion);
-          }
-          // Nothing but glass, in a grid of thin bars.
-          default: { glass = 1.0 - 0.75 * max(band(up, 0.1, 0.16, wide), band(fract(u / 1.5) * 1.5, 0.75, 0.05, wide)); }
+        let style = tower_sort(in.wall.w);
+        let crown_floor = y > in.wall.y - 4.1 && in.wall.y > 14.0;
+        let lobby_floor = y < 4.5;
+        // Subtle architectural panel joints & weather streaks (only sampled when close).
+        if (close > 0.01) {
+          let t_weather = textureSampleLevel(strokes, repeats, vec2f(u / 9.0, y / 27.0) + in.wall.w, log2(max(wide * 37.0, 1.0))).rg;
+          albedo *= 0.90 + 0.20 * t_weather.r;
         }
-        // Ground-floor lobby colonnade.
-        if (y < 4.2) {
-          let bay = band(fract(u / 4.5) * 4.5, 2.25, 1.65, wide) * band(y, 2.1, 1.65, wide);
-          glass = max(glass * step(3.8, y), bay);
+        if (lobby_floor) {
+          // Ground-floor double-height illuminated lobby colonnade with heavy stone/steel piers & recessed glass doors.
+          let bay_w = 4.4;
+          let bx = fract(u / bay_w) * bay_w;
+          let pier_w = 0.56;
+          let opening = band(bx, bay_w * 0.5, bay_w * 0.5 - pier_w, wide) * band(y, 2.20, 1.95, wide);
+          let lob_inset = ray * 0.32;
+          let pane = band(bx + lob_inset.x, bay_w * 0.5, bay_w * 0.5 - pier_w, wide) * band(y + lob_inset.y, 2.20, 1.95, wide);
+          let transom = band(y, 3.15, 0.06, wide) * close;
+          let mullion = band(bx, bay_w * 0.5, 0.055, wide) * close;
+          // Darker dressed granite/stone podium piers with crisp plinth.
+          albedo = mix(albedo * 0.72 + vec3f(0.05), vec3f(0.18, 0.18, 0.175), step(y, 0.45));
+          glass = min(opening, pane) * (1.0 - max(transom, mullion));
+          albedo *= 1.0 - 0.65 * (opening - glass);
+          // Warm glowing lobby interior: reception wall, ceiling coffers & warm golden downlights visible day & night.
+          let l_back = vec2f(bx, y) + ray * 1.9;
+          let l_ceil = smoothstep(3.0, 3.85, l_back.y);
+          let l_col = band(fract(l_back.x / 2.2) * 2.2, 1.1, 0.18, wide);
+          let l_desk = band(l_back.x, bay_w * 0.5, 1.05, wide) * step(l_back.y, 1.15);
+          furnishing = mix(vec3f(0.42, 0.34, 0.24) * (1.0 - 0.35 * l_col), vec3f(0.16, 0.10, 0.06), l_desk) * (1.0 - 0.4 * l_ceil);
+          warm_glow = (0.32 + 0.85 * dusk) * (0.55 + 0.85 * l_ceil);
+          // Warm spill on the lobby piers under the entrance canopy.
+          let spill = smoothstep(4.5, 2.8, y) * (1.0 - opening);
+          lamplight = max(lamplight, (0.14 + 0.55 * dusk) * spill);
+        } else if (crown_floor) {
+          // Distinct top/crown mechanical floor: cornice band, dark louvered mechanical screens or executive crown glazing.
+          let belt = band(y, in.wall.y - 4.05, 0.22, wide);
+          albedo = mix(albedo, albedo * 0.72 + vec3f(0.08), belt * close);
+          let fin = band(fract(u / 3.6) * 3.6, 0.0, 0.28, wide);
+          let vent_band = band(y, in.wall.y - 2.15, 1.25, wide) * (1.0 - fin);
+          if (style >= 4u) {
+            // Glass towers: dark louvered penthouse screen at top.
+            let louver = band(fract(y / 0.18) * 0.18, 0.09, 0.04, wide) * close;
+            albedo = mix(albedo * 0.85, vec3f(0.085, 0.095, 0.105) * (0.75 + 0.45 * louver), vent_band);
+            glass = vent_band * 0.15;
+          } else {
+            // Stone/concrete towers: taller crown windows with vertical pilasters.
+            let pane = band(y + inset.y, in.wall.y - 2.15, 1.15, wide) * (1.0 - fin);
+            glass = min(vent_band, pane);
+            albedo *= 1.0 - 0.55 * (vent_band - glass);
+          }
+        } else {
+          // Middle floors: deep punched reveals or curtain walls with multi-layer office interior depth & fins <= 4.8 m.
+          switch (style) {
+            // Punched windows, in ones and in pairs, with structural vertical fins.
+            case 0u, 1u, 2u: {
+              let pitch = select(3.0, select(2.3, 4.6, style == 2u), style != 0u);
+              let half_w = select(0.95, select(0.55, 1.55, style == 2u), style != 0u);
+              let half_h = select(0.98, select(1.08, 0.84, style == 2u), style != 0u);
+              let center = select(1.82, 1.72, style == 2u);
+              let x = fract(u / pitch) * pitch - pitch * 0.5;
+              let opening = band(up, center, half_h, wide) * band(x, 0.0, half_w, wide);
+              let pane = band(pane_up, center, half_h, wide) * band(x + inset.x, 0.0, half_w, wide);
+              let pier = select(0.0, band(x, 0.0, 0.16, wide), style == 2u);
+              glass = min(opening, pane) * (1.0 - pier);
+              albedo *= 1.0 - 0.68 * (opening - glass) * top;
+              let sill = band(up, center - half_h - 0.08, 0.08, wide) * band(x, 0.0, half_w + 0.12, wide);
+              let fin_sh = band(abs(x), pitch * 0.5 - 0.08, 0.08, wide) * close;
+              albedo *= (1.0 + 0.35 * sill * top * close) * (1.0 - 0.22 * fin_sh);
+              // Subtle vertical pilaster relief so walls never read flat.
+              let spandrel = band(up, 0.14, 0.14, wide) * close;
+              albedo *= 1.0 - 0.14 * spandrel;
+            }
+            // Ribbons from corner to corner, with vertical curtain-wall mullions & stone/panel joints <= 3.3 m.
+            case 3u: {
+              let mullion = band(fract(u / 1.65) * 1.65, 0.0, 0.075, wide) * smoothstep(1.2, 0.25, wide);
+              let opening = band(up, 1.85, 0.94, wide);
+              let pane = band(pane_up, 1.85, 0.94, wide);
+              glass = min(opening, pane) * (1.0 - 0.85 * mullion);
+              albedo *= 1.0 - 0.52 * (opening - glass);
+              let seam = band(fract(u / 3.3) * 3.3, 0.0, 0.05, wide) * smoothstep(0.6, 0.1, wide);
+              albedo *= 1.0 - 0.22 * seam;
+            }
+            case 6u: {
+              // Banded glass tower with pilasters every 4.5 m (never > 6 m blank).
+              let mullion = band(fract(u / 1.5) * 1.5, 0.0, 0.075, wide) * smoothstep(1.2, 0.25, wide);
+              let pilaster = band(fract(u / 4.5) * 4.5, 2.25, 0.42, wide);
+              glass = band(up, 1.9, 1.25, wide) * (1.0 - pilaster) * (1.0 - 0.80 * mullion);
+              albedo *= 1.0 - 0.18 * band(fract(u / 4.5) * 4.5, 1.82, 0.05, wide) * close;
+            }
+            // Full glass curtain wall with crisp structural mullions, spandrel bands & visible office ceilings/columns inside.
+            default: {
+              let bar_h = band(up, 0.18, 0.22, wide);
+              let bar_v = band(fract(u / 1.5) * 1.5, 0.75, 0.055, wide);
+              let col_v = band(fract(u / 4.5) * 4.5, 0.0, 0.12, wide);
+              glass = 1.0 - 0.82 * max(bar_h, max(bar_v, col_v));
+            }
+          }
+          // Office interior depth behind tower glass: recessed ceiling slab, vertical columns, and half-drawn blinds.
+          if (glass > 0.01 && wide < 0.75) {
+            let o_det = 1.0 - smoothstep(0.22, 0.75, wide);
+            let o_room = vec2i(floor(vec2f(u / 3.0, y / floors))) + i32(in.wall.w * 9000.0);
+            let o_blind = chance(mixed(o_room, 738u));
+            let o_back = vec2f(u, up) + ray * 1.45;
+            let o_ceil = smoothstep(2.65, 3.05, o_back.y);
+            let o_col = band(fract(o_back.x / 4.5) * 4.5, 2.25, 0.26, wide);
+            let o_shade = smoothstep(2.9 - 1.5 * o_blind - wide, 2.9 - 1.5 * o_blind + wide, pane_up) * step(0.45, o_blind);
+            let o_color = mix(vec3f(0.16, 0.17, 0.18) * (1.0 - 0.45 * o_col), vec3f(0.38, 0.36, 0.32), o_shade);
+            furnishing = mix(o_color, vec3f(0.48, 0.46, 0.40), o_ceil * 0.65) * o_det;
+          }
         }
         glass *= top;
       } else {
-        // Commercial & civic block: subtle brick/precast joints, parapet coping, framed upper windows, and ground-floor storefront.
-        if (street) {
-          // Weather first: darker streaks under the coping and the sills, and no two patches quite alike.
-          let stain = textureSampleLevel(strokes, repeats, vec2f(u / 7.0, y / 31.0) + front.own, log2(max(wide * 37.0, 1.0))).rg;
-          albedo *= 0.84 + 0.32 * stain.r;
-          if (front.sort == 0u) {
-            // Brick, with a course of pale stone at each floor. Single bricks only from the pavement.
-            let row = floor(y / 0.085);
-            let brick = vec2f(u / 0.26 + 0.5 * (row - 2. * floor(row * 0.5)), y / 0.085);
-            let joint = 1. - band(fract(brick.x), 0.5, 0.46, wide / 0.26) * band(fract(brick.y), 0.5, 0.42, wide / 0.085);
-            let near = smoothstep(0.045, 0.012, wide);
-            let tone = chance(mixed(vec2i(floor(brick)), 742u));
-            albedo *= 1. + near * ((tone - 0.5) * 0.42 - 0.24 * joint);
-            let blotch = textureSampleLevel(strokes, repeats, in.at / vec2f(3.1, 1.7) + front.own.yx, log2(max(wide * 165.0, 1.0))).r;
-            albedo *= 0.86 + 0.28 * blotch;
-            albedo = mix(albedo, vec3f(0.42, 0.39, 0.33), 0.75 * band(up, 0.10, 0.13, wide) * step(3.9, y));
-          } else if (front.sort == 1u) {
-            // Plaster: a joint at each floor and here and there down the wall.
-            let joint = max(band(up, 0.06, 0.025, wide), band(fract(u / 6.8) * 6.8, 0.0, 0.02, wide));
-            albedo *= 1. - 0.30 * joint * close;
-          } else {
-            // Panels, each a little lighter or darker than the next.
-            let cell = vec2f(u / 1.7, y / (0.5 * floors));
-            let tone = chance(mixed(vec2i(floor(cell)) + i32(front.own.x * 900.), 743u));
-            let joint = max(band(fract(cell.x) * 1.7, 0.0, 0.03, wide), band(fract(cell.y) * 0.5 * floors, 0.0, 0.03, wide));
-            albedo *= (1. + (tone - 0.5) * 0.16) * (1. - 0.38 * joint * close);
+        // Commercial & civic block: 4 distinct relief materials, weathering, salt line, services, recessed shopfronts & upper rooms.
+        let wall_n = n;
+        let mat = in.extra >> 4u;
+        let shop_id = in.extra & 15u;
+        let boarded = in.build == SHOP_BOARDED;
+        let tangent = vec3f(n.z, 0.0, -n.x);
+        var stain = vec2f(0.5);
+        if (street && SHOP) {
+          // Single strokes sample per near commercial wall pixel, reused for brick patina, runoff, plinth splash & plywood grain.
+          if (close > 0.01) {
+            stain = textureSampleLevel(strokes, repeats, vec2f(u / 6.5, y / 26.0) + front.own, log2(max(wide * 37.0, 1.0))).rg;
+            albedo *= 0.86 + 0.28 * stain.r;
           }
-          // Where one front ends and the next begins: a flat pier that stands a little proud, and its line of shadow.
-          let pier = band(front.edge, 0.0, 0.34, wide);
-          albedo = mix(albedo, albedo * 0.72 + vec3f(0.045), pier * step(3.6, y));
-          albedo *= 1. - 0.45 * band(front.edge, 0.40, 0.05, wide) * close;
+          let near_m = smoothstep(0.08, 0.015, wide);
+          if (mat == 0u) {
+            // 0: Running-bond brick with mortar groove normal relief, per-brick colour variation & pale stone floor band.
+            let row = floor(y / 0.082);
+            let brick = vec2f(u / 0.25 + 0.5 * (row - 2.0 * floor(row * 0.5)), y / 0.082);
+            let fx = fract(brick.x);
+            let fy = fract(brick.y);
+            let joint = 1.0 - band(fx, 0.5, 0.45, wide / 0.25) * band(fy, 0.5, 0.41, wide / 0.082);
+            let tone = chance(mixed(vec2i(floor(brick)), 742u));
+            albedo *= 1.0 + near_m * ((tone - 0.5) * 0.36 - 0.28 * joint);
+            if (RICH && near_m > 0.01) {
+              n = normalize(n + vec3f(0.0, (fy - 0.5) * 0.22 * near_m, 0.0) + tangent * (fx - 0.5) * 0.10 * near_m);
+            }
+            albedo *= 0.90 + 0.20 * stain.g;
+            albedo = mix(albedo, vec3f(0.44, 0.41, 0.35), 0.78 * band(up, 0.10, 0.13, wide) * step(3.6, y));
+          } else if (mat == 1u) {
+            // 1: Alaskan horizontal lap siding or vertical board-and-batten with shadow + catchlight normal tilt.
+            let vertical = front.own.x > 0.62;
+            if (vertical) {
+              let batten = band(fract(u / 0.28) * 0.28, 0.0, 0.032, wide);
+              let plank_t = chance(mixed(vec2i(i32(floor(u / 0.28)), i32(in.wall.w * 900.0)), 744u));
+              albedo *= 1.0 + close * ((plank_t - 0.5) * 0.14 - 0.24 * batten);
+              if (RICH && near_m > 0.01) {
+                n = normalize(n + tangent * (fract(u / 0.28) - 0.5) * 0.26 * near_m);
+              }
+            } else {
+              let lap = fract(y / 0.20) * 0.20;
+              let lap_sh = band(lap, 0.022, 0.028, wide);
+              let lap_hi = band(lap, 0.175, 0.025, wide);
+              let board_t = chance(mixed(vec2i(i32(floor(y / 0.20)), i32(in.wall.w * 900.0)), 745u));
+              albedo *= 1.0 + close * ((board_t - 0.5) * 0.12 - 0.28 * lap_sh + 0.09 * lap_hi);
+              if (RICH && near_m > 0.01) {
+                n = normalize(n + vec3f(0.0, -0.20 * near_m * (1.0 - lap / 0.20), 0.0));
+              }
+            }
+            // Crisp corner trim boards on timber siding.
+            let corner_b = max(band(u, 0.0, 0.16, wide), band(u, in.wall.x, 0.16, wide));
+            albedo = mix(albedo, vec3f(0.62, 0.60, 0.54), corner_b * close);
+          } else if (mat == 2u) {
+            // 2: Corrugated steel cladding: crisp vertical ribs with normal catchlight & horizontal sheet laps.
+            let rib_p = fract(u / 0.24);
+            let rib_sh = band(rib_p * 0.24, 0.06, 0.045, wide);
+            let rib_hi = band(rib_p * 0.24, 0.18, 0.040, wide);
+            let lap_h = band(fract(y / 3.0) * 3.0, 0.0, 0.03, wide);
+            albedo *= (1.0 - 0.24 * rib_sh * close + 0.12 * rib_hi * close) * (1.0 - 0.18 * lap_h * close);
+            if (close > 0.01) {
+              n = normalize(n + tangent * sin(rib_p * 6.283185) * 0.34 * close);
+            }
+          } else {
+            // 3: Rendered concrete block / CMU / scored stucco with horizontal/vertical joints and grit.
+            let row = floor(y / 0.21);
+            let cmu = vec2f(u / 0.42 + 0.5 * (row - 2.0 * floor(row * 0.5)), y / 0.21);
+            let c_joint = 1.0 - band(fract(cmu.x), 0.5, 0.46, wide / 0.42) * band(fract(cmu.y), 0.5, 0.44, wide / 0.21);
+            let c_tone = chance(mixed(vec2i(floor(cmu)), 746u));
+            let exp_j = max(band(up, 0.06, 0.03, wide), band(fract(u / 4.4) * 4.4, 0.0, 0.03, wide));
+            albedo *= (1.0 - 0.26 * exp_j * close) * (1.0 + near_m * ((c_tone - 0.5) * 0.14 - 0.18 * c_joint));
+          }
+          // Vertical corner pilasters so every building edge reads crisp and architectural.
+          let end_pier = max(band(u, 0.0, 0.34, wide), band(u, in.wall.x, 0.34, wide));
+          albedo = mix(albedo, albedo * 0.80 + vec3f(0.035), end_pier * step(3.5, y) * close);
+          // Runoff weather streaks down from parapet coping.
+          let top_streak = (1.0 - smoothstep(0.15, 1.85, in.wall.y - y)) * smoothstep(0.42, 0.82, stain.g);
+          albedo *= 1.0 - 0.24 * top_streak * close;
         } else {
           let panel_v = band(fract(u / 3.4) * 3.4, 0.0, 0.04, wide) * close;
           let panel_h = band(fract(y / 1.1) * 1.1, 0.0, 0.03, wide) * close;
           albedo *= 1.0 - 0.12 * panel_v - 0.07 * panel_h;
         }
-        // Concrete plinth at the foot.
-        albedo = mix(albedo, vec3f(0.24, 0.235, 0.225), step(y, 0.45));
-        // Ground-floor storefront windows and clean architectural fascia band (no logos or brands).
-        if (y < 3.7 && in.wall.x > 7.0 && in.wall.y >= 3.5) {
-          // Divide long podiums into shops of roughly three bays, without a partial shop at either corner.
-          let run = select(in.wall.x, front.long, street);
-          let gone = u - floor(u / run) * run;
-          let count = max(1., floor(run / 3.6 + 0.5));
+
+        // Base course (concrete/stone plinth) + winter slush splash & chalky road-salt line along the foot (reusing `stain`, 0 extra texture reads).
+        if (y < 0.78) {
+          let plinth_h = 0.48;
+          let plinth_cap = band(y, plinth_h, 0.045, wide) * close;
+          let in_plinth = 1.0 - smoothstep(plinth_h - wide, plinth_h + wide, y);
+          let plinth_j = band(fract(u / 1.2) * 1.2, 0.0, 0.02, wide) * close;
+          let plinth_c = vec3f(0.245, 0.240, 0.228) * (1.0 - 0.24 * plinth_j);
+          albedo = mix(albedo, plinth_c, in_plinth);
+          albedo = mix(albedo, vec3f(0.38, 0.37, 0.35), plinth_cap);
+          if (SHOP && close > 0.01) {
+            let ripple = 0.5 + 0.5 * sin(u * 1.7 + front.own.x * 6.283);
+            let sp = mix(stain, vec2f(ripple, 1.0 - ripple), 0.35);
+            let splash = (1.0 - smoothstep(0.08, 0.42 + 0.22 * sp.y, y)) * (0.45 + 0.55 * sp.x);
+            albedo *= 1.0 - 0.34 * splash * close;
+            if (land.look.w > 0.05) {
+              let salt_band = band(y, 0.28 + 0.10 * (sp.x - 0.5), 0.11, wide) * smoothstep(0.42, 0.78, sp.y) * land.look.w * close;
+              albedo = mix(albedo, vec3f(0.62, 0.63, 0.64), salt_band * 0.48);
+            }
+          }
+        }
+
+        // Tall downtown office/civic block (>15.5 m): distinct lit ground-floor lobby + distinct top crown floor + fins <= 4.8 m.
+        let tall_block = !PACIFIC && in.wall.y > 15.5;
+        let street_front = !PACIFIC && in.wall.y <= 15.5 && (face_side < 1.5 || (face_side > 2.5 && in.wall.x >= 9.0));
+        if (tall_block && y < 4.4) {
+          // Downtown block ground-floor lobby colonnade with recessed architectural piers, interior columns & warm light.
+          let bay_w = 4.2;
+          let bx = fract(u / bay_w) * bay_w;
+          let opening = band(bx, bay_w * 0.5, bay_w * 0.5 - 0.52, wide) * band(y, 2.15, 1.85, wide);
+          let lob_in = ray * 0.28;
+          let pane = band(bx + lob_in.x, bay_w * 0.5, bay_w * 0.5 - 0.52, wide) * band(y + lob_in.y, 2.15, 1.85, wide);
+          let bar = max(band(y, 3.05, 0.055, wide), band(bx, bay_w * 0.5, 0.05, wide)) * close;
+          albedo = mix(albedo * 0.76 + vec3f(0.04), vec3f(0.18, 0.18, 0.17), step(y, 0.48));
+          glass = min(opening, pane) * (1.0 - bar);
+          albedo *= 1.0 - 0.62 * (opening - glass);
+          let l_back = vec2f(bx, y) + ray * 1.85;
+          let l_col = band(fract(l_back.x / 3.8) * 3.8, 1.9, 0.28, wide);
+          let l_desk = band(l_back.x, bay_w * 0.5, 1.15, wide) * step(l_back.y, 1.12);
+          let l_wall_panel = band(fract(l_back.x / 1.1) * 1.1, 0.0, 0.04, wide) * step(1.12, l_back.y) * step(l_back.y, 3.05);
+          let l_ceil = smoothstep(3.05, 3.65, l_back.y);
+          let l_strip = band(l_back.y, 3.42, 0.085, wide) * band(l_back.x, bay_w * 0.5, 1.25, wide);
+          let l_pendant = (1.0 - smoothstep(0.10, 0.16 + wide, length(vec2f(fract(l_back.x / 2.1) * 2.1 - 1.05, l_back.y - 2.65))));
+          var lob_c = mix(vec3f(0.17, 0.145, 0.115) * (1.0 - 0.28 * l_wall_panel), vec3f(0.065, 0.055, 0.048), max(l_col * 0.78, l_desk * 0.90));
+          lob_c = mix(lob_c, vec3f(0.32, 0.28, 0.22), l_ceil * 0.65);
+          furnishing = lob_c;
+          warm_glow = (0.10 + 0.30 * dusk) * (0.32 + 0.50 * l_ceil + 1.10 * max(l_strip, l_pendant)) * (1.0 - 0.65 * max(l_col, l_desk));
+          lamplight = max(lamplight, (0.10 + 0.42 * dusk) * smoothstep(4.4, 2.8, y) * (1.0 - opening));
+        } else if (y < 3.55 && in.wall.x > 5.0 && in.wall.y >= 3.5 && (street_front || PACIFIC)) {
+          if (!SHOP) {
+            // Lean mid-distance shopfront (> 180 m): framed dark glass bays + flat warm interior gradient (0 texture reads, no shop_interior/glyphs).
+            let run = in.wall.x;
+            let count = max(1.0, floor(run / 3.4 + 0.5));
+            let shop_bay = fract(u / (run / count)) * 3.6;
+            if (boarded) {
+              let cov = band(y, 1.62, 1.02, wide) * band(shop_bay, 1.8, 1.36, wide);
+              albedo = mix(albedo, vec3f(0.32, 0.24, 0.15), cov);
+            } else {
+              let win_m = band(y, 1.66, 1.02, wide) * band(shop_bay, 1.8, 1.34, wide);
+              glass = win_m;
+              let flat = shop_flat_room(y, shop_id, dusk);
+              furnishing = flat.color;
+              warm_glow = flat.glow;
+            }
+          } else {
+          // Ground-floor shopfront: 15 cm recessed framed windows with sills, multi-layer parallax interior, recessed door,
+          // wall sconces, awning cast shadow, and boarded-up treatment for empty bays.
+          let run = in.wall.x;
+          let count = max(1.0, floor(run / 3.4 + 0.5));
           let pitch = run / count;
-          let cell = floor(gone / pitch);
-          let shop_bay = fract(gone / pitch) * 3.6;
-          let win_outer = band(y, 1.65, 1.12, wide) * band(shop_bay, 1.8, 1.42, wide);
-          let win_inner = band(y, 1.65, 1.02, wide) * band(shop_bay, 1.8, 1.32, wide);
-          let mullion = band(shop_bay, 1.8, 0.045, wide) * close;
-          albedo = mix(albedo, vec3f(0.08, 0.085, 0.092), win_outer * (1.0 - win_inner));
-          let shops = max(1., floor(count / 3. + 0.5));
-          let shop = floor(cell * shops / count);
-          let first = ceil(shop * count / shops);
-          let end = ceil((shop + 1.) * count / shops);
-          let entry = cell == floor((first + end) * 0.5);
-          let seed = vec2i(i32(shop), i32(select(in.wall.w, fract(front.own.x * 7.3 + front.own.y), street) * 9000.));
-          let style = chance(mixed(seed, 733u));
-          let detail = 1. - smoothstep(0.26, 0.93, wide);
-          let jamb = band(abs(shop_bay - 1.8), 0.54, 0.055, wide);
-          let rail = band(y, 2.28, 0.055, wide);
-          let frame_bar = max(rail, select(mullion, jamb, entry));
-          let door = select(0.0, band(shop_bay, 1.8, 0.49, wide) * band(y, 1.15, 1.10, wide), entry);
-          let recess = band(y + inset.y, 1.65, 1.02, wide) * band(shop_bay + inset.x, 1.8, 1.32, wide);
-          glass = max(min(win_inner, recess), door) * (1.0 - frame_bar);
-          albedo = mix(albedo, vec3f(0.065, 0.075, 0.08), max(win_inner, door));
-          let dusk = 1.0 - smoothstep(0.12, 0.30, frame.sun.y);
-          let trims = array(vec3f(0.035,0.15,0.16), vec3f(0.45,0.115,0.055),
-                            vec3f(0.065,0.09,0.15), vec3f(0.51,0.31,0.09), vec3f(0.13,0.22,0.12));
-          let trim = trims[min(4u,u32(style * 5.))];
-          let edge = min(gone - first*pitch, end*pitch - gone);
-          let fascia = band(y, 3.22, 0.36, wide) * smoothstep(0., 0.24, edge);
-          albedo = mix(albedo, trim, fascia * detail);
-          let piping = band(y, 2.97, 0.045, wide) * close;
-          albedo += vec3f(0.48,0.37,0.21) * fascia * piping;
-          // A recessed display with a lit back panel and staggered plinths.
-          // Clip the parallax at the jambs so stock never slides between shops.
-          let back = vec2f(shop_bay,y) + ray * 0.88;
-          let panel = band(back.x,1.8,1.43,wide) * band(back.y,1.65,1.15,wide);
-          let front = vec2f(shop_bay,y) + ray * 0.39;
-          let level = 0.86 + 0.55 * chance(mixed(vec2i(i32(cell),seed.y),734u));
-          let stand = band(front.x,1.8,0.96,wide) * (1. - smoothstep(level-wide,level+wide,front.y));
-          let display = select(1.,0.,entry);
-          let shade = mix(vec3f(0.62,0.37,0.18),vec3f(0.23,0.41,0.48),style);
-          furnishing = detail * mix(shade * panel * 0.72, trim * 0.42, stand) * display;
-          let strip = band(y + ray.y * 0.22,2.48,0.07,wide);
-          warm_glow = detail * (0.58 * strip + (0.09 + 0.53*dusk) * panel * (1.-stand) * display + dusk*0.08);
-          albedo *= 1.0 - 0.42 * band(y, 2.80, 0.08, wide);
+          let cell = floor(u / pitch);
+          let shop_bay = fract(u / pitch) * 3.6;
+          let entry = cell == floor(count * 0.5);
+          let seed_y = i32(in.wall.w * 9000.0) + i32(shop_id) * 97;
+          let accent = shop_accent(shop_id);
+
+          // Cast awning shadow + soft overhang AO down onto the storefront below y = 2.82 m.
+          if (!boarded && face_side < 1.5) {
+            let sun_n = max(dot(n, frame.sun.xyz), 0.14);
+            let drop = 0.28 + 1.15 * max(frame.sun.y, 0.0) / sun_n;
+            let below_aw = 2.82 - y;
+            if (below_aw > 0.0) {
+              direct *= mix(1.0, smoothstep(drop - 0.18 - wide, drop + 0.18 + wide, below_aw), close);
+              ambient *= mix(1.0, 0.54 + 0.46 * smoothstep(0.0, 1.35, below_aw), close);
+            }
+          }
+
+          if (boarded) {
+            // Empty shop with weathered plywood/OSB sheets nailed over window and door openings + dark framing battens (reusing `stain`, 0 extra reads).
+            let win_outer = band(y, 1.62, 1.08, wide) * band(shop_bay, 1.8, 1.44, wide);
+            let win_inner = band(y, 1.62, 0.98, wide) * band(shop_bay, 1.8, 1.34, wide);
+            let door_o = select(0.0, band(shop_bay, 1.8, 0.58, wide) * band(y, 1.15, 1.15, wide), entry);
+            let covered = max(win_inner, door_o);
+            let ply = vec3f(0.36, 0.27, 0.16) * (0.76 + 0.38 * stain.r) * (0.90 + 0.16 * stain.g);
+            let sheet_seam = max(band(fract(shop_bay / 1.2) * 1.2, 0.0, 0.025, wide), band(fract(y / 1.2) * 1.2, 0.0, 0.025, wide));
+            let batten = max(band(y, 1.62, 0.055, wide), band(shop_bay, 1.8, 0.055, wide));
+            albedo = mix(albedo, vec3f(0.09, 0.09, 0.095), win_outer * (1.0 - win_inner));
+            albedo = mix(albedo, ply * (1.0 - 0.38 * sheet_seam) * (1.0 - 0.16 * batten), covered);
+            // Faded ghost rectangle where the old fascia sign used to be.
+            let ghost = band(y, 3.22, 0.30, wide) * band(u, run * 0.5, min(run * 0.34, 3.2), wide);
+            albedo *= 1.0 - 0.16 * ghost * close;
+          } else {
+            // Active shopfront: tiled/panelled bulkhead kickplate, proud sill with snow & drip stains, 15 cm recessed windows,
+            // and a deeper 55 cm recessed door vestibule with handle, doormat & lit entry.
+            let frame_c = select(vec3f(0.075, 0.082, 0.090), mix(accent * 0.65, vec3f(0.18, 0.14, 0.10), 0.4), (shop_id & 1u) == 0u);
+            let kick = band(y, 0.30, 0.26, wide) * band(shop_bay, 1.8, 1.46, wide) * select(1.0, 0.0, entry);
+            let kick_c = mix(accent * 0.72, vec3f(0.18, 0.17, 0.16), 0.45);
+            let kick_tile = band(fract(shop_bay / 0.32) * 0.32, 0.0, 0.015, wide) * close;
+            albedo = mix(albedo, kick_c * (1.0 - 0.22 * kick_tile), kick);
+
+            if (entry) {
+              // Recessed door vestibule (55 cm deep) with dark glass returns, kickplate, metal push-bar handle, doormat & warm entry light.
+              let v_outer = band(shop_bay, 1.8, 1.38, wide) * band(y, 1.40, 1.38, wide);
+              let v_inner = band(shop_bay, 1.8, 1.26, wide) * band(y, 1.38, 1.30, wide);
+              let v_ray = ray * 0.55;
+              let d_at = vec2f(shop_bay, y) + v_ray;
+              let door_frame = band(d_at.x, 1.8, 0.58, wide) * band(d_at.y, 1.18, 1.14, wide);
+              let door_leaf = band(d_at.x, 1.8, 0.50, wide) * band(d_at.y, 1.16, 1.08, wide);
+              let door_glass = band(d_at.x, 1.8, 0.38, wide) * band(d_at.y, 1.46, 0.64, wide);
+              let transom = band(d_at.x, 1.8, 0.54, wide) * band(d_at.y, 2.50, 0.18, wide);
+              let sidelight = band(abs(d_at.x - 1.8), 0.88, 0.28, wide) * band(d_at.y, 1.50, 0.96, wide);
+              // Vestibule dark soffit, side walls & recessed threshold floor.
+              let in_vest = v_inner;
+              albedo = mix(albedo, frame_c, v_outer * (1.0 - v_inner));
+              albedo = mix(albedo, vec3f(0.065, 0.062, 0.058), in_vest);
+              // Warm lit entry doorway & side returns inside the alcove.
+              let side_wall = in_vest * (1.0 - door_frame) * (1.0 - sidelight);
+              albedo = mix(albedo, albedo * 0.65 + vec3f(0.05, 0.045, 0.04), side_wall);
+              // Door leaf, bottom aluminium kickplate, bright metallic push-bar / vertical handle.
+              let door_c = mix(accent * 0.85, vec3f(0.14, 0.09, 0.055), 0.35);
+              albedo = mix(albedo, frame_c * 1.15, door_frame * in_vest);
+              albedo = mix(albedo, door_c, door_leaf * in_vest);
+              let kick_plate = band(d_at.x, 1.8, 0.46, wide) * band(d_at.y, 0.18, 0.12, wide) * door_leaf;
+              let push_bar = band(d_at.x, 1.8, 0.36, wide) * band(d_at.y, 1.02, 0.032, wide) * door_leaf;
+              let handle_v = band(d_at.x, 2.16, 0.028, wide) * band(d_at.y, 1.06, 0.16, wide) * door_leaf;
+              albedo = mix(albedo, vec3f(0.56, 0.58, 0.60), max(kick_plate * 0.65, max(push_bar, handle_v)) * in_vest * close);
+              // Dark coir/rubber doormat lying across the threshold foot.
+              let mat_m = band(shop_bay, 1.8, 0.68, wide) * band(y, 0.06, 0.06, wide);
+              albedo = mix(albedo, vec3f(0.042, 0.038, 0.035), mat_m * close);
+              // Glass on door, transom & sidelights with warm shop vestibule light behind it (only near glass pixels run shop_interior).
+              glass = in_vest * clamp(door_glass + transom + sidelight, 0.0, 1.0) * (1.0 - max(push_bar, handle_v));
+              if (glass > 0.01) {
+                let flat = shop_flat_room(y, shop_id, dusk);
+                if (wide < 0.18) {
+                  let inside = shop_interior(shop_bay, y, ray, shop_id, i32(cell), seed_y, true, wide, dusk);
+                  let blend = smoothstep(0.10, 0.18, wide);
+                  furnishing = mix(inside.color, flat.color, blend);
+                  warm_glow = max(mix(inside.glow, flat.glow, blend), (0.14 + 0.40 * dusk) * in_vest);
+                } else {
+                  furnishing = flat.color;
+                  warm_glow = max(flat.glow, (0.14 + 0.36 * dusk) * in_vest);
+                }
+              } else {
+                warm_glow = (0.12 + 0.32 * dusk) * in_vest;
+              }
+              // Overhead vestibule ceiling downlight washing the door & threshold at dusk/night.
+              let entry_pool = exp(-dot((vec2f(shop_bay - 1.8, y - 1.85)) / vec2f(1.25, 1.55), vec2f(shop_bay - 1.8, y - 1.85) / vec2f(1.25, 1.55)));
+              lamplight = max(lamplight, (0.18 + 0.85 * dusk) * entry_pool * v_outer);
+              // Glistening icicles hanging along the doorway header in winter.
+              if (land.look.w > 0.05) {
+                let ic = icicles(u, 2.78 - y, wide, seed_y + 13);
+                albedo = mix(albedo, vec3f(0.78, 0.88, 0.98), ic * 0.90);
+                glass = max(glass, ic * 0.65);
+              }
+            } else {
+              // 15 cm recessed display window in real frame with proud sill, snow pillow, drip stains & multi-layer parallax interior.
+              let win_outer = band(y, 1.66, 1.12, wide) * band(shop_bay, 1.8, 1.44, wide);
+              let win_inner = band(y, 1.66, 1.02, wide) * band(shop_bay, 1.8, 1.34, wide);
+              let w_inset = ray * 0.15;
+              let pane_in = band(y + w_inset.y, 1.66, 1.02, wide) * band(shop_bay + w_inset.x, 1.8, 1.34, wide);
+              let transom_bar = band(y, 2.28, 0.048, wide) * close;
+              let mid_mullion = band(shop_bay, 1.8, 0.042, wide) * close;
+              let frame_bars = max(transom_bar, mid_mullion);
+              // Outer frame & dark 15 cm deep jamb/soffit reveal.
+              albedo = mix(albedo, frame_c, win_outer * (1.0 - win_inner));
+              let reveal_band = win_inner * (1.0 - pane_in);
+              albedo = mix(albedo, frame_c * 0.45, reveal_band);
+              glass = min(win_inner, pane_in) * (1.0 - frame_bars);
+              albedo = mix(albedo, frame_c * 0.92, win_inner * frame_bars);
+              // Proud projecting sill at y = 0.56 m with winter snow & dark runoff streaks under corners.
+              let sill_m = band(y, 0.56, 0.06, wide) * band(shop_bay, 1.8, 1.50, wide);
+              albedo = mix(albedo, vec3f(0.46, 0.44, 0.40), sill_m * close);
+              if (land.look.w > 0.05) {
+                let sill_snow = band(y, 0.63, 0.045, wide) * band(shop_bay, 1.8, 1.44, wide) * land.look.w * close;
+                albedo = mix(albedo, SNOW * 0.92, sill_snow);
+                glass *= 1.0 - sill_snow;
+              }
+              // Dark runoff stains descending from both sill corners.
+              let drip_x = min(abs(shop_bay - 0.34), abs(shop_bay - 3.26));
+              let drip = band(drip_x, 0.0, 0.14, wide) * smoothstep(0.05, 0.54, y) * (1.0 - smoothstep(0.54, 0.58, y));
+              albedo *= 1.0 - 0.28 * drip * close;
+              // Multi-layer parallax interior behind glass: strictly near glass pixels only (never on brick or at 150 m).
+              if (glass > 0.01) {
+                let flat = shop_flat_room(y, shop_id, dusk);
+                if (wide < 0.18) {
+                  let inside = shop_interior(shop_bay, y, ray, shop_id, i32(cell), seed_y, false, wide, dusk);
+                  let blend = smoothstep(0.10, 0.18, wide);
+                  furnishing = mix(inside.color, flat.color, blend);
+                  warm_glow = mix(inside.glow, flat.glow, blend);
+                } else {
+                  furnishing = flat.color;
+                  warm_glow = flat.glow;
+                }
+              }
+            }
+
+            // Wall sconce lamps mounted on the piers beside the door & between shop bays.
+            let pier_x = min(shop_bay, 3.6 - shop_bay);
+            let sconce_housing = band(pier_x, 0.08, 0.07, wide) * band(y, 2.38, 0.11, wide);
+            let sconce_bulb = band(pier_x, 0.08, 0.045, wide) * band(y, 2.32, 0.055, wide);
+            albedo = mix(albedo, vec3f(0.05, 0.05, 0.055), sconce_housing * close);
+            albedo = mix(albedo, vec3f(0.96, 0.80, 0.48), sconce_bulb * close);
+            let lamp_d = vec2f(pier_x - 0.08, (y - 2.10) * 0.72);
+            lamplight = max(lamplight, (0.06 + 0.65 * dusk) * exp(-dot(lamp_d, lamp_d) * 1.15) + (0.25 + 2.2 * dusk) * sconce_bulb * close);
+          }
+          }
+        } else if (y < 3.55 && !PACIFIC && !tall_block) {
+          // Side / rear wall of a commercial shop: NEVER blank > 6 m!
+          // Structural pilasters every <= 4.6 m, service steel door with overhead utility lamp, louvered vents & electric meter.
+          let bays = max(1.0, floor(in.wall.x / 4.4 + 0.5));
+          let pitch = in.wall.x / bays;
+          let bx = fract(u / pitch) * pitch;
+          let cell = floor(u / pitch);
+          let pilaster = band(min(bx, pitch - bx), 0.0, 0.22, wide);
+          albedo = mix(albedo, albedo * 0.78 + vec3f(0.03), pilaster * close);
+          albedo *= 1.0 - 0.30 * band(min(bx, pitch - bx), 0.26, 0.04, wide) * close;
+          // Recessed steel service door in one bay.
+          if (cell == floor(bays * 0.5) && pitch >= 2.8) {
+            let df = band(bx, pitch * 0.5, 0.58, wide) * band(y, 1.12, 1.12, wide);
+            let dl = band(bx, pitch * 0.5, 0.48, wide) * band(y, 1.08, 1.06, wide);
+            let handle = band(bx, pitch * 0.5 + 0.34, 0.045, wide) * band(y, 1.02, 0.07, wide);
+            let lamp = band(bx, pitch * 0.5, 0.16, wide) * band(y, 2.48, 0.07, wide);
+            albedo = mix(albedo, vec3f(0.18, 0.18, 0.185), df);
+            albedo = mix(albedo, vec3f(0.28, 0.29, 0.30), dl);
+            albedo = mix(albedo, vec3f(0.55), handle * close);
+            albedo = mix(albedo, vec3f(0.95, 0.84, 0.55), lamp * close);
+            let reach = vec2f(bx - pitch * 0.5, y - 2.05) / vec2f(1.3, 1.5);
+            lamplight = max(lamplight, (0.05 + 0.55 * dusk) * exp(-dot(reach, reach)) + (0.2 + 1.8 * dusk) * lamp * close);
+          } else {
+            // High clerestory window or louvered mechanical wall vent.
+            let vh = mixed(vec2i(i32(cell), i32(in.wall.w * 9000.0)), 768u);
+            if (chance(vh) < 0.55 && in.wall.y >= 3.8) {
+              let cw_f = band(bx, pitch * 0.5, min(pitch * 0.32, 0.95), wide) * band(y, 2.45, 0.42, wide);
+              let cw_p = band(bx, pitch * 0.5, min(pitch * 0.32, 0.95) - 0.07, wide) * band(y, 2.45, 0.35, wide);
+              albedo = mix(albedo, vec3f(0.14, 0.145, 0.15), cw_f * (1.0 - cw_p));
+              glass = max(glass, cw_p);
+            } else {
+              let vent = band(bx, pitch * 0.5, 0.38, wide) * band(y, 2.15, 0.28, wide);
+              let slats = band(fract(y / 0.075) * 0.075, 0.038, 0.018, wide);
+              albedo = mix(albedo, vec3f(0.20, 0.21, 0.22) * (0.65 + 0.65 * slats), vent * close);
+              let v_stain = band(bx, pitch * 0.5, 0.36, wide) * smoothstep(1.25, 1.87, y) * (1.0 - smoothstep(1.87, 1.92, y));
+              albedo *= 1.0 - 0.22 * v_stain * close;
+            }
+          }
+          // Galvanized electricity meter box + vertical conduit pipe near the first corner.
+          let m_u = 1.15;
+          if (in.wall.x >= 3.2) {
+            let conduit = band(u, m_u, 0.025, wide) * step(0.45, y) * step(y, min(in.wall.y - 0.4, 3.35));
+            let m_box = band(u, m_u, 0.17, wide) * band(y, 1.48, 0.24, wide);
+            let m_dial = 1.0 - smoothstep(0.06, 0.085 + wide, length(vec2f(u - m_u, y - 1.54)));
+            albedo = mix(albedo, vec3f(0.42, 0.44, 0.46), max(conduit, m_box) * close);
+            albedo = mix(albedo, vec3f(0.08, 0.10, 0.11), m_dial * close);
+          }
         } else {
-          var pitch = select(3.4,2.7+1.4*in.wall.w,PACIFIC);
-          // Half the width of the opening, half its height, and its middle.
+          // Break any long unsplit face (e.g. wide side walls >= 16 m) every 9..14 m into distinct material & roofline bays.
+          var seg_win = front.windows;
+          var painted_bay = false;
+          let stair_tower = tall_block && in.wall.x <= 6.2;
+          if (!PACIFIC && in.wall.x >= 16.0) {
+            let seg_n = max(2.0, floor(in.wall.x / 11.5 + 0.5));
+            let seg_w = in.wall.x / seg_n;
+            let seg_k = floor(u / seg_w);
+            let seg_u = fract(u / seg_w) * seg_w;
+            let seg_h = mixed(vec2i(i32(seg_k), i32(in.wall.w * 9000.0) + i32(face_side * 31.0)), 749u);
+            let seg_mat = (mat + u32(seg_k)) & 3u;
+            albedo = shop_wall_base(seg_mat, hash_f(seg_h, 0u), hash_f(seg_h, 8u));
+            seg_win = min(u32(hash_f(seg_h, 16u) * 3.0), 2u);
+            // Crisp vertical reveal seam & stepped painted parapet band per 11.5 m bay.
+            let seam = band(min(seg_u, seg_w - seg_u), 0.0, 0.14, wide);
+            albedo *= 1.0 - 0.34 * seam * close;
+            let band_drop = 0.55 + 0.75 * floor(hash_f(seg_h, 24u) * 3.0);
+            let cap_band = band(in.wall.y - y, band_drop, 0.18, wide);
+            albedo = mix(albedo, vec3f(0.46, 0.44, 0.40), cap_band * close);
+            // Occasional painted blind masonry bay (~14% on long secondary/side walls >= 24 m), never erasing main front windows.
+            let seg_h2 = mixed(vec2i(i32(seg_k), i32(in.wall.w * 9000.0) + 13), 753u);
+            painted_bay = face_side > 1.5 && in.wall.x >= 24.0 && hash_f(seg_h2, 0u) < 0.15 && seg_u > 0.6 && seg_u < seg_w - 0.6;
+          }
+          // Upper floors of commercial & downtown blocks: varied framed windows with 15 cm reveals, snow sills,
+          // curtains & half-drawn blinds lit toward evening, stair towers, painted walls, fire escapes & window ACs.
+          var pitch = select(3.4, 2.7 + 1.4 * in.wall.w, PACIFIC);
           var size = vec3f(1.20, 0.84, 1.75);
           var casing = vec3f(0.56, 0.55, 0.52);
           if (street) {
-            let bays = max(1., floor(front.long / select(select(3.4, 2.4, front.windows == 1u), 4.4, front.windows == 2u) + 0.5));
-            pitch = front.long / bays;
-            // Tall and narrow with a stone over each, wide in threes, or square.
-            if (front.windows == 1u) { size = vec3f(0.62 * 3.4 / pitch, 1.08, 1.92); }
-            if (front.windows == 2u) { size = vec3f(1.42, 0.78, 1.80); }
-            casing = select(vec3f(0.56, 0.55, 0.52), vec3f(0.075, 0.08, 0.085), front.own.y > 0.55 && front.sort != 0u);
+            let bays = max(1.0, floor(in.wall.x / select(select(3.4, 2.4, seg_win == 1u), 4.2, seg_win == 2u) + 0.5));
+            pitch = in.wall.x / bays;
+            if (seg_win == 1u) { size = vec3f(0.64 * 3.4 / pitch, 1.08, 1.90); }
+            if (seg_win == 2u) { size = vec3f(1.40, 0.80, 1.80); }
+            casing = select(vec3f(0.56, 0.55, 0.52), vec3f(0.075, 0.08, 0.085), front.own.y > 0.50 && mat != 0u);
           }
           let bay = fract(u / pitch) * 3.4;
           let frame_box = band(up, size.z, size.y + 0.10, wide) * band(bay, 1.7, size.x + 0.10, wide) * top;
           let pane = band(up, size.z, size.y, wide) * band(bay, 1.7, size.x, wide) * top;
           var mullion = band(bay, 1.7, 0.04, wide) * close;
-          if (street && front.windows == 1u) { mullion = band(up, size.z + 0.1, 0.045, wide) * close; }
-          if (street && front.windows == 2u) { mullion = band(abs(bay - 1.7), 0.5, 0.04, wide) * close; }
-          let show = select(1.0, 0.0, !street && !PACIFIC && in.wall.w < 0.30 && floor(y / floors) > 0.5);
-          if (street && front.windows == 1u) {
+          if (street && seg_win == 1u) { mullion = band(up, size.z + 0.1, 0.045, wide) * close; }
+          if (street && seg_win == 2u) { mullion = band(abs(bay - 1.7), 0.5, 0.04, wide) * close; }
+          if (stair_tower) {
+            // Dedicated vertical stair tower: continuous glazed stairwell slot with half-landing slabs.
+            let slot_w = min(in.wall.x * 0.28, 1.05);
+            let slot_f = band(u, in.wall.x * 0.5, slot_w + 0.14, wide) * step(3.6, y) * step(y, in.wall.y - 1.1);
+            let slot_p = band(u, in.wall.x * 0.5, slot_w, wide) * step(3.6, y) * step(y, in.wall.y - 1.1);
+            let landing = band(fract((y + 1.7) / 3.4) * 3.4, 0.0, 0.24, wide);
+            albedo = mix(albedo, vec3f(0.16, 0.17, 0.18), slot_f * (1.0 - slot_p) * close);
+            albedo = mix(albedo, vec3f(0.24, 0.24, 0.23), slot_p * landing);
+            glass = slot_p * (1.0 - landing);
+            furnishing = vec3f(0.18, 0.16, 0.13) * (1.0 - 0.5 * (1.0 - evening()));
+            lamp = vec3f(1.22, 0.96, 0.62);
+            warm_glow = evening() * 0.52 * glass;
+          } else if (painted_bay) {
+            // Painted blind masonry wall with framed heritage colour field breaking up window rows.
+            let panel = band(y, in.wall.y * 0.58, in.wall.y * 0.28, wide);
+            let border_p = panel * (1.0 - band(y, in.wall.y * 0.58, in.wall.y * 0.24, wide));
+            let stripe_p = band(y, in.wall.y * 0.58, 0.35, wide);
+            let paint_c = shop_accent(u32(floor(u / 11.5)) + shop_id) * 0.85 + vec3f(0.06);
+            albedo = mix(albedo, paint_c, panel * 0.82);
+            albedo = mix(albedo, vec3f(0.76, 0.72, 0.62), max(border_p, stripe_p * 0.55) * close);
+          } else {
+          if (street && seg_win == 1u) {
             let stone = band(up, size.z + size.y + 0.20, 0.13, wide) * band(bay, 1.7, size.x + 0.20, wide) * top;
             albedo = mix(albedo, vec3f(0.42, 0.39, 0.33), stone * close);
           }
-          if (street && front.windows == 2u && front.sort != 0u) {
-            // A coloured panel under each window ties the floors together.
+          if (street && seg_win == 2u && mat != 0u) {
             let under = band(up, size.z - size.y - 0.42, 0.26, wide) * band(bay, 1.7, size.x + 0.10, wide) * top;
-            albedo = mix(albedo, albedo * vec3f(0.42, 0.50, 0.56), under * smoothstep(1.4, 0.4, wide));
+            albedo = mix(albedo, albedo * vec3f(0.46, 0.52, 0.58), under * smoothstep(1.4, 0.4, wide));
           }
-          albedo = mix(albedo, casing, frame_box * (1.0 - pane) * show * close);
+          // Vertical structural pilasters between bays on tall blocks so no wall > 6 m is featureless.
+          if (tall_block) {
+            let fin = band(min(bay, 3.4 - bay), 0.0, 0.18, wide);
+            albedo = mix(albedo, albedo * 0.80 + vec3f(0.03), fin * close);
+          }
+          albedo = mix(albedo, casing, frame_box * (1.0 - pane) * close);
           let inset_pane = band(pane_up, size.z, size.y, wide) * band(bay + inset.x, 1.7, size.x, wide);
-          glass = min(pane, inset_pane) * (1.0 - 0.85 * mullion) * show;
-          albedo *= 1.0 - 0.65 * (pane * show - glass);
-          // Roller shades stop at different heights in each upstairs room.
-          let room = vec2i(floor(vec2f(u / select(3.4, pitch, street),y / floors))) + i32(in.wall.w*9000.);
-          let blind = chance(mixed(room,735u));
-          let cloth = smoothstep(2.9 - 1.9*blind - wide,2.9 - 1.9*blind + wide,pane_up);
-          let detail = 1. - smoothstep(0.3,1.,wide);
-          furnishing = vec3f(0.48,0.43,0.35) * cloth * detail;
-          warm_glow = (1. - smoothstep(0.08,0.3,frame.sun.y)) * detail *
-                      step(0.69,chance(mixed(room,736u))) * (0.55 - 0.34*cloth);
-          let sill = band(up, size.z - size.y - 0.09, 0.09, wide) * band(bay, 1.7, size.x + 0.18, wide);
-          albedo *= 1.0 + 0.42 * sill * show * top * close;
-          if (street) {
-            // Snow lies along every sill, deeper at one end than at the other, and the wall is wet under it.
-            let heap = 0.055 + 0.05 * chance(mixed(room, 744u)) + 0.02 * (bay - 1.7);
-            let lies = band(up, size.z - size.y + heap - 0.02, heap, wide) * band(bay, 1.7, size.x + 0.14, wide) * top * land.look.w * min(1., 0.16 / wide);
-            albedo = mix(albedo, SNOW * 0.92, lies);
-            glass *= 1. - lies;
+          glass = min(pane, inset_pane) * (1.0 - 0.85 * mullion);
+          albedo *= 1.0 - 0.66 * (pane - glass);
+          // Upstairs rooms: each window gets its own lamp (most dark, warmer/cooler/brighter/dimmer, occasional blue TV),
+          // cheap 1-plane back wall + ceiling lamp, half-down blind/curtains, and occasional windowsill plant.
+          let room = vec2i(floor(vec2f(u / pitch, y / floors))) + i32(in.wall.w * 9000.0) + i32(n.x * 17.0);
+          let rh = mixed(room, 736u);
+          let r_lit = hash_f(rh, 0u);
+          let r_lamp = hash_f(rh, 8u);
+          let r_bright = 0.34 + 0.96 * hash_f(rh, 16u);
+          let blind = chance(mixed(room, 735u));
+          let cur_kind = chance(mixed(room, 737u));
+          let detail = 1.0 - smoothstep(0.28, 0.95, wide);
+          let lit_ev = (1.0 - smoothstep(0.04, 0.22, frame.sun.y)) * step(0.68, r_lit) * r_bright;
+          let is_tv = r_lamp >= 0.85;
+          if (r_lamp < 0.34) {
+            lamp = vec3f(1.48, 0.72, 0.22); // warm amber table lamp
+          } else if (r_lamp < 0.64) {
+            lamp = vec3f(1.26, 0.92, 0.48); // soft tungsten
+          } else if (r_lamp < 0.85) {
+            lamp = vec3f(0.84, 0.98, 1.16); // cool kitchen/office lamp
+          } else {
+            lamp = vec3f(0.24, 0.56, 1.38); // television's blue glow
           }
+          if (glass > 0.01 && detail > 0.001) {
+            let win_p = vec2f(bay - 1.7, pane_up - size.z);
+            // Cheap parallax back wall (1.6 m inside) + ceiling pendant lamp / TV wash (0 texture reads).
+            var room_c = vec3f(0.06, 0.065, 0.07);
+            var room_g = 0.45;
+            if (wide < 0.36) {
+              let back_p = win_p + ray * 1.60;
+              let wall_tint = select(vec3f(0.26, 0.23, 0.19), vec3f(0.19, 0.22, 0.24), cur_kind > 0.5);
+              let corner_ao = 1.0 - 0.52 * smoothstep(0.45, 1.35, length(back_p / vec2f(1.15, 0.95)));
+              let ceil_d = length((back_p - vec2f(0.0, size.y * 0.74)) / vec2f(0.22, 0.14));
+              let ceil_lamp = (1.0 - smoothstep(0.5, 1.1 + wide * 3.0, ceil_d)) * select(1.0, 0.0, is_tv);
+              let cone = exp(-dot((back_p - vec2f(0.0, size.y * 0.35)) / vec2f(1.05, 1.25), (back_p - vec2f(0.0, size.y * 0.35)) / vec2f(1.05, 1.25)));
+              let tv_wash = exp(-dot((back_p - vec2f(0.35 * (blind - 0.5), -0.25)) / vec2f(0.85, 0.75), (back_p - vec2f(0.35 * (blind - 0.5), -0.25)) / vec2f(0.85, 0.75)));
+              // Subtle dark furniture/headboard silhouette along lower room wall.
+              let furn_sil = step(back_p.y, -size.y * 0.35 + 0.22 * blind) * band(back_p.x, (blind - 0.5) * 0.7, 0.48, wide);
+              room_c = wall_tint * corner_ao * (1.0 - 0.65 * furn_sil);
+              room_g = select(0.32 + 0.62 * cone + 1.35 * ceil_lamp, 0.22 + 0.95 * tv_wash, is_tv) * (1.0 - 0.55 * furn_sil);
+            }
+            // Half-down roller blind (~45%), parted side curtains (~30%), or open glass (~25%).
+            let cloth_p = win_p + ray * 0.22;
+            var cloth = 0.0;
+            var cloth_c = vec3f(0.34, 0.31, 0.26);
+            var blind_trans = 0.28;
+            if (cur_kind < 0.46) {
+              let drop_y = size.y * (0.15 + 0.65 * blind) - size.y * 0.20;
+              cloth = smoothstep(drop_y - wide, drop_y + wide, cloth_p.y);
+              let slats = 0.86 + 0.14 * band(fract(cloth_p.y / 0.055) * 0.055, 0.027, 0.012, wide);
+              cloth_c = mix(vec3f(0.38, 0.35, 0.30), vec3f(0.28, 0.27, 0.25), step(0.5, blind)) * slats;
+              blind_trans = 0.34;
+            } else if (cur_kind < 0.76) {
+              let fold = 0.76 + 0.24 * sin(cloth_p.x * 24.0 + blind * 6.0);
+              cloth = smoothstep(-wide, wide, abs(cloth_p.x) - size.x * (0.38 + 0.38 * blind));
+              cloth_c = mix(vec3f(0.24, 0.16, 0.12), vec3f(0.22, 0.26, 0.28), step(0.5, blind)) * fold;
+              blind_trans = 0.16;
+            }
+            // Occasional potted plant sitting on the inner windowsill (only when close).
+            var plant_m = 0.0;
+            var plant_c = vec3f(0.08, 0.16, 0.06);
+            if (wide < 0.14 && fract(r_bright * 7.3) < 0.24) {
+              let px = cloth_p.x - select(-0.42, 0.42, blind > 0.5) * size.x;
+              let py = cloth_p.y + size.y;
+              let pot = band(px, 0.0, 0.085, wide) * band(py, 0.09, 0.09, wide);
+              let foliage = 1.0 - smoothstep(0.11, 0.16 + wide, length(vec2f(px * 0.85, (py - 0.27) * 1.1)));
+              plant_m = clamp(pot + foliage, 0.0, 1.0) * (1.0 - cloth * 0.8);
+              plant_c = mix(vec3f(0.28, 0.12, 0.06), vec3f(0.07, 0.18, 0.06), foliage);
+            }
+            let day_dim = mix(1.0, 0.42, 1.0 - evening());
+            furnishing = mix(room_c, cloth_c, cloth) * day_dim * detail;
+            furnishing = mix(furnishing, plant_c * day_dim, plant_m * detail);
+            warm_glow = lit_ev * detail * room_g * mix(1.0, blind_trans, cloth) * (1.0 - 0.85 * plant_m);
+          }
+          let sill = band(up, size.z - size.y - 0.09, 0.09, wide) * band(bay, 1.7, size.x + 0.18, wide);
+          albedo *= 1.0 + 0.42 * sill * top * close;
+          if (street) {
+            // Snow lies along every sill, and dark water stains streak beneath its corners.
+            let heap = 0.055 + 0.05 * chance(mixed(room, 744u)) + 0.02 * (bay - 1.7);
+            let lies = band(up, size.z - size.y + heap - 0.02, heap, wide) * band(bay, 1.7, size.x + 0.14, wide) * top * land.look.w * min(1.0, 0.16 / wide);
+            albedo = mix(albedo, SNOW * 0.92, lies);
+            glass *= 1.0 - lies;
+            let s_drip = band(abs(abs(bay - 1.7) - size.x), 0.0, 0.12, wide) * smoothstep(size.z - size.y - 0.72, size.z - size.y - 0.12, up) * step(up, size.z - size.y - 0.08) * top;
+            albedo *= 1.0 - 0.26 * s_drip * close;
+            // Occasional window air-conditioner box seated on the sill (~15% of upper windows).
+            if (wide < 0.20 && hash_f(rh, 24u) < 0.15 && top > 0.5) {
+              let ac_x = select(1.7 - size.x + 0.32, 1.7 + size.x - 0.32, blind > 0.5);
+              let ac_y = size.z - size.y + 0.20;
+              let ac_box = band(bay, ac_x, 0.28, wide) * band(up, ac_y, 0.19, wide);
+              let ac_grill = band(bay, ac_x, 0.22, wide) * band(up, ac_y, 0.13, wide);
+              let ac_slat = band(fract(up / 0.045) * 0.045, 0.022, 0.012, wide);
+              let ac_sh = band(bay, ac_x + 0.05, 0.30, wide) * band(up, ac_y - 0.24, 0.06, wide);
+              albedo *= 1.0 - 0.40 * ac_sh * close;
+              albedo = mix(albedo, vec3f(0.44, 0.45, 0.44), ac_box * close);
+              albedo = mix(albedo, vec3f(0.14, 0.15, 0.16) * (0.72 + 0.50 * ac_slat), ac_grill * close);
+              glass *= 1.0 - ac_box * close;
+            }
+          }
+          }
+          // Exterior wrought-iron fire escape (balcony landings, pickets & zig-zag stairs) on ~30% of multi-storey blocks.
+          if (!PACIFIC && !stair_tower && in.wall.y >= 9.5 && y >= 3.55 && y <= in.wall.y - 1.0 && wide < 0.24) {
+            let fe_h = mixed(vec2i(i32(in.wall.w * 9000.0), i32(face_side * 19.0)), 751u);
+            if (hash_f(fe_h, 0u) < 0.32 && in.wall.x >= 7.0) {
+              let fe_u = mix(2.2, in.wall.x - 2.2, hash_f(fe_h, 8u));
+              let dx_fe = u - fe_u;
+              let fe_w = 1.65;
+              let in_fe = band(dx_fe, 0.0, fe_w, wide);
+              if (in_fe > 0.01) {
+                let fe_fade = 1.0 - smoothstep(0.12, 0.24, wide);
+                let deck = band(up, 0.62, 0.065, wide) * in_fe;
+                let rail_top = band(up, 1.54, 0.04, wide) * in_fe;
+                let picket = band(fract(dx_fe / 0.22) * 0.22, 0.11, 0.02, wide) * band(up, 1.08, 0.46, wide) * in_fe;
+                let floor_n = floor(y / floors);
+                let dir_s = select(-1.0, 1.0, fract(floor_n * 0.5) < 0.25);
+                let stair_y = 0.62 + ((dx_fe * dir_s + fe_w) / (2.0 * fe_w)) * floors;
+                let stair = band(up, stair_y, 0.065, wide) * in_fe;
+                let iron = clamp(deck + rail_top + picket * 0.85 + stair, 0.0, 1.0) * fe_fade;
+                let sh_deck = band(up, 0.48, 0.08, wide) * band(dx_fe - 0.12, 0.0, fe_w, wide);
+                albedo *= 1.0 - 0.35 * sh_deck * fe_fade;
+                albedo = mix(albedo, vec3f(0.038, 0.042, 0.046), iron);
+                glass *= 1.0 - iron;
+              }
+            }
+          }
+        }
+        // Keep window panes optically flat so brick/siding/steel wall normal relief never ripples glass reflections.
+        if (glass > 0.001) {
+          n = normalize(mix(n, wall_n, glass));
+        }
+        // Vertical rainwater downpipe + cast shadow + straps near the edge of each commercial unit.
+        if (street && !tall_block && in.wall.x >= 5.5) {
+          let pipe_u = select(0.24, in.wall.x - 0.24, front.own.x > 0.5);
+          let pipe = band(u, pipe_u, 0.048, wide) * step(0.18, y) * step(y, in.wall.y - 0.22);
+          let p_sh = band(u, pipe_u + 0.09, 0.055, wide) * step(0.18, y) * step(y, in.wall.y - 0.22);
+          let strap = band(fract(y / 1.75) * 1.75, 0.0, 0.03, wide) * band(u, pipe_u, 0.07, wide);
+          albedo *= 1.0 - 0.42 * p_sh * close;
+          albedo = mix(albedo, vec3f(0.32, 0.34, 0.35), pipe * close);
+          albedo = mix(albedo, vec3f(0.10, 0.11, 0.12), strap * close);
         }
         if (PACIFIC && in.wall.x < 3. && in.wall.y > 6.) {
           glass = band(fract(y/2.8)*2.8,1.4,1.1,wide)*band(u,in.wall.x*0.5,in.wall.x*0.5-0.1,wide);
         }
+      }
       }
     } else if (in.build == CAR) {
       // Wheels, arches, bumpers, headlights and taillights.
@@ -877,14 +2152,7 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
           let core = 1.0 - smoothstep(0.024, 0.052 + wide * 0.45, d_bulb);
           let halo = exp(-dot(vec2f(cell_u, below - sag) / 0.16, vec2f(cell_u, below - sag) / 0.16));
           let edge_cut = smoothstep(0.10, 0.28, u) * smoothstep(0.10, 0.28, in.wall.x - u);
-          var palette = array(
-            vec3f(1.45, 0.92, 0.28),
-            vec3f(1.35, 0.16, 0.12),
-            vec3f(0.18, 1.10, 0.28),
-            vec3f(0.24, 0.58, 1.45),
-            vec3f(1.40, 0.52, 0.12),
-          );
-          let bulb_c = palette[u32(max(idx, 0) + i32(in.wall.w * 50.0)) % 5u];
+          let bulb_c = eaves_bulb(u32(max(idx, 0) + i32(in.wall.w * 50.0)));
           eaves_glow += bulb_c * (core * 1.9 + halo * 0.16) * eaves_dusk * dist_fade * edge_cut;
         }
       }
@@ -1141,10 +2409,10 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
     glass *= fade;
     // Windows too small to draw are still dark, and still shine.
     if (in.build == TOWER) { glass = mix(tower_glass(in.wall.w), glass, fade); }
-    if (in.build == BLOCK) { albedo *= mix(0.66, 1.0, fade); glass = max(glass, 0.26 * evening() * (1.0 - fade)); }
+    if (in.build == BLOCK || in.build == SHOP_BOARDED) { albedo *= mix(0.66, 1.0, fade); glass = max(glass, 0.26 * evening() * (1.0 - fade)); }
   } else if (in.build == TOWER) {
     glass = tower_glass(in.wall.w);
-  } else if (in.build == BLOCK) {
+  } else if (in.build == BLOCK || in.build == SHOP_BOARDED) {
     albedo *= 0.66;
     glass = 0.26 * evening();
   }
@@ -1190,7 +2458,7 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
       albedo = mix(albedo,vec3f(0.09),max(rail,bars*band(fract(in.at.y/3.4)*3.4,0.6,0.45,wide)));
     }
   }
-  if (!roof && (in.build == BLOCK || in.build == TOWER)) {
+  if (!roof && (in.build == BLOCK || in.build == SHOP_BOARDED || in.build == TOWER)) {
     // A projecting coping, its dark underside and the shadow down the wall.
     let below = in.wall.y - in.at.y;
     let coping = band(below, 0.18, 0.18, wide);
@@ -1207,6 +2475,12 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
     direct = mix(direct, 1.0, snow);
     glass *= 1.0 - band(below, 0.28, 0.28, wide);
   }
+  // Snow resting on top of close commercial attachments (awnings, signboards, canopies, parapet caps, roof plant & props).
+  if (roof && land.look.w > 0.0 && in.build >= AWNING && in.build <= CANOPY) {
+    let no_snow = in.build == SHOP_PROP && (in.extra == 6u || in.extra == 7u || in.extra == 9u);
+    let keep_snow = select(select(0.94, 0.55, in.build == SHOP_PROP && in.extra == 3u), 0.0, no_snow);
+    albedo = snowed(albedo, n.y, keep_snow);
+  }
   // Seen edge on under the eaves, a hand's breadth or two deep.
   if (!roof && land.look.w > 0.0 && (in.build == HOUSE || in.build == TRAILER)) {
     var lip = band(in.at.y, in.wall.y + 0.10, 0.24, wide) * step(in.at.y, in.wall.y + 0.35);
@@ -1222,24 +2496,43 @@ fn works_wall(at: vec2f, size: vec2f, ends: vec2f, metal: vec3f, seed: i32, wide
   color += albedo * lamplight * vec3f(1.35, 0.88, 0.38);
   color += eaves_glow;
   if (glass > 0.0) {
-    // Coated glass on a tower throws back much more of the sky than a window does.
-    let coat = select(0.05, 0.24, in.build == TOWER);
-    let bright = window_sky(n,v,sun,coat,in.at.xy,i32(in.wall.w * 9000.0),wide);
-    var lamp = vec3f(1.35, 0.88, 0.38);
-    if ((in.build == TOWER || in.build == BLOCK) && in.at.y > 4.2 && evening() > 0.0) {
+    // Coated glass on a tower throws back much more of the sky than a shop window does.
+    // Upstairs block windows show sky and the silhouette of the building opposite more than the room by day.
+    let is_shop_win = in.build == BLOCK && in.at.y < 3.6 && in.wall.y <= 15.5;
+    let is_upstairs = (in.build == BLOCK || in.build == SHOP_BOARDED) && in.at.y >= 3.55;
+    let day = 1.0 - evening();
+    let base_coat = select(select(0.05, 0.03, is_shop_win), 0.24, in.build == TOWER);
+    let coat = select(base_coat, mix(0.06, 0.22, day), is_upstairs);
+    var bright = window_sky(n,v,sun,coat,in.at.xy,i32(in.wall.w * 9000.0),wide) * select(1.0, 0.68, is_shop_win);
+    if (is_upstairs && !FAR) {
+      // Reflected roofline & dark facade of the building across the street below the reflected horizon.
+      let refl = reflect(v, n);
+      let opp_roof = 0.06 + 0.10 * sin(in.at.x * 0.17 + in.wall.w * 19.0) + 0.05 * step(0.5, fract(in.at.x * 0.06 + in.wall.w * 7.0));
+      let opp = 1.0 - smoothstep(opp_roof - 0.03, opp_roof + 0.03, refl.y);
+      let opp_win = band(fract(refl.y * 16.0), 0.5, 0.22, 0.08) * band(fract((in.at.x * 0.18 + refl.x * 2.5)), 0.5, 0.25, 0.08);
+      let opp_col = mix(vec3f(0.11, 0.105, 0.10), vec3f(0.24, 0.26, 0.30), opp_win * 0.55) * sky_light(vec3f(0.0, 1.0, 0.0));
+      let glancing = coat + (0.78 - coat) * pow(1.0 - max(-dot(n, v), 0.0), 5.0);
+      bright = mix(bright, opp_col * glancing * 1.15, opp * (0.45 + 0.45 * day));
+    }
+    if ((in.build == TOWER || (in.build == BLOCK && (PACIFIC || wide >= 0.9))) && in.at.y > 4.2 && evening() > 0.0) {
       // Rooms with somebody in. Far off, where one cannot be told from the next, all share the light of those.
       let tall = select(3.4, 3.7, in.build == TOWER);
       // A room is as wide as its windows are apart.
-      var across = array(3.0, 2.3, 4.6, 3.3, 3.0, 3.0, 4.5);
-      let broad = select(3.4, across[tower_sort(in.wall.w)], in.build == TOWER);
+      let broad = select(3.4, tower_room_width(tower_sort(in.wall.w)), in.build == TOWER);
       let room = mixed(vec2i(floor(vec2f(in.at.x / broad, in.at.y / tall))) + i32(in.wall.w * 9000.0) + i32(n.x * 40.0), 733u);
-      let one = step(chance(room), 0.34) * (0.45 + 0.55 * chance(room >> 3u));
-      warm_glow = evening() * 0.42 * mix(one, 0.25, smoothstep(0.9, 3.2, wide));
-      lamp = mix(vec3f(1.35, 0.80, 0.31), vec3f(1.05, 0.95, 0.72), step(0.72, chance(room >> 5u)));
+      let one = step(chance(room), 0.28) * (0.35 + 0.75 * chance(room >> 3u));
+      warm_glow = evening() * 0.42 * mix(one, 0.20, smoothstep(0.9, 3.2, wide));
+      let r_t = chance(room >> 5u);
+      lamp = select(mix(vec3f(1.40, 0.76, 0.26), vec3f(0.92, 0.98, 1.12), step(0.66, r_t)), vec3f(0.28, 0.56, 1.28), r_t > 0.88);
       // The pyramid is dark glass, with a light at its point.
       if (PACIFIC && in.n.y > 0.1) { warm_glow = evening() * 1.6 * smoothstep(0.90, 0.94, in.at.y / in.wall.y); }
     }
-    let interior = window_room(n,furnishing,lamp,warm_glow);
+    var interior = window_room(n,furnishing,lamp,warm_glow);
+    if (SHOP && is_shop_win && wide < 0.18) {
+      // Illuminate shop shelves, counters & merchandise with warm indoor lamplight instead of washing them out at dusk.
+      let lit_room = (vec3f(0.018, 0.022, 0.026) + furnishing) * (sky_light(n) * 0.95 + lamp * warm_glow * 1.95) + lamp * warm_glow * 0.12;
+      interior = mix(lit_room, interior, smoothstep(0.10, 0.18, wide));
+    }
     color = mix(color, interior * reveal + bright, glass * 0.92);
   }
   if (PACIFIC && in.wall.w >= 36.) { color += albedo * 0.7 * evening(); }

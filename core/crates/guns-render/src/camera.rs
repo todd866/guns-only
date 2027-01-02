@@ -61,6 +61,10 @@ pub struct FrameUniforms {
     pub stops: [[f32; 4]; 2],
     pub floods: [[f32;4];5],
     pub lamp_turns: [[f32; 4]; 2],
+    /// Fire glows relative to the eye: xyz position, w power in kW (0 when inactive).
+    pub fires: [[f32; 4]; 4],
+    /// The light they throw, as `life::blaze::hearth` gets it ready.
+    pub hearths: [[f32; 4]; 4],
 }
 
 impl Camera {
@@ -113,6 +117,8 @@ impl Camera {
             stops: [[0.0; 4]; 2],
             floods: [[0.;4];5],
             lamp_turns: [[0.0; 4]; 2],
+            fires: [[0.0; 4]; 4],
+            hearths: [[0.0; 4]; 4],
         }
     }
 }

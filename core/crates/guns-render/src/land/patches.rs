@@ -2,8 +2,9 @@
 //! eye it is followed down to 30 m between points, and each step out doubles that.
 
 use guns_core::V3;
-use guns_world::{FAR_HALF, Ground, NEAR_HALF, NEAR_SPACING};
+use guns_world::{FAR_HALF, Ground, NEAR_HALF, NEAR_NODES, NEAR_SPACING};
 
+use super::plants::Soil;
 use crate::Camera;
 
 /// Level 8 is the whole map in one square.
@@ -29,6 +30,96 @@ pub enum Tier {
 pub const NEAR_ENDS: f64 = 1_100.0;
 pub const MIDDLE_ENDS: f64 = 9_000.0;
 
+/// Patches to a side of the near square, at the finest level.
+const SIDE: usize = NEAR_NODES / CELLS;
+/// The tide and its ice thin out to nothing at 12 m, and the snow and rock of the mountains begin at 610 m. Coarser copies
+/// stray a little from the true height.
+const TIDE: f64 = 12.5;
+const MOUNTAINS: f64 = 605.0;
+/// A share of water, of 255, that the shader shows as dry land: it needs nearly half, and from far off this much is not seen.
+const DAMP: u8 = 28;
+/// An open bed of gravel, of 255, from which the shader may make a river. It does from 102.
+const BED: i32 = 76;
+
+/// A patch in view.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub tier: Tier,
+    /// Nothing is there that only some places have: see [`plain`].
+    pub plain: bool,
+    pub patch: Patch,
+}
+
+impl Seen {
+    /// Which of the ground's programs draws it: one without and one with the rare things near by and further out, and one for
+    /// all that is far away.
+    pub fn program(&self) -> usize {
+        match (self.tier, self.plain) {
+            (Tier::Near, true) => 0,
+            (Tier::Near, false) => 1,
+            (Tier::Middle, true) => 2,
+            (Tier::Middle, false) => 3,
+            (Tier::Far, _) => 4,
+        }
+    }
+}
+
+/// Whether nothing but plain country lies in each patch of the near square, for the patches of each level from the finest: none
+/// of what ground.wgsl leaves out where it is `PLAIN`. `rare` holds the corners of what only some places have.
+fn plain(ground: &Ground, soil: &Soil, rare: &[[f64; 4]]) -> Vec<Vec<bool>> {
+    let kinds = &soil.kinds;
+    let across = kinds.len().isqrt();
+    let each = across / SIDE;
+    if each == 0 { return Vec::new(); }
+    let covered = soil.cover.len().isqrt();
+    // Whether the tide may come to this node. The shader blends this with its neighbours.
+    let wet = |column: usize, row: usize| {
+        let near = |v: usize, side: usize| (v.saturating_sub(2) * side / NEAR_NODES)..=((v + 2).min(NEAR_NODES - 1) * side / NEAR_NODES);
+        near(row, covered).any(|j| near(column, covered).any(|i| {
+            let [_, _, water, bare] = soil.cover[j * covered + i];
+            let [ice, mud, town, _] = kinds[j * across / covered * across + i * across / covered];
+            water > DAMP || i32::from(bare) - i32::from(ice) - i32::from(mud) - i32::from(town) > BED
+        }))
+    };
+    let size = CELLS as f64 * NEAR_SPACING;
+    let mut iced = vec![false; SIDE * SIDE];
+    guns_world::work::rows(&mut iced, SIDE, |row, out| {
+        for (column, o) in out.iter_mut().enumerate() {
+            *o = (row * each..(row + 1) * each).any(|j| kinds[j * across + column * each..][..each].iter().any(|k| k[0] > 0));
+        }
+    });
+    // The shader asks how much ice is about in a copy a sixteenth as fine, and blends its neighbours.
+    let about = (24.0 / each as f64).ceil() as usize;
+    let step = ground.map().height_step;
+    let [low, high] = [TIDE, MOUNTAINS].map(|h| (h / step) as u16);
+    let mut first = vec![false; SIDE * SIDE];
+    guns_world::work::rows(&mut first, SIDE, |row, out| {
+        for (column, o) in out.iter_mut().enumerate() {
+            // The rim of the near square is blended with the far map.
+            if row.min(column) == 0 || row.max(column) == SIDE - 1 { continue; }
+            let around = |v: usize| v.saturating_sub(about)..=(v + about).min(SIDE - 1);
+            if around(row).any(|j| around(column).any(|i| iced[j * SIDE + i])) { continue; }
+            let [x, z] = [column, row].map(|v| v as f64 * size - NEAR_HALF);
+            if rare.iter().any(|[x0, z0, x1, z1]| *x1 > x && *x0 < x + size && *z1 > z && *z0 < z + size) { continue; }
+            *o = (row * CELLS..=(row + 1) * CELLS).all(|j| {
+                let first = column * CELLS;
+                ground.near[j * NEAR_NODES + first..][..=CELLS].iter().enumerate().all(|(i, h)| *h <= high && (*h > low || !wet(first + i, j)))
+            });
+        }
+    });
+    let mut levels = vec![first];
+    while levels.len() < 5 {
+        let n = SIDE >> (levels.len() - 1);
+        let a = &levels[levels.len() - 1];
+        let next = (0..n * n / 4).map(|k| {
+            let (x, y) = (k % (n / 2) * 2, k / (n / 2) * 2);
+            a[y * n + x] && a[y * n + x + 1] && a[(y + 1) * n + x] && a[(y + 1) * n + x + 1]
+        }).collect();
+        levels.push(next);
+    }
+    levels
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Patch {
@@ -50,12 +141,14 @@ struct Box3 {
 /// The lowest and highest ground in every square of the tree.
 pub struct Squares {
     levels: Vec<Vec<[f32; 2]>>,
+    /// Which patches of the near square are plain country, by level.
+    plain: Vec<Vec<bool>>,
     /// Each level is fine enough out to this many times the distance between its points.
     fineness: f64,
 }
 
 impl Squares {
-    pub fn new(ground: &Ground, fineness: f64) -> Squares {
+    pub fn new(ground: &Ground, soil: &Soil, rare: &[[f64; 4]], fineness: f64) -> Squares {
         let mut first = vec![[0f32; 2]; BLOCKS * BLOCKS];
         guns_world::work::rows(&mut first, BLOCKS, |row, out| {
             for (column, o) in out.iter_mut().enumerate() {
@@ -78,11 +171,11 @@ impl Squares {
                 .collect();
             levels.push(next);
         }
-        Squares { levels, fineness }
+        Squares { levels, plain: plain(ground, soil, rare), fineness }
     }
 
-    /// Patches in view, sorted so that each tier is together and the nearest come first.
-    pub fn in_view(&self, camera: &Camera, aspect: f64) -> Vec<(Tier, Patch)> {
+    /// Patches in view, the nearest first.
+    pub fn in_view(&self, camera: &Camera, aspect: f64) -> Vec<Seen> {
         let mut walk = Walk { squares: self, view: View::new(camera, aspect), out: Vec::with_capacity(256) };
         walk.visit(LEVELS - 1, 0, 0);
         walk.out.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -91,7 +184,14 @@ impl Squares {
             d if d < MIDDLE_ENDS => Tier::Middle,
             _ => Tier::Far,
         };
-        walk.out.into_iter().map(|(d, p)| (tier(d), p)).collect()
+        walk.out.into_iter().map(|(d, plain, patch)| Seen { tier: tier(d), plain, patch }).collect()
+    }
+
+    /// Whether the patch of this level that holds the node `at` is plain country. Nodes count from the near square's corner.
+    pub(super) fn is_plain(&self, level: usize, at: [usize; 2]) -> bool {
+        let side = SIDE >> level;
+        let [column, row] = at.map(|v| v / CELLS);
+        column < side && row < side && self.plain.get(level).is_some_and(|p| p[row * side + column])
     }
 
     /// Metres from the eye within which a level is fine enough.
@@ -152,7 +252,7 @@ impl View {
 struct Walk<'a> {
     squares: &'a Squares,
     view: View,
-    out: Vec<(f64, Patch)>,
+    out: Vec<(f64, bool, Patch)>,
 }
 
 impl Walk<'_> {
@@ -194,8 +294,11 @@ impl Walk<'_> {
         let first = if level < 4 { ((FAR_HALF - NEAR_HALF) / spacing) as usize } else { 0 };
         let inner = if level == 0 { 0.0 } else { self.squares.reach(level - 1) };
         let settle = if level == LEVELS - 1 { [1e9, 2e9] } else { [0.70, 0.97].map(|k| (inner + (self.squares.reach(level) - inner) * k) as f32) };
+        let near = ((FAR_HALF - NEAR_HALF) / spacing) as usize;
+        let plain = i.min(j) >= near && self.squares.is_plain(level, [i - near, j - near]);
         self.out.push((
             self.view.distance(&b),
+            plain,
             Patch {
                 corner: [(low.x - self.view.eye.x) as f32, (low.z - self.view.eye.z) as f32],
                 spacing: spacing as f32,
@@ -239,7 +342,7 @@ mod tests {
     use guns_core::{Quat, units::deg, v3};
 
     fn flat(fineness: f64) -> Squares {
-        Squares { fineness, levels: (0..LEVELS).map(|l| vec![[100.0, 300.0]; (BLOCKS >> l) * (BLOCKS >> l)]).collect() }
+        Squares { fineness, plain: Vec::new(), levels: (0..LEVELS).map(|l| vec![[100.0, 300.0]; (BLOCKS >> l) * (BLOCKS >> l)]).collect() }
     }
 
     /// Every bit of ground in front of the camera is covered once.
@@ -257,7 +360,7 @@ mod tests {
                     continue;
                 }
                 let (x, z) = ((p.x - camera.eye.x) as f32, (p.z - camera.eye.z) as f32);
-                let over = patches.iter().filter(|(_, q)| {
+                let over = patches.iter().map(|s| &s.patch).filter(|q| {
                     let size = q.spacing * CELLS as f32;
                     (q.corner[0]..q.corner[0] + size).contains(&x) && (q.corner[1]..q.corner[1] + size).contains(&z)
                 });

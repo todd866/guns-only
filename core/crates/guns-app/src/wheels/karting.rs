@@ -62,20 +62,22 @@ fn catmull(p0: [f64; 2], p1: [f64; 2], p2: [f64; 2], p3: [f64; 2], t: f64) -> [f
 
 impl Circuit {
     pub fn survey() -> Circuit {
-        let n = WAYPOINTS.len();
+        Self::from_waypoints(&WAYPOINTS, |[a, r]| on_the_apron([30. + 0.64 * a, 0.9 * r]))
+    }
+
+    pub(super) fn from_waypoints(waypoints: &[[f64; 2]], map: impl Fn([f64; 2]) -> [f64; 2]) -> Circuit {
+        let n = waypoints.len();
         let mut raw = Vec::with_capacity(n * 18);
         for i in 0..n {
-            let p0 = WAYPOINTS[(i + n - 1) % n];
-            let p1 = WAYPOINTS[i];
-            let p2 = WAYPOINTS[(i + 1) % n];
-            let p3 = WAYPOINTS[(i + 2) % n];
+            let p0 = waypoints[(i + n - 1) % n];
+            let p1 = waypoints[i];
+            let p2 = waypoints[(i + 1) % n];
+            let p3 = waypoints[(i + 2) % n];
             let seg = dist2(p1, p2);
             let steps = (seg / 2.2).ceil().max(6.0) as usize;
             for k in 0..steps {
                 let t = k as f64 / steps as f64;
-                // Keep the northern row of aircraft stands clear.
-                let [a,r] = catmull(p0, p1, p2, p3, t);
-                raw.push(on_the_apron([30.+0.64*a,0.9*r]));
+                raw.push(map(catmull(p0, p1, p2, p3, t)));
             }
         }
         let m = raw.len();
@@ -174,9 +176,13 @@ impl Circuit {
         }
         (best_s, best_off)
     }
-    pub fn lane(&self, d: f64, side: f64) -> ([f64;2],f64) {
-        let ([x,z],h) = self.at(GRID+d);
-        ([x+side*cos(h),z-side*sin(h)],h)
+    pub(super) fn offset_at(&self, s: f64, side: f64) -> ([f64; 2], f64) {
+        let ([x, z], h) = self.at(s);
+        ([x + side * cos(h), z - side * sin(h)], h)
+    }
+
+    pub fn lane(&self, d: f64, side: f64) -> ([f64; 2], f64) {
+        self.offset_at(GRID + d, side)
     }
 }
 
@@ -459,7 +465,7 @@ use super::strip::{GREEN,SHOWN};
 pub(super) const RECORD: usize = 254;
 pub(super) const ID: &str = "apron-karts";
 
-fn pace(gap:f64) -> f64 { (gap*0.024).clamp(-1.,1.) }
+pub(super) fn pace(gap: f64) -> f64 { (gap * 0.024).clamp(-1., 1.) }
 
 struct Race {
     ticks: u32,
@@ -481,7 +487,7 @@ struct Rival {
 }
 
 impl Circuit {
-    fn delta(&self,d:f64) -> f64 { self.wrap(d+self.length*0.5)-self.length*0.5 }
+    pub(super) fn delta(&self, d: f64) -> f64 { self.wrap(d + self.length * 0.5) - self.length * 0.5 }
 
     pub fn driver(&self,start:f64,side:f64,fast:f64) -> Guest {
         self.line(start,fast,|_| side)

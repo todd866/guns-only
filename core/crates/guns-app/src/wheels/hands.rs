@@ -299,6 +299,11 @@ impl Hands {
         };
     }
 
+    /// Read-only snapshot `(throttle, steer_request, handbrake)` for active derby mechanics.
+    pub(super) fn derby_inputs(&self) -> (f64, f64, bool) {
+        (self.lever.max(0.0), self.wants, self.handbrake)
+    }
+
     /// Which way the wheel is asked to turn, -1 to 1.
     pub(super) fn turning(&self) -> f64 {
         self.wants

@@ -55,6 +55,7 @@ fn snap(stage: &mut Stage, home: &Home, land: &Terrain, camera: Camera, size: (u
     stage.clouds(&scene.weather);
     let pic = Picture {
         bodies: home.bodies(),
+        traffic_motion: Vec::new(),
         puffs: home.puffs(camera.eye, land),
         wakes: home.wakes(),
         wash: Vec::new(),
@@ -205,6 +206,7 @@ fn cost(size: (u32, u32)) {
     stage.clouds(&scene.weather);
     let pic = Picture {
         bodies: home.bodies(),
+        traffic_motion: Vec::new(),
         puffs: home.puffs(camera.eye, &land),
         wakes: home.wakes(),
         wash: Vec::new(),

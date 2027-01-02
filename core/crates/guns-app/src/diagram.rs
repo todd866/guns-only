@@ -1141,6 +1141,7 @@ mod tests {
             ("own", hud::own_rows(Device::Pad)),
             ("helicopter", words::in_helicopter(Device::Pad)),
             ("tandem", words::in_tandem(Device::Pad)),
+            ("raid", words::in_raid(Device::Pad)),
             ("crew", words::in_crew(Device::Pad)),
             ("bush", words::in_bush(Device::Pad)),
             ("drone", words::drone(Device::Pad)),

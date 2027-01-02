@@ -35,7 +35,7 @@ pub(super) fn wgsl() -> String {
       let d = length(p - line * t) + ragged;
       mask = max(mask, 1.0 - smoothstep({:.1}, {half:.1}, d));
     }}
-  }}", half - 3.0).unwrap();
+  }}", half - 7.0).unwrap();
     }
     source.push_str("  return mask;\n}\n");
     source

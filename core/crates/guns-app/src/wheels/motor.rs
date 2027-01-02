@@ -145,3 +145,4 @@ fn rally_shifts_at_the_tyres_regardless_of_picture_rate() {
     assert!(car.speed().abs() < 0.1);
 }
 pub static PLOUGHS: Box = Box { gears: &[4.,8.,14.,22.3], idle: 10., most: 39. };
+pub static FIRE_ENGINES: Box = Box { gears: &[5.0, 10.0, 16.5, 22.5, 28.5], idle: 10.5, most: 42.0 };

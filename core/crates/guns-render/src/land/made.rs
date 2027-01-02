@@ -54,6 +54,8 @@ enum Look {
     WindrowBack = 79,
     /// Cleared residential driveway: packed snow with two wheel tracks in winter, bare gravel in summer.
     Driveway = 95,
+    /// Ploughed drone-race loop: dark packed snow/dirt/ice in winter, bare earth with grass edges in summer.
+    DerbyTrack = 111,
     Forecourt = 127,
 }
 
@@ -90,10 +92,14 @@ pub struct Strip {
 const BANKS: usize = 3;
 /// Residential driveways (near-only, <= 280 m).
 const DRIVES: usize = 4;
-const LAYERS: usize = 5;
+/// The middles of paved roads: under their sheets, and drawn before the ground to keep it from being worked out there.
+const BEDS: usize = 5;
+const LAYERS: usize = 6;
 const DRIVES_SEEN: f64 = 280.0;
+/// Beyond this a road is a few pixels high.
+const BEDS_SEEN: f64 = 500.0;
 
-/// The layers of one square, as ranges of indices: three of sheets, [`BANKS`], and [`DRIVES`].
+/// The layers of one square, as ranges of indices: three of sheets, [`BANKS`], [`DRIVES`] and [`BEDS`].
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Square {
@@ -149,6 +155,7 @@ pub struct Made {
     /// What this frame draws: indices, and in which square.
     draws: Vec<(Range<u32>, u32)>,
     banks: Vec<(Range<u32>, u32)>,
+    beds: Vec<(Range<u32>, u32)>,
 }
 
 /// One layer of one square on its way: where its points are, the points, and the triangles between them.
@@ -253,15 +260,30 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
     for d in drives {
         drive_mouths.entry(d.way).or_default().push((d.road_along, d.road_side));
     }
+    let mut kerb_bays: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
+    if *ground.map() == guns_world::maps::ALASKA {
+        guns_life::streets::kerb_cars(roads, towns, |w, d, offset, _, _| {
+            let side = offset.signum();
+            let blocks_drive = drive_mouths
+                .get(&w)
+                .is_some_and(|list| list.iter().any(|&(along, s)| s == side && (along - d).abs() < 5.2));
+            if !blocks_drive {
+                kerb_bays.entry(w).or_default().push((d, side));
+            }
+        });
+    }
     for (w, way) in roads.ways.iter().enumerate().filter(|(_, w)| !w.tunnel) {
         let mouths = drive_mouths.get(&w).map_or(&[][..], Vec::as_slice);
-        lay_way(&mut sheets, ground, roads, w, way, &aprons, mouths);
+        let bays = kerb_bays.get(&w).map_or(&[][..], Vec::as_slice);
+        lay_way(&mut sheets, ground, roads, towns, w, way, &aprons, mouths);
         if *ground.map() == guns_world::maps::ALASKA && !roads::PLOUGH_WAYS.contains(&w) {
-            lay_banks(&mut sheets, ground, roads, towns, w, way, mouths);
+            lay_banks(&mut sheets, ground, roads, towns, w, mouths, bays);
         }
     }
     if *ground.map() == guns_world::maps::ALASKA {
         lay_driveways(&mut sheets, ground, drives);
+        lay_shop_walkways(&mut sheets, ground, roads, towns);
+        lay_derby(&mut sheets, ground);
     }
     for s in &towns.strips {
         lay_strip(&mut sheets, ground, s.from, s.to, s.width * 0.5, if s.gravel { Look::GravelStrip } else { Look::GrassStrip });
@@ -336,6 +358,7 @@ impl Made {
             runways: map.runways.iter().filter(|r| r.paving == Paving::Paved).copied().collect(),
             draws: Vec::new(),
             banks: Vec::new(),
+            beds: Vec::new(),
         })
     }
 
@@ -346,6 +369,7 @@ impl Made {
         let big_roads = (15_000.0 + 25.0 * up).min(budget.big_roads as f64);
         self.draws.clear();
         self.banks.clear();
+        self.beds.clear();
         let mut near: Vec<(f64, usize)> = Vec::new();
         for (k, s) in self.squares.iter().enumerate().filter(|(_, s)| s.first[0] < s.last[LAYERS - 1]) {
             let radius = REACH.hypot(s.half_height as f64);
@@ -369,6 +393,12 @@ impl Made {
                 self.draws.push((range, *k as u32));
             }
         }
+        for (_, k) in near.iter().filter(|(away, _)| *away < BEDS_SEEN) {
+            let range = self.squares[*k].visible(BEDS, middles[*k], view, Some(BEDS_SEEN));
+            if !range.is_empty() {
+                self.beds.push((range, *k as u32));
+            }
+        }
         if winter {
             for (_, k) in near.iter().filter(|(away, _)| *away < BANKS_SEEN) {
                 let range = self.squares[*k].visible(BANKS, middles[*k], view, None);
@@ -379,10 +409,10 @@ impl Made {
         }
     }
 
-    pub(super) fn calls(&self) -> usize { self.draws.len() + self.banks.len() }
+    pub(super) fn calls(&self) -> usize { self.draws.len() + self.banks.len() + self.beds.len() }
 
     pub fn triangles(&self) -> u32 {
-        self.draws.iter().chain(&self.banks).map(|d| (d.0.end - d.0.start) / 3).sum()
+        self.draws.iter().chain(&self.banks).chain(&self.beds).map(|d| (d.0.end - d.0.start) / 3).sum()
     }
 
     pub fn strips(&self, eye: V3) -> Vec<Strip> {
@@ -418,6 +448,14 @@ impl Made {
     /// `origins` holds where the middle of each square lies from the eye.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, origins: &wgpu::Buffer) {
         self.draw_these(&self.draws, pass, origins);
+    }
+
+    pub fn has_beds(&self) -> bool {
+        !self.beds.is_empty()
+    }
+
+    pub fn draw_beds(&self, pass: &mut wgpu::RenderPass<'_>, origins: &wgpu::Buffer) {
+        self.draw_these(&self.beds, pass, origins);
     }
 
     pub fn has_banks(&self) -> bool {
@@ -457,7 +495,8 @@ const AGAIN: f64 = 7_200.0;
 /// The same for a pavement, whose points have more to say with the same bits.
 const AGAIN_ON_FOOT: f64 = 960.0;
 
-fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &Way, aprons: &[&Lot], mouths: &[(f64, f64)]) {
+#[allow(clippy::too_many_arguments)]
+fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns, w: usize, way: &Way, aprons: &[&Lot], mouths: &[(f64, f64)]) {
     let look = look_of(way);
     let half = way.width * 0.5;
     let [start,end] = roads.paint_limits(w);
@@ -468,8 +507,9 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
     let lies: Vec<Lie> = if way.bridge {
         sections.places.iter().map(|&c| roads.deck_section(w,c,ground)).collect()
     } else {
-        roads::way_bed(&sections.places, way, &|x,z| ground.height(x,z))
+        roads::way_bed(&sections, 0..sections.places.len(), way, &|x,z| ground.height(x,z))
     };
+    let joined = sections.beyond.map(|c| c.is_some());
     let mut cuts = cuts(sections, way.length, start, end, way.lanes);
     if look == Look::Taxiway {
         // No edge is painted, and there is no shoulder, where the paving goes on beyond it.
@@ -508,11 +548,13 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
         }
     }
     // Two ways that meet at a bend both end square: each goes on under the other, or bare ground shows in the wedge between.
+    // Where one road is only cut in two both ends are the same cut to the last bit, and there is no wedge. One laid on under the
+    // other there lies some centimetres above or below it on a hill, which puts a step in the paint.
     let (mut lapped, mut which) = (cuts.clone(), (0..cuts.len()).collect::<Vec<_>>());
     if !way.bridge && !way.tunnel && !matches!(way.kind, Kind::Rail | Kind::Taxiway) && cuts.len() >= 2 {
         let last = cuts.len() - 1;
         for (node, k, next) in [(way.to, last, last - 1), (way.from, 0, 1)] {
-            let more = lap(roads, w, node);
+            let more = if joined[usize::from(k != 0)] { 0.0 } else { lap(roads, w, node) };
             if more > 0.05 {
                 let c = cuts[k];
                 let out = unit([c.at[0] - cuts[next].at[0], c.at[1] - cuts[next].at[1]]);
@@ -529,8 +571,29 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
     if *ground.map()==guns_world::maps::ALASKA && roads::PLOUGH_WAYS.contains(&w) {
         for c in &mut lapped { c.lanes |= 128; }
     }
-    ribbon(sheets, &lapped, |k, hand| lies[which[k]].high[usize::from(hand>0.)], half, look, layer);
     let coast = *ground.map() == guns_world::maps::PACIFIC;
+    // Downtown kerbed streets draw real 3D sidewalks in layer 2; trim the carriageway ribbon to the kerb face
+    // so pavement pixels are only shaded once (one layer, no buried 2D sidewalk strip underneath).
+    let trimmed_downtown = !coast
+        && *ground.map() == guns_world::maps::ALASKA
+        && !way.bridge
+        && !way.tunnel
+        && way.kind == Kind::Street
+        && half >= 3.25
+        && cuts.len() >= 2
+        && super::neighbourhood::DOWNTOWN_CORE.holds(cuts[cuts.len() / 2].at);
+    let (road_half, road_look) = if trimmed_downtown {
+        let [inner, _, _] = guns_life::streets::pavement(way.kind, half, false, true);
+        (inner, Look::Drive)
+    } else {
+        (half, look)
+    };
+    ribbon(sheets, &lapped, |k, hand| lies[which[k]].high[usize::from(hand>0.)], road_half, road_look, layer);
+    // Sand blows far in over the service roads of the coast, and a bridge has no ground under it.
+    let whole = matches!(look, Look::TwoWay | Look::OneWay | Look::Street) || look == Look::Drive && !coast;
+    if whole && !way.bridge && !way.tunnel && half >= 2.0 && !(*ground.map() == guns_world::maps::ALASKA && roads::PLOUGH_WAYS.contains(&w)) {
+        bed(sheets, &cuts, &lies, road_half);
+    }
     if coast && !way.bridge && !way.tunnel && !way.one_way && end-start >= 6.
         && matches!(way.kind, Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street)
         && matches!(way.surface, Surface::Asphalt | Surface::Concrete)
@@ -557,7 +620,7 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
             .any(|&id| roads.ways[id as usize].kind == Kind::Street) && way.length < 150. }
             else { super::neighbourhood::in_neighbourhood(cuts[cuts.len() / 2].at) })
     {
-        lay_kerbs(sheets, roads, w, way, &cuts, &lies, half, coast, mouths);
+        lay_kerbs(sheets, roads, towns, w, way, &cuts, &lies, half, coast, mouths);
     }
 }
 
@@ -647,7 +710,7 @@ fn pacific_kerbs_clear_both_pickups_and_meet_the_bays() {
         let bay = way.width*0.5-way.lane_spacing() >= 4.7;
         if seen[usize::from(bay)] { continue; }
         let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
-        lay_way(&mut sheets, &ground, &roads, id, way, &[], &[]);
+        lay_way(&mut sheets, &ground, &roads, &Towns::default(), id, way, &[], &[]);
         let mut hands = [false;2];
         for layer in sheets.iter().flatten() {
             for (i,p) in layer.points.iter().enumerate() {
@@ -667,7 +730,7 @@ fn pacific_kerbs_clear_both_pickups_and_meet_the_bays() {
 /// Continuous sloped 3D concrete kerbs and sidewalks along an urban street, following the exact road height
 /// at every cut so hills and bends never stair-step.
 #[allow(clippy::too_many_arguments)]
-fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cut], lies: &[Lie], half: f64, coast: bool, mouths: &[(f64, f64)]) {
+fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, towns: &Towns, w: usize, way: &Way, cuts: &[Cut], lies: &[Lie], half: f64, coast: bool, mouths: &[(f64, f64)]) {
     let downtown = !coast && super::neighbourhood::DOWNTOWN_CORE.holds(cuts[cuts.len() / 2].at);
     let (mut cuts, mut highs) = (cuts.to_vec(), lies.iter().map(|l| l.high).collect::<Vec<_>>());
     let on = [way.from, way.to].map(|n| if downtown && way.from != way.to { carries_on(roads, w, n) } else { None });
@@ -763,7 +826,27 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
                         ys.insert(i,mix(ys[i-1],ys[i]));
                     }
                 }
-                let slice = &run;
+                let shop_behind = |c: &Cut| {
+                    if coast {
+                        return false;
+                    }
+                    [outer + 1.5, outer + 4.0, outer + 6.5].iter().any(|&d| {
+                        let p = [c.at[0] + c.side[0] * d * hand, c.at[1] + c.side[1] * d * hand];
+                        towns.over(p, 0.8).any(|b| {
+                            matches!(b.build, guns_world::towns::Build::Block | guns_world::towns::Build::Tower)
+                                && b.length >= 6.5
+                                && b.width >= 4.5
+                        })
+                    })
+                };
+                let mut sw_run = run.clone();
+                let mut cleared = Vec::with_capacity(sw_run.len());
+                for c in &mut sw_run {
+                    let is_shop = shop_behind(c);
+                    c.plain = is_shop;
+                    cleared.push(is_shop);
+                }
+                let slice = &sw_run;
                 let flush = [run_start == 0 && level[0], run_end == cuts.len() && level[1]];
                 let rise = |k:usize| {
                     let from = if flush[0] { f64::MAX } else { slice[k].along-slice[0].along };
@@ -771,7 +854,7 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
                     if ramped { (distance/2.).clamp(0.,1.) } else { 1. }
                 };
                 let kept: Vec<usize> = if downtown || !mouths.is_empty() {
-                    // Leave out what lies on a straight line between its neighbours, but for the ramps.
+                    // Leave out what lies on a straight line between its neighbours, but for the ramps and shop transitions.
                     kept_of(slice, &|last, to| rise(last) == 1. && rise(to) == 1. && (last + 1..to).all(|m| {
                         let t = (slice[m].along - slice[last].along) / (slice[to].along - slice[last].along).max(1e-6);
                         let near = |a: f64, b: f64, c: f64, slack: f64| (a + (b - a) * t - c).abs() < slack;
@@ -782,15 +865,28 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
                 };
                 // 1. Vertical 16 cm curb face facing the roadway.
                 let says = |k: usize, far: bool| Some(Pavement { far, up: rise(k) >= 1., wide: downtown });
-                rails_of(sheets, slice, &kept, Look::KerbFace, 2, |k| [[inner * hand, ys[k]], [inner * hand, ys[k] + kerb_h*rise(k)]], |k, _| says(k, false));
-                // 2. Raised poured-concrete sidewalk top.
+                rails_of(sheets, &run, &kept, Look::KerbFace, 2, |k| [[inner * hand, ys[k]], [inner * hand, ys[k] + kerb_h*rise(k)]], |k, _| says(k, false));
+                // 2. Raised poured-concrete sidewalk top (plain bit clears snow spill along shopfront runs).
                 rails_of(sheets, slice, &kept, Look::Sidewalk, 2, |k| {
                     let a = [inner * hand, ys[k] + kerb_h*rise(k)];
                     let b = [outer * hand, ys[k] + kerb_h*rise(k)];
                     if side == 0 { [a, b] } else { [b, a] }
                 }, |k, index| says(k, index != side));
-                // 3. Outer curb drop tucking cleanly into the lawn so it never floats on slopes.
-                rails_of(sheets, slice, &kept, Look::KerbFace, 2, |k| [[outer * hand, ys[k] + kerb_drop*rise(k)], [outer * hand, ys[k] + kerb_h*rise(k)]], |k, _| says(k, true));
+                // 3. Outer curb drop only where yards/snow border the sidewalk (never a snow wall in front of a shop apron).
+                let mut o_start = 0;
+                while o_start < kept.len() {
+                    while o_start < kept.len() && cleared[kept[o_start]] {
+                        o_start += 1;
+                    }
+                    let mut o_end = o_start;
+                    while o_end < kept.len() && !cleared[kept[o_end]] {
+                        o_end += 1;
+                    }
+                    if o_end >= o_start + 2 {
+                        rails_of(sheets, &run, &kept[o_start..o_end], Look::KerbFace, 2, |k| [[outer * hand, ys[k] + kerb_drop*rise(k)], [outer * hand, ys[k] + kerb_h*rise(k)]], |k, _| says(k, true));
+                    }
+                    o_start = o_end + 1;
+                }
             }
             run_start = run_end + 1;
         }
@@ -874,7 +970,8 @@ fn windrows_run_in_drifts_and_leave_the_lane_clear() {
 /// The snow that the plough leaves along both edges of a paved road: a low ridge, open where another way, a yard or a
 /// building comes to the edge, and unbroken on the far side from a turning. It is only drawn. (judgement: the heights
 /// and widths)
-fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns, w: usize, way: &Way, mouths: &[(f64, f64)]) {
+fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns, w: usize, mouths: &[(f64, f64)], kerb_bays: &[(f64, f64)]) {
+    let way = &roads.ways[w];
     if !ploughed(way) {
         return;
     }
@@ -897,8 +994,16 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
             }
         }
     }
+    for &(along, _) in kerb_bays {
+        for d in [-3.8, 3.8] {
+            let m = (along + d).clamp(0.0, way.length);
+            if m > 0.2 && m < way.length - 0.2 {
+                marks.push(m);
+            }
+        }
+    }
     let sections = roads.way_cuts(w, &marks);
-    let lies = roads::way_bed(&sections.places, way, &|x, z| ground.height(x, z));
+    let lies = roads::way_bed(&sections, 0..sections.places.len(), way, &|x, z| ground.height(x, z));
     let all = cuts(sections, way.length, start, end, 0);
     let fast = fast_kind(way);
     // Every so many metres, and wherever the road bends or the ground does.
@@ -909,7 +1014,10 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
     // A cut, which way is across it, and where the snowbank of either side stands.
     type Station = (Cut, [f64; 2], [Option<[f64; 2]>; 2]);
     let mut stations: Vec<Station> = Vec::new();
-    let near_mouth = |along: f64| mouths.iter().any(|&(m, _)| (along - m).abs() < 3.0);
+    let near_mouth = |along: f64| {
+        mouths.iter().any(|&(m, _)| (along - m).abs() < 3.0)
+            || kerb_bays.iter().any(|&(m, _)| (along - m).abs() < 4.2)
+    };
     for k in 1..all.len() {
         let (a, b) = (&all[k - 1], &all[k]);
         let steps = ((b.along - a.along) / every).ceil().max(1.0) as usize;
@@ -934,8 +1042,9 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
         let out_at = |c: &Cut, out: f64| [c.at[0] + c.side[0] * out * hand, c.at[1] + c.side[1] * out * hand];
         let open: Vec<bool> = cuts.iter().map(|c| {
             let p = out_at(c, half + 0.8);
-            // Break the road bank wherever a cleared house driveway meets this edge.
+            // Break the road bank wherever a cleared house driveway or kerb-parked car meets this edge.
             mouths.iter().any(|&(along, s)| s == hand && (c.along - along).abs() < 2.4)
+            || kerb_bays.iter().any(|&(along, s)| s == hand && (c.along - along).abs() < 3.6)
             // Downtown it is carted away in the night, and the pavements are shovelled.
             || super::neighbourhood::DOWNTOWN_CORE.holds(c.at) || roads.near(p, 14.0).into_iter().any(|o| {
                     let other = &roads.ways[o];
@@ -949,6 +1058,7 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
                 })
                 || towns.over(p, 1.0).next().is_some()
                 || guns_world::access::FUEL_STOPS.iter().any(|f| { let q = f.local(p); q[0].hypot(q[1]) < 30.0 })
+                || guns_world::derby::SITE.near_driveway_mouth(p)
         }).collect();
         // One run of snow after another, each falling away to nothing at its ends.
         let mut from = 0;
@@ -975,17 +1085,10 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
                 let mouth_at = |idx: usize| mouths.iter().any(|&(along, s)| s == hand && (cuts[idx].along - along).abs() < 2.6);
                 let start_mouth = from > 0 && mouth_at(from - 1);
                 let end_mouth = to < cuts.len() && mouth_at(to);
-                if start_mouth {
-                    let road = stations[from].1[edge];
-                    feet[0][1][1] = road + 0.02;
-                } else if from != 0 || !joined[0] {
+                if start_mouth || from != 0 || !joined[0] {
                     round_end(&mut run, &mut feet, true);
                 }
-                if end_mouth {
-                    let last = feet.len() - 1;
-                    let road = stations[to - 1].1[edge];
-                    feet[last][1][1] = road + 0.02;
-                } else if to != cuts.len() || !joined[1] {
+                if end_mouth || to != cuts.len() || !joined[1] {
                     round_end(&mut run, &mut feet, false);
                 }
                 let kept: Vec<usize> = (0..run.len()).collect();
@@ -1072,6 +1175,36 @@ fn ribbon(sheets: &mut Sheets, cuts: &[Cut], height: impl Fn(usize, f64) -> f64,
     };
     let kept = kept_of(cuts, &fits);
     rails(sheets, cuts, &kept, look, layer, |k| [[-half, ends[k][0]], [half, ends[k][1]]]);
+}
+
+/// What lies under the middle of a road: see [`BEDS`]. Only between junctions, where nothing crosses it and its sheet hides all
+/// that is under it. As [`ribbon`], so that one runs along the other.
+fn bed(sheets: &mut Sheets, cuts: &[Cut], lies: &[Lie], half: f64) {
+    let near = |a: f64, b: f64, t: f64, c: f64, slack: f64| (a + (b - a) * t - c).abs() < slack;
+    for open in cuts.iter().zip(lies).collect::<Vec<_>>().split(|(c, _)| c.plain || c.on_apron).filter(|o| o.len() >= 2) {
+        let fits = |last: usize, to: usize| {
+            let ((a, from), (b, until)) = (open[last], open[to]);
+            (last + 1..to).all(|m| {
+                let (c, lie) = open[m];
+                let t = (c.along - a.along) / (b.along - a.along).max(1e-6);
+                (0..2).all(|e| near(from.high[e], until.high[e], t, lie.high[e], SLACK) && near(a.at[e], b.at[e], t, c.at[e], 0.05))
+            })
+        };
+        let along: Vec<Cut> = open.iter().map(|(c, _)| **c).collect();
+        for pair in kept_of(&along, &fits).windows(2) {
+            let [a, b] = [open[pair[0]], open[pair[1]]];
+            let sheet = &mut sheets[square_of([0, 1].map(|e| (a.0.at[e] + b.0.at[e]) * 0.5))][BEDS];
+            let first = sheet.points.len() as u32;
+            for (cut, lie) in [a, b] {
+                for (hand, e) in [(-1.0, 0), (1.0, 1)] {
+                    let mut point = Point::new(0.0, cut.side.map(|v| v * hand), half, 0);
+                    point.at[3] = ((lie.high[1 - e] - lie.high[e]) / (2.0 * half) * 4096.0).round() as i16;
+                    sheet.point([cut.at[0], lie.high[e] + LIFT, cut.at[1]], point);
+                }
+            }
+            sheet.order.extend([first, first + 2, first + 1, first + 1, first + 2, first + 3]);
+        }
+    }
 }
 
 /// Which cuts are drawn: `fits` says whether all the cuts between two of them lie on a straight line from one to the other.
@@ -1170,9 +1303,11 @@ fn rails_of(sheets: &mut Sheets, cuts: &[Cut], kept: &[usize], look: Look, layer
                 if look & 15 == Look::Bank as u8 {
                     point.at[3] = bank_fade(edges, index);
                 }
-                // How far up the snow this rail runs: nothing at its foot, 256 along the top.
+                // How far up the snow this rail runs: nothing at its foot, 256 along the top. Where a bank draws in to its
+                // end the top comes down with it, or all its lumps are squeezed into the point and it frays like a rope.
                 if look & 127 == Look::Windrow as u8 || look & 127 == Look::WindrowBack as u8 {
-                    point.at[3] = if (index == 1) == (look & 127 == Look::Windrow as u8) { 256 } else { 0 };
+                    let whole = ((edges[1][0] - edges[0][0]).abs() / 0.34).min(1.0);
+                    point.at[3] = if (index == 1) == (look & 127 == Look::Windrow as u8) { (256.0 * whole) as i16 } else { 0 };
                 }
                 if let Some(pavement) = says(k, index) {
                     point.at[3] = pavement.packed(c.along - turn);
@@ -1353,13 +1488,11 @@ fn lay_driveways(sheets: &mut Sheets, ground: &Ground, drives: &[super::driveway
             continue;
         }
         let span = b_end - b_start;
-        let fracs = [0.0, (0.9 / span).min(0.25), (1.0 - 0.9 / span).max(0.75), 1.0];
-        let kept = [0usize, 1, 2, 3];
+        let b_steps = (span / 4.5).ceil().max(2.0) as usize;
         for hand in [-1.0_f64, 1.0] {
-            let run: Vec<Cut> = fracs
-                .iter()
-                .map(|&f| {
-                    let along = b_start + span * f;
+            let mut run: Vec<Cut> = (0..=b_steps)
+                .map(|k| {
+                    let along = b_start + span * (k as f64 / b_steps as f64);
                     Cut {
                         at: [d.from[0] + dir[0] * along, d.from[1] + dir[1] * along],
                         along,
@@ -1370,25 +1503,508 @@ fn lay_driveways(sheets: &mut Sheets, ground: &Ground, drives: &[super::driveway
                     }
                 })
                 .collect();
-            let feet: Vec<[[f64; 2]; 3]> = run
+            let mut feet: Vec<[[f64; 2]; 3]> = run
                 .iter()
-                .enumerate()
-                .map(|(k, c)| {
-                    let [h0, _, _] = windrow_profile(c.at, [side[0] * hand, side[1] * hand], false);
-                    let high = if k == 0 || k == 3 { 0.02 } else { (0.18 + 0.24 * h0).min(0.36) };
-                    let foot = d.half_width - 0.08;
-                    let top = foot + 0.36;
-                    let toe = top + 0.58;
+                .map(|c| {
+                    let [h0, cr0, ap0] = windrow_profile(c.at, [side[0] * hand, side[1] * hand], false);
+                    let high = (0.16 + 0.24 * h0).min(0.36);
+                    let foot = d.half_width - 0.12 + 0.10 * (cr0 - 0.85).clamp(-0.6, 0.6);
+                    let top = foot + (0.28 + 0.16 * cr0).clamp(0.24, 0.48);
+                    let toe = top + (0.40 + 0.22 * ap0).clamp(0.38, 0.72);
                     let edge_h = ground.height(c.at[0] + side[0] * foot * hand, c.at[1] + side[1] * foot * hand);
                     let toe_h = ground.height(c.at[0] + side[0] * toe * hand, c.at[1] + side[1] * toe * hand);
                     [[foot, edge_h - 0.04], [top, edge_h + high], [toe, toe_h.min(edge_h + high) - 0.10]]
                 })
                 .collect();
+            round_mound_end(&mut run, &mut feet, true);
+            round_mound_end(&mut run, &mut feet, false);
+            let kept: Vec<usize> = (0..run.len()).collect();
             let line = |k: usize, e: usize| [feet[k][e][0] * hand, feet[k][e][1]];
             rails(sheets, &run, &kept, Look::Windrow, BANKS, |k| [line(k, 0), line(k, 1)]);
             rails(sheets, &run, &kept, Look::WindrowBack, BANKS, |k| [line(k, 1), line(k, 2)]);
         }
     }
+}
+
+/// Compact rounded snow-mound nose (2 extra stations) for short kerb ridges and driveway banks:
+/// tapers cleanly to a rounded point in plan and elevation with zero straight ends at half the triangles.
+fn round_mound_end(run: &mut Vec<Cut>, feet: &mut Vec<[[f64; 2]; 3]>, start: bool) {
+    let last = run.len() - 1;
+    let (end, next) = if start { (0, 1) } else { (last, last - 1) };
+    let (a, b) = (run[end], run[next]);
+    let (front, back) = (feet[end], feet[next]);
+    let span = (b.along - a.along).abs().max(1e-4);
+    let reach = 1.2_f64.min(0.45 * span);
+    for (distance, rise) in [(0.0, 0.0), (0.35, 0.78), (1.0, 1.0)] {
+        let t = distance * reach / span;
+        let mix = |x: f64, y: f64| x + t * (y - x);
+        let pair = |x: [f64; 2], y: [f64; 2]| [mix(x[0], y[0]), mix(x[1], y[1])];
+        let cut = Cut { along: mix(a.along, b.along), at: pair(a.at, b.at), side: pair(a.side, b.side), ..a };
+        let mut section = [0, 1, 2].map(|i| pair(front[i], back[i]));
+        let (base, high) = (section[0][1], section[1][1] - section[0][1]);
+        let middle = [0, 1].map(|i| 0.5 * (section[0][i] + section[2][i]));
+        let wide = (1.0 - (1.0 - distance) * (1.0 - distance)).sqrt();
+        for foot in [0, 2] {
+            section[foot] = [0, 1].map(|i| middle[i] + wide * (section[foot][i] - middle[i]));
+        }
+        section[1] = [middle[0] + wide * (section[1][0] - middle[0]), middle[1] + wide * (base - middle[1]) + rise * high];
+        section[2][1] = section[2][1].min(section[1][1] - 0.10 * wide);
+        if distance == 0.0 {
+            feet[end] = section;
+        } else {
+            let index = if start { run.len() - last } else { last };
+            run.insert(index, cut);
+            feet.insert(index, section);
+        }
+    }
+}
+
+/// Lay a low, uneven, organically rounded snow ridge along `[seg_a, seg_b]` with no straight edges anywhere.
+/// `out_dir` points outward from the shop toward the kerb/lot; `road_side = [-out_dir[0], -out_dir[1]]` so negative offsets move along `out_dir`.
+#[allow(clippy::too_many_arguments)]
+fn lay_organic_mound(
+    sheets: &mut Sheets,
+    origin_at: impl Fn(f64) -> [f64; 2],
+    seg_a: f64,
+    seg_b: f64,
+    out_dir: [f64; 2],
+    road_side: [f64; 2],
+    base_y: impl Fn([f64; 2]) -> f64,
+    max_high: f64,
+    max_wide: f64,
+) {
+    let span = seg_b - seg_a;
+    if span < 1.8 {
+        return;
+    }
+    let steps = (span / 2.6).ceil().max(2.0) as usize;
+    let mut run: Vec<Cut> = (0..=steps)
+        .map(|k| {
+            let a = seg_a + span * (k as f64 / steps as f64);
+            Cut { at: origin_at(a), along: a - seg_a, side: road_side, plain: false, on_apron: false, lanes: 0 }
+        })
+        .collect();
+    let mut feet: Vec<[[f64; 2]; 3]> = run
+        .iter()
+        .map(|cut| {
+            let [h0, cr0, ap0] = windrow_profile(cut.at, out_dir, false);
+            let wob = (cr0 - 0.90).clamp(-0.45, 0.45);
+            let high = (0.11 + 0.22 * h0).clamp(0.11, max_high);
+            let foot_off = 0.08 * wob;
+            let crest_w = (max_wide * (0.34 + 0.14 * cr0)).clamp(0.18, max_wide * 0.55);
+            let toe_w = (max_wide * (0.68 + 0.28 * ap0)).clamp(crest_w + 0.22, max_wide);
+            let p_foot = [cut.at[0] + out_dir[0] * foot_off, cut.at[1] + out_dir[1] * foot_off];
+            let p_toe = [cut.at[0] + out_dir[0] * (foot_off + toe_w), cut.at[1] + out_dir[1] * (foot_off + toe_w)];
+            let y_foot = base_y(p_foot);
+            let y_toe = base_y(p_toe);
+            [
+                [-foot_off, y_foot - 0.02],
+                [-(foot_off + crest_w), y_foot + high],
+                [-(foot_off + toe_w), y_toe.min(y_foot + high) - 0.05],
+            ]
+        })
+        .collect();
+    round_mound_end(&mut run, &mut feet, true);
+    round_mound_end(&mut run, &mut feet, false);
+    let kept: Vec<usize> = (0..run.len()).collect();
+    rails(sheets, &run, &kept, Look::Windrow, BANKS, |k| [feet[k][0], feet[k][1]]);
+    rails(sheets, &run, &kept, Look::WindrowBack, BANKS, |k| [feet[k][1], feet[k][2]]);
+}
+
+/// Cleared concrete shopfront aprons from pavement/sidewalk to wall (in BOTH downtown and suburban strips,
+/// flush with the pavement and non-overlapping with kerbed sidewalks), plus low uneven kerb-side snow ridges
+/// with wide clear openings opposite every shop door.
+fn lay_shop_walkways(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns) {
+    use guns_world::towns::Build;
+    let h_fn = |x: f64, z: f64| ground.height(x, z);
+    let morton = |p: [f64; 2]| -> u64 {
+        let mut x = ((p[0] + 100_000.0) / 240.0).floor().max(0.0) as u64;
+        let mut z = ((p[1] + 100_000.0) / 240.0).floor().max(0.0) as u64;
+        x = (x | (x << 16)) & 0x0000_FFFF_0000_FFFF;
+        x = (x | (x << 8)) & 0x00FF_00FF_00FF_00FF;
+        x = (x | (x << 4)) & 0x0F0F_0F0F_0F0F_0F0F;
+        x = (x | (x << 2)) & 0x3333_3333_3333_3333;
+        x = (x | (x << 1)) & 0x5555_5555_5555_5555;
+        z = (z | (z << 16)) & 0x0000_FFFF_0000_FFFF;
+        z = (z | (z << 8)) & 0x00FF_00FF_00FF_00FF;
+        z = (z | (z << 4)) & 0x0F0F_0F0F_0F0F_0F0F;
+        z = (z | (z << 2)) & 0x3333_3333_3333_3333;
+        z = (z | (z << 1)) & 0x5555_5555_5555_5555;
+        x | (z << 1)
+    };
+    let mut shops: Vec<&guns_world::towns::Building> = towns
+        .buildings
+        .iter()
+        .filter(|b| {
+            b.build == Build::Block
+                && b.height <= 15.5
+                && b.length >= 6.5
+                && b.width >= 4.5
+                && b.width <= 48.0
+        })
+        .collect();
+    shops.sort_unstable_by_key(|b| morton(b.at.map(f64::from)));
+
+    // Find the sidewalk outer-edge distance beyond road edge for the nearest urban kerbed street, if any.
+    let kerbed_sidewalk_out = |p: [f64; 2]| -> Option<(f64, f64)> {
+        if !super::neighbourhood::in_neighbourhood(p) {
+            return None;
+        }
+        let downtown = super::neighbourhood::DOWNTOWN_CORE.holds(p);
+        roads
+            .near(p, 20.0)
+            .into_iter()
+            .filter_map(|id| {
+                let w = &roads.ways[id];
+                if w.tunnel || w.bridge || !matches!(w.kind, Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street) {
+                    return None;
+                }
+                let half = w.width * 0.5;
+                let clear = roads.away(id, p) - half;
+                let [_, outer, _] = guns_life::streets::pavement(w.kind, half, false, downtown);
+                Some((clear, (outer - half).max(0.0)))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .filter(|(clear, _)| *clear <= 12.5)
+    };
+
+    let lay_apron = |sheets: &mut Sheets, at_uv: &dyn Fn(f64, f64) -> [f64; 2], out_dir: [f64; 2], road_side: [f64; 2], len: f64, in_off: f64, out_off: f64| {
+        let width = out_off - in_off;
+        if width < 0.25 {
+            return;
+        }
+        let half_len = len * 0.5;
+        let steps = (len / 5.5).ceil().max(1.0) as usize;
+        let mid_out = 0.5 * (in_off + out_off);
+        let half_w = ((width * 0.5) * 4.0).ceil() * 0.25;
+        let walk_cuts: Vec<Cut> = (0..=steps)
+            .map(|k| {
+                let t = k as f64 / steps as f64;
+                let along = -half_len + t * len;
+                Cut { at: at_uv(along, mid_out), along: t * len, side: road_side, plain: true, on_apron: false, lanes: 0 }
+            })
+            .collect();
+        let kept: Vec<usize> = (0..walk_cuts.len()).collect();
+        let sq = square_of(at_uv(0.0, mid_out));
+        let walk_layer = if !sheets[sq][2].order.is_empty() {
+            2
+        } else if !sheets[sq][1].order.is_empty() {
+            1
+        } else {
+            0
+        };
+        rails_of(
+            sheets,
+            &walk_cuts,
+            &kept,
+            Look::Sidewalk,
+            walk_layer,
+            |k| {
+                let inner_p = [walk_cuts[k].at[0] - out_dir[0] * half_w, walk_cuts[k].at[1] - out_dir[1] * half_w];
+                let outer_p = [walk_cuts[k].at[0] + out_dir[0] * half_w, walk_cuts[k].at[1] + out_dir[1] * half_w];
+                [
+                    [-half_w, guns_world::towns::pavement_height(outer_p, &h_fn, roads) - LIFT],
+                    [half_w, guns_world::towns::pavement_height(inner_p, &h_fn, roads) - LIFT],
+                ]
+            },
+            |_k, idx| Some(Pavement { far: idx == 0, up: true, wide: true }),
+        );
+    };
+
+    // Precompute every shop's doorway corridor position into a 32 m hash grid so no neighbouring shop's kerb
+    // snow ridge ever spills across another shop's doorway.
+    let mut shop_plan = Vec::with_capacity(shops.len());
+    let mut door_cells: std::collections::HashMap<(i32, i32), Vec<[f64; 2]>> = std::collections::HashMap::new();
+    for b in shops {
+        let (oriented, doors) = super::towns::shop_doors(ground, roads, b);
+        let (s, c) = guns_core::math::sin_cos(f64::from(oriented.heading));
+        let [bx, bz] = oriented.at.map(f64::from);
+        let front_z = f64::from(oriented.width) * 0.5;
+        let out_dir = [-c, s];
+        for &d in &doors {
+            for step in [0.6_f64, 1.8] {
+                let p = [bx + s * d + out_dir[0] * (front_z + step), bz + c * d + out_dir[1] * (front_z + step)];
+                let cell = ((p[0] / 32.0).floor() as i32, (p[1] / 32.0).floor() as i32);
+                door_cells.entry(cell).or_default().push(p);
+            }
+        }
+        shop_plan.push((b, oriented, doors));
+    }
+    let blocks_any_door = |p: [f64; 2]| -> bool {
+        let cx = (p[0] / 32.0).floor() as i32;
+        let cz = (p[1] / 32.0).floor() as i32;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                if let Some(list) = door_cells.get(&(cx + dx, cz + dz))
+                    && list.iter().any(|q| guns_core::math::sq(p[0] - q[0]) + guns_core::math::sq(p[1] - q[1]) < 2.25)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+
+    for (b, oriented, doors) in shop_plan {
+        let (s, c) = guns_core::math::sin_cos(f64::from(oriented.heading));
+        let [bx, bz] = oriented.at.map(f64::from);
+        let front_z = f64::from(oriented.width) * 0.5;
+        let out_dir = [-c, s];
+        let along_dir = [s, c];
+        let road_side = [c, -s];
+        let at_uv = |along: f64, out: f64| [bx + along_dir[0] * along + out_dir[0] * out, bz + along_dir[1] * along + out_dir[1] * out];
+        let front_mid = at_uv(0.0, front_z);
+        let clear = super::towns::road_clearance(roads, front_mid);
+        if clear < 0.45 {
+            continue;
+        }
+        let kerbed = kerbed_sidewalk_out(front_mid);
+        let len = f64::from(oriented.length);
+        let half_len = len * 0.5;
+
+        // 1. Cleared concrete apron from the shop wall out to the sidewalk outer edge (zero overlap!) or 2.1 m walkway.
+        let ridge_out = if let Some((k_clear, sw_out)) = kerbed {
+            let gap = (k_clear - sw_out).min(10.0);
+            if gap > 0.10 {
+                lay_apron(sheets, &at_uv, out_dir, road_side, len, front_z - 0.15, front_z + gap + 0.15);
+            }
+            // Low kerb-side snow ridge sits right along the street kerb of the sidewalk when clear of traffic.
+            if k_clear >= 2.2 {
+                Some((front_z + (k_clear - 0.65).max(1.2), 0.28_f64, 0.64_f64))
+            } else {
+                None
+            }
+        } else if clear >= 2.0 {
+            let walk_w = 2.1_f64.min(clear - 0.5);
+            lay_apron(sheets, &at_uv, out_dir, road_side, len, front_z - 0.15, front_z + walk_w);
+            if clear >= walk_w + 1.25 {
+                Some((front_z + walk_w + 0.05, 0.30_f64, 0.88_f64))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // Also clear unobstructed corner side aprons where a shop's end wall faces a cross street.
+        if oriented.width >= 9.5 {
+            for side_sign in [-1.0_f64, 1.0] {
+                let side_x = side_sign * half_len;
+                let s_out = [along_dir[0] * side_sign, along_dir[1] * side_sign];
+                let s_along = [-out_dir[0] * side_sign, -out_dir[1] * side_sign];
+                let s_side = [-s_out[0], -s_out[1]];
+                let side_mid = [bx + s_out[0] * half_len, bz + s_out[1] * half_len];
+                let side_probe = [side_mid[0] + s_out[0] * 1.4, side_mid[1] + s_out[1] * 1.4];
+                let unobstructed = towns.over(side_probe, 0.35).all(|other| (other.at[0] - b.at[0]).abs() + (other.at[1] - b.at[1]).abs() < 0.1);
+                if unobstructed && let Some((s_clear, s_sw_out)) = kerbed_sidewalk_out(side_mid) {
+                    let s_gap = (s_clear - s_sw_out).min(10.0);
+                    if s_gap > 0.10 {
+                        let s_at = |a: f64, o: f64| [bx + s_along[0] * a + s_out[0] * o, bz + s_along[1] * a + s_out[1] * o];
+                        lay_apron(sheets, &s_at, s_out, s_side, f64::from(oriented.width), side_x.abs() - 0.15, side_x.abs() + s_gap + 0.15);
+                    }
+                }
+            }
+        }
+
+        // 2. Low uneven snow ridge by the kerb with a >= 2.9 m clean shoveled gap directly opposite every shop door.
+        let Some((r_out, max_h, max_w)) = ridge_out else {
+            continue;
+        };
+        if len < 7.5 {
+            continue;
+        }
+        let mut gaps: Vec<(f64, f64)> = doors.iter().map(|&d| (d - 1.45, d + 1.45)).collect();
+        gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut segs: Vec<(f64, f64)> = Vec::new();
+        let mut cur = -half_len + 0.45;
+        let lim = half_len - 0.45;
+        for (g0, g1) in gaps {
+            if g0 > cur + 1.9 {
+                segs.push((cur, g0.min(lim)));
+            }
+            cur = cur.max(g1);
+        }
+        if lim > cur + 1.9 {
+            segs.push((cur, lim));
+        }
+        for (seg_a, seg_b) in segs {
+            let mid = at_uv((seg_a + seg_b) * 0.5, r_out + max_w * 0.5);
+            if super::towns::road_clearance(roads, mid) < 0.35 || towns.over(mid, 0.35).next().is_some() {
+                continue;
+            }
+            let end_a = at_uv(seg_a, r_out + max_w * 0.5);
+            let end_b = at_uv(seg_b, r_out + max_w * 0.5);
+            if super::towns::road_clearance(roads, end_a) < 0.25 || super::towns::road_clearance(roads, end_b) < 0.25 {
+                continue;
+            }
+            let samples = ((seg_b - seg_a) / 1.2).ceil().max(2.0) as usize;
+            let clear_of_doors = (0..=samples).all(|k| {
+                let a = seg_a + (seg_b - seg_a) * (k as f64 / samples as f64);
+                !blocks_any_door(at_uv(a, r_out)) && !blocks_any_door(at_uv(a, r_out + max_w))
+            });
+            if !clear_of_doors {
+                continue;
+            }
+            lay_organic_mound(
+                sheets,
+                |a| at_uv(a, r_out),
+                seg_a,
+                seg_b,
+                out_dir,
+                road_side,
+                |p| guns_world::towns::pavement_height(p, &h_fn, roads) - LIFT,
+                max_h,
+                max_w,
+            );
+        }
+    }
+}
+
+/// Ploughed drone-race track loop on the Alaska property: flat across from edge to edge,
+/// earthen fill skirts where the graded bed sits above natural ground, low thrown-up snowbanks
+/// on both sides in winter, and a cleared driveway apron linking the yard to the highway.
+fn lay_derby(sheets: &mut Sheets, ground: &Ground) {
+    use guns_world::derby::{SITE, START_ALONG, bed_heights_on, driveway, loop_samples};
+    let (samples, grid_s, length) = loop_samples(SITE);
+    let m = samples.len();
+    if m < 4 {
+        return;
+    }
+    let ys = bed_heights_on(&samples, ground);
+    let shift = START_ALONG - grid_s;
+
+    // Close the loop back onto sample 0 with monotonic `along` so there is no seam near the start line.
+    let mut loop_cuts: Vec<Cut> = Vec::with_capacity(m + 1);
+    let mut loop_ys: Vec<f64> = Vec::with_capacity(m + 1);
+    let mut loop_hws: Vec<f64> = Vec::with_capacity(m + 1);
+    let mut loop_curv: Vec<f64> = Vec::with_capacity(m + 1);
+    let mut loop_d: Vec<f64> = Vec::with_capacity(m + 1);
+    for idx in 0..=m {
+        let i = idx % m;
+        let sp = samples[i];
+        let along = if idx == m { length } else { sp.along } + shift;
+        let d = (sp.along - grid_s).rem_euclid(length);
+        loop_cuts.push(Cut {
+            at: sp.at,
+            along: along.max(0.0),
+            side: sp.side,
+            plain: false,
+            on_apron: false,
+            lanes: 0,
+        });
+        loop_ys.push(ys[i]);
+        loop_hws.push(sp.half_width);
+        loop_curv.push(sp.curv);
+        loop_d.push(d);
+    }
+    let all_kept: Vec<usize> = (0..=m).collect();
+
+    // 1. Flat-across ploughed track surface (layer 1, drawn over any Bank skirts on layer 0).
+    rails(sheets, &loop_cuts, &all_kept, Look::DerbyTrack, 1, |k| {
+        let hw = loop_hws[k];
+        let y = loop_ys[k];
+        [[-hw, y], [hw, y]]
+    });
+
+    // 2. Shallow earthen fill skirts along both edges so the flat track meets natural terrain
+    //    without any floating lip in summer.
+    for side in 0..2 {
+        let hand = if side == 0 { 1.0_f64 } else { -1.0_f64 };
+        rails(sheets, &loop_cuts, &all_kept, Look::Bank, 0, |k| {
+            let c = &loop_cuts[k];
+            let hw = loop_hws[k];
+            let y = loop_ys[k];
+            let toe_out = hw + 2.6;
+            let tp = [c.at[0] + c.side[0] * toe_out * hand, c.at[1] + c.side[1] * toe_out * hand];
+            let toe_y = ground.height(tp[0], tp[1]).min(y) - 0.14;
+            let inner = [hw * hand, y - 0.02];
+            let outer = [toe_out * hand, toe_y];
+            if side == 0 { [inner, outer] } else { [outer, inner] }
+        });
+    }
+
+    // 3. Thrown-up ploughed snowbanks along both edges (winter only, in BANKS layer).
+    //    Open cleanly at the road-facing yard apron and at the two inside shortcut mouths.
+    for hand in [-1.0_f64, 1.0] {
+        let open: Vec<bool> = (0..=m)
+            .map(|k| {
+                let d = loop_d[k];
+                let [u, v] = SITE.local(loop_cuts[k].at);
+                // Keep the yard road-facing driveway and shed apron open on the road side (-v / hand < 0).
+                let yard_open = hand < 0.0 && (-40.0..=26.0).contains(&u) && v < 8.0;
+                // Keep the two inside shortcuts open on the inside (+side / hand > 0).
+                let pond_cut = hand > 0.0 && (98.0..=210.0).contains(&d);
+                let shed_cut = hand > 0.0 && (384.0..=476.0).contains(&d);
+                yard_open || pond_cut || shed_cut
+            })
+            .collect();
+        let mut from = 0;
+        while from <= m {
+            let to = (from..=m).find(|&k| open[k]).unwrap_or(m + 1);
+            if to >= from + 3 {
+                let mut run = loop_cuts[from..to].to_vec();
+                let mut feet: Vec<[[f64; 2]; 3]> = (from..to)
+                    .map(|k| {
+                        let c = &loop_cuts[k];
+                        let hw = loop_hws[k];
+                        let y = loop_ys[k];
+                        let outer_bend = (loop_curv[k] * hand < -0.004) as u8 as f64;
+                        let [h0, _, _] = windrow_profile(c.at, c.side.map(|v| v * hand), true);
+                        let high = (0.48 + 0.30 * h0 + 0.24 * outer_bend).clamp(0.45, 0.95);
+                        let foot = hw - 0.14;
+                        let top = foot + 0.78 + 0.22 * outer_bend;
+                        let toe = top + 1.55;
+                        let tp = [c.at[0] + c.side[0] * toe * hand, c.at[1] + c.side[1] * toe * hand];
+                        let toe_y = ground.height(tp[0], tp[1]).min(y + high) - 0.16;
+                        [[foot, y - 0.04], [top, y + high], [toe, toe_y]]
+                    })
+                    .collect();
+                if from > 0 || open[0] {
+                    round_end(&mut run, &mut feet, true);
+                }
+                if to <= m || open[m] {
+                    round_end(&mut run, &mut feet, false);
+                }
+                let kept: Vec<usize> = (0..run.len()).collect();
+                let line = |k: usize, e: usize| [feet[k][e][0] * hand, feet[k][e][1]];
+                rails(sheets, &run, &kept, Look::Windrow, BANKS, |k| [line(k, 0), line(k, 1)]);
+                rails(sheets, &run, &kept, Look::WindrowBack, BANKS, |k| [line(k, 1), line(k, 2)]);
+            }
+            from = to + 1;
+        }
+    }
+
+    // 4. Cleared ploughed driveway linking the highway cleanly into the derby yard.
+    let (d_from, d_to, d_half) = driveway(SITE);
+    let [dx, dz] = [d_to[0] - d_from[0], d_to[1] - d_from[1]];
+    let d_len = (dx * dx + dz * dz).sqrt().max(1.0);
+    let dir = [dx / d_len, dz / d_len];
+    let side = [dir[1], -dir[0]];
+    let steps = (d_len / 4.0).ceil().max(2.0) as usize;
+    let drive_cuts: Vec<Cut> = (0..=steps)
+        .map(|k| {
+            let along = d_len * k as f64 / steps as f64;
+            Cut {
+                at: [d_from[0] + dir[0] * along, d_from[1] + dir[1] * along],
+                along,
+                side,
+                plain: false,
+                on_apron: false,
+                lanes: 0,
+            }
+        })
+        .collect();
+    ribbon(
+        sheets,
+        &drive_cuts,
+        |k, hand| {
+            let c = &drive_cuts[k];
+            ground.height(c.at[0] + c.side[0] * d_half * hand, c.at[1] + c.side[1] * d_half * hand)
+        },
+        d_half,
+        Look::Driveway,
+        1,
+    );
 }
 
 /// Triangles already cut where the ground bends.
@@ -1419,7 +2035,7 @@ fn south_bay_pavement_is_continuous() {
     for w in roads.near(spot.at, 30.) {
         let way = &roads.ways[w];
         if way.tunnel { continue; }
-        lay_way(&mut sheets, &ground, &roads, w, way, &[], &[]);
+        lay_way(&mut sheets, &ground, &roads, &Towns::default(), w, way, &[], &[]);
     }
     let mut triangles = Vec::new();
     for (layers, mid) in sheets.iter().zip(middles) {
@@ -1478,4 +2094,128 @@ fn the_snow_beside_a_road_does_not_stop_where_the_map_cuts_it_in_two() {
         }
     }
     assert!(joints > 100, "{joints}");
+}
+
+#[test]
+fn the_bed_of_a_road_runs_exactly_under_its_sheet_and_ends_before_a_junction() {
+    let cut = |k: usize| {
+        let (along, turn) = (k as f64 * 6.0, k as f64 * 0.05);
+        Cut { at: [along, 20.0 * turn.sin()], along, side: [turn.sin(), turn.cos()], plain: !(3..37).contains(&k), on_apron: false, lanes: 2 }
+    };
+    let cuts: Vec<Cut> = (0..40).map(cut).collect();
+    let lies: Vec<Lie> = (0..40).map(|k| {
+        let high = 30.0 + 2.0 * (k as f64 * 0.3).sin();
+        Lie { high: [high, high + 0.2 * (k as f64 * 0.17).cos()], cut: 0.0, fill: [None, None] }
+    }).collect();
+    let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
+    ribbon(&mut sheets, &cuts, |k, hand| lies[k].high[usize::from(hand > 0.0)], 4.0, Look::TwoWay, 2);
+    bed(&mut sheets, &cuts, &lies, 4.0);
+    let mut beds = 0;
+    for square in &sheets {
+        for (place, point) in square[BEDS].places.iter().zip(&square[BEDS].points) {
+            assert!(sheets.iter().any(|s| s[2].places.iter().zip(&s[2].points).any(|(p, q)| p == place && (q.side, q.half_width) == (point.side, point.half_width))), "{place:?}");
+            assert!((18.0..=216.0).contains(&place[0]), "{place:?}");
+            beds += 1;
+        }
+    }
+    assert!(beds > 20, "{beds}");
+}
+
+#[test]
+fn a_road_cut_in_two_by_the_map_has_no_step_where_its_halves_meet() {
+    use guns_world::maps;
+    let read = |name: &str| std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/").to_owned() + name).unwrap();
+    let roads = Roads::read(&read(maps::ALASKA.roads.unwrap())).unwrap();
+    let ground = Ground::read(&guns_world::Pack::open(&read(maps::ALASKA.world)).unwrap()).unwrap();
+    let towns = Towns::read(&read(maps::ALASKA.towns.unwrap())).unwrap();
+    // The two corners at one end of a way, as they are drawn: in sixteenths of a metre, and across in 63rds.
+    let corners = |w: usize, n: usize| {
+        let way = &roads.ways[w];
+        let s = roads.way_cuts(w, &roads.paint_limits(w));
+        s.beyond[usize::from(way.from != n)]?;
+        let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
+        lay_way(&mut sheets, &ground, &roads, &towns, w, way, &[], &[]);
+        let at = roads.nodes[n].at;
+        let layers = || sheets.iter().map(|s| &s[layer_of(way.kind)]);
+        let mut found: Vec<_> = layers().flat_map(|l| &l.places).zip(layers().flat_map(|l| &l.points))
+            .filter(|(p, q)| [p[0], p[2]] == at && q.look & 15 == look_of(way) as u8)
+            .map(|(p, q)| (q.side, fine(p[1]))).collect();
+        found.sort_unstable();
+        found.dedup();
+        Some(found)
+    };
+    let mut joints = 0;
+    for n in (0..roads.nodes.len()).filter(|n| roads.at(*n).len() == 2) {
+        let [a, b] = [0, 1].map(|i| roads.at(n)[i] as usize);
+        if a == b || !matches!(roads.ways[a].kind, Kind::Motorway | Kind::Trunk | Kind::Primary) { continue }
+        let (Some(p), Some(q)) = (corners(a, n), corners(b, n)) else { continue };
+        assert_eq!((p.len(), &p), (2, &q), "at {:?}", roads.nodes[n].at);
+        joints += 1;
+    }
+    assert!(joints > 50, "{joints}");
+}
+
+#[test]
+fn shopfront_doorways_stay_clear_of_snow_banks_and_mounds_round_off() {
+    use guns_world::{Pack, maps, towns::Build};
+    let read = |name: &str| std::fs::read(format!("{}/../../assets/world/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let ground = Ground::read(&Pack::open(&read(maps::ALASKA.world)).unwrap()).unwrap();
+    let roads = Roads::read(&read(maps::ALASKA.roads.unwrap())).unwrap();
+    let towns = Towns::read(&read(maps::ALASKA.towns.unwrap())).unwrap();
+    let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
+    lay_shop_walkways(&mut sheets, &ground, &roads, &towns);
+
+    // Check downtown shops: every doorway path has no Windrow vertex within 1.1 m of its door centreline.
+    let mut downtown_shops = 0usize;
+    let mut apron_tris = 0usize;
+    let mut bank_points = Vec::new();
+    let dt_sq = square_of([-39_400.0, -9_970.0]);
+    for sheet in sheets[dt_sq].iter().take(3) {
+        for &idx in &sheet.order {
+            if (sheet.points[idx as usize].look & 127) == Look::Sidewalk as u8 {
+                apron_tris += 1;
+            }
+        }
+    }
+    apron_tris /= 3;
+    for (p, pt) in sheets[dt_sq][BANKS].places.iter().zip(&sheets[dt_sq][BANKS].points) {
+        let half = f64::from(pt.half_width) * 0.25;
+        let dx = f64::from(pt.side[0]) / 63.0 * half;
+        let dz = f64::from(pt.side[1]) / 63.0 * half;
+        bank_points.push([p[0] + dx, p[2] + dz]);
+    }
+    assert!(apron_tris > 100, "expected cleared downtown shopfront aprons, got {apron_tris} tris");
+    assert!(!bank_points.is_empty(), "expected kerb-side snow mounds in downtown square");
+
+    for b in towns.buildings.iter().filter(|b| {
+        b.build == Build::Block
+            && b.height <= 15.5
+            && b.length >= 6.5
+            && b.width >= 4.5
+            && b.width <= 48.0
+            && square_of(b.at.map(f64::from)) == dt_sq
+            && super::neighbourhood::DOWNTOWN_CORE.holds(b.at.map(f64::from))
+    }) {
+        let (oriented, doors) = super::towns::shop_doors(&ground, &roads, b);
+        let (s, c) = guns_core::math::sin_cos(f64::from(oriented.heading));
+        let [bx, bz] = oriented.at.map(f64::from);
+        let front_z = f64::from(oriented.width) * 0.5;
+        let out_dir = [-c, s];
+        for door_along in doors {
+            let door_p = [bx + s * door_along + out_dir[0] * (front_z + 1.0), bz + c * door_along + out_dir[1] * (front_z + 1.0)];
+            // Doorway corridor from the wall out to 2.5 m ahead must never contain a snow mound vertex.
+            for bp in &bank_points {
+                let dx = bp[0] - door_p[0];
+                let dz = bp[1] - door_p[1];
+                let along_d = (dx * s + dz * c).abs();
+                let out_d = dx * out_dir[0] + dz * out_dir[1];
+                assert!(
+                    !(along_d < 1.0 && out_d > -0.9 && out_d < 1.4),
+                    "snow bank point {bp:?} blocks doorway {door_p:?} of shop {:?}", b.at
+                );
+            }
+        }
+        downtown_shops += 1;
+    }
+    assert!(downtown_shops > 30, "expected >30 downtown shops checked, got {downtown_shops}");
 }

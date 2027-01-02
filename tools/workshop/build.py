@@ -1039,7 +1039,7 @@ def bake_clean_and_pack(
             continue
         cname = fin_mod._strip_blender_suffix(o.name)
         mats = [m.name for m in o.data.materials if m is not None]
-        is_keep = fin_mod._is_keep_uv_node(cname, set()) or (bool(mats) and all(fin_mod._is_glass_or_screen_mat(m) for m in mats))
+        is_keep = fin_mod._is_keep_uv_node(cname, set()) or (bool(mats) and all(fin_mod._is_keep_uv_mat(m) for m in mats))
         if is_keep:
             o.hide_render = True
             hidden_glass.append(o)
@@ -1087,34 +1087,39 @@ def bake_clean_and_pack(
 
     for m in bake_mats:
         fin_mod._link_emit_channel(m, "Base Color")
-    col_lin = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(6, samples),
-                                 margin_px=margin_px, is_float=True, colorspace="Linear Rec.709")
-    col_rgb = np.clip(np.round(fin_mod._linear_to_srgb_arr(col_lin[..., :3]) * 255.0), 0, 255).astype(np.uint8)
+    col_lin, col_mask = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(6, samples),
+                                           margin_px=0, is_float=True, colorspace="Linear Rec.709")
+    col_lin_rgb = fin_mod._dilate_margin(col_lin[..., :3], col_mask, margin_px, (0.04, 0.045, 0.05))
+    col_rgb = np.clip(np.round(fin_mod._linear_to_srgb_arr(col_lin_rgb) * 255.0), 0, 255).astype(np.uint8)
 
     for m in bake_mats:
         fin_mod._link_emit_channel(m, "Roughness")
-    rgh_lin = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(4, samples // 2),
-                                 margin_px=margin_px, is_float=True, colorspace="Non-Color")
-    rgh_u8 = np.clip(np.round(rgh_lin[..., 0] * 255.0), 0, 255).astype(np.uint8)
+    rgh_lin, rgh_mask = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(4, samples // 2),
+                                           margin_px=0, is_float=True, colorspace="Non-Color")
+    rgh_dil = fin_mod._dilate_margin(rgh_lin[..., :1], rgh_mask, margin_px, (0.62,))
+    rgh_u8 = np.clip(np.round(rgh_dil[..., 0] * 255.0), 0, 255).astype(np.uint8)
 
     for m in bake_mats:
         fin_mod._link_emit_channel(m, "Metallic")
-    met_lin = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(4, samples // 2),
-                                 margin_px=margin_px, is_float=True, colorspace="Non-Color")
-    met_u8 = np.clip(np.round(met_lin[..., 0] * 255.0), 0, 255).astype(np.uint8)
+    met_lin, met_mask = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(4, samples // 2),
+                                           margin_px=0, is_float=True, colorspace="Non-Color")
+    met_dil = fin_mod._dilate_margin(met_lin[..., :1], met_mask, margin_px, (0.0,))
+    met_u8 = np.clip(np.round(met_dil[..., 0] * 255.0), 0, 255).astype(np.uint8)
 
     for m in bake_mats:
         fin_mod._link_emit_channel(m, "AO")
-    ao_lin = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(6, samples),
-                                margin_px=margin_px, is_float=True, colorspace="Non-Color")
-    ao_u8 = np.clip(np.round(ao_lin[..., 0] * 255.0), 0, 255).astype(np.uint8)
+    ao_lin, ao_mask = fin_mod._bake_pass([unified], bake_mats, size, size, "EMIT", samples=max(6, samples),
+                                         margin_px=0, is_float=True, colorspace="Non-Color")
+    ao_dil = fin_mod._dilate_margin(ao_lin[..., :1], ao_mask, margin_px, (0.88,))
+    ao_u8 = np.clip(np.round(ao_dil[..., 0] * 255.0), 0, 255).astype(np.uint8)
 
     for m in bake_mats:
         fin_mod._restore_bsdf_output(m)
-    nrm = fin_mod._bake_pass([unified], bake_mats, size, size, "NORMAL", samples=max(6, samples),
-                             margin_px=margin_px, is_float=False, colorspace="Non-Color")
-    nx_u8 = np.clip(np.round(nrm[..., 0] * 255.0), 0, 255).astype(np.uint8)
-    ny_u8 = np.clip(np.round(nrm[..., 1] * 255.0), 0, 255).astype(np.uint8)
+    nrm, nrm_mask = fin_mod._bake_pass([unified], bake_mats, size, size, "NORMAL", samples=max(6, samples),
+                                       margin_px=0, is_float=False, colorspace="Non-Color")
+    nrm_dil = fin_mod._dilate_margin(nrm[..., :2], nrm_mask, margin_px, (0.5, 0.5))
+    nx_u8 = np.clip(np.round(nrm_dil[..., 0] * 255.0), 0, 255).astype(np.uint8)
+    ny_u8 = np.clip(np.round(nrm_dil[..., 1] * 255.0), 0, 255).astype(np.uint8)
 
     # Quantize roughness & detail cleanly so lossless 2048x2048 detail WebP stays crisp and compact (pair <= 1.2 MB).
     color_rgba = np.dstack([col_rgb, np.clip((rgh_u8.astype(np.int32) + 8) // 16 * 16, 0, 255).astype(np.uint8)])

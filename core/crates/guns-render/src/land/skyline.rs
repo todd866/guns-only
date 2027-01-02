@@ -160,8 +160,7 @@ impl Land {
                     Build::Trailer if coast => super::towns::coast_part(&l.ground,b,
                         &mut |base,part,kind| fronts.add(base,&part,kind,at,eye)),
                     Build::House | Build::Block | Build::Tower | Build::Shed | Build::Hangar => {
-                        let floor = if b.build == Build::House { b.top(&l.ground)-b.height as f64 }
-                            else { super::towns::foot(&l.ground,b) };
+                        let floor = b.floor_with_roads(&l.ground, (!coast).then_some(&built.what.roads));
                         let base = v3(b.at[0] as f64,floor,b.at[1] as f64);
                         fronts.add(base,b,b.build as u8,at,eye);
                     }

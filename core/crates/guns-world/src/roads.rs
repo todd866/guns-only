@@ -401,6 +401,12 @@ impl Roads {
             let dot = u*x + v*z;
             if dot > 0.5 {
                 out.places[k].side = [(u+x)/(1.+dot), (v+z)/(1.+dot)];
+                // Its points as far as its second cut can depend on them, starting from here.
+                let away: Vec<_> = if at == 0 { points.iter().take(3).map(|p| p.map(f64::from)).collect() }
+                    else { points.iter().rev().take(3).map(|p| p.map(f64::from)).collect() };
+                let marks = self.paint_limits(other).map(|m| if at == 0 { m } else { next.length - m });
+                let c = cuts(&away, &marks).places[1];
+                out.beyond[usize::from(k != 0)] = Some(Cut { side: if k == 0 { c.side.map(|v| -v) } else { c.side }, ..c });
             }
         }
         out
@@ -525,6 +531,9 @@ pub struct Cuts {
     pub places: Vec<Cut>,
     /// For each of the way's points, which cut is there.
     pub at: Vec<usize>,
+    /// Where another way carries this one on, past its start and past its end: the first cut across that one, turned as
+    /// these are. What raises the other at the joint has to raise this one too.
+    pub beyond: [Option<Cut>; 2],
 }
 
 pub fn cuts(line: &[[f64; 2]], between: &[f64]) -> Cuts {
@@ -555,7 +564,7 @@ pub fn cuts(line: &[[f64; 2]], between: &[f64]) -> Cuts {
             at.push(out.len());
         }
     }
-    Cuts { places: out, at }
+    Cuts { places: out, at, beyond: [None; 2] }
 }
 
 /// Across ground that leans less than this, a road lies as the ground does.
@@ -642,8 +651,14 @@ pub fn roadbed(cuts: &[Cut], half: f64, kind: Kind, ground: &dyn Fn(f64,f64)->f6
     bed(cuts, half, kind, ground, false)
 }
 
-pub fn way_bed(cuts: &[Cut], way: &Way, ground: &dyn Fn(f64,f64)->f64) -> Vec<Lie> {
-    bed(cuts, way.width*0.5, way.kind, ground, way.surface == Surface::Gravel && way.kind != Kind::Track)
+pub fn way_bed(cuts: &Cuts, part: std::ops::Range<usize>, way: &Way, ground: &dyn Fn(f64,f64)->f64) -> Vec<Lie> {
+    let [before,after] = cuts.beyond;
+    let (before,after) = (before.filter(|_| part.start == 0), after.filter(|_| part.end == cuts.places.len()));
+    let all: Vec<Cut> = before.into_iter().chain(cuts.places[part].iter().copied()).chain(after).collect();
+    let mut lies = bed(&all, way.width*0.5, way.kind, ground, way.surface == Surface::Gravel && way.kind != Kind::Track);
+    lies.truncate(all.len() - usize::from(after.is_some()));
+    lies.drain(..usize::from(before.is_some()));
+    lies
 }
 
 fn bed(cuts: &[Cut], half: f64, kind: Kind, ground: &dyn Fn(f64,f64)->f64, gravel: bool) -> Vec<Lie> {

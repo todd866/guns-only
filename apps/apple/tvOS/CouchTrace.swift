@@ -590,7 +590,8 @@ final class CouchTrace {
         let paused = feedback.flags & GUNS_FEEDBACK_QUIET != 0
         func fail(_ reason: String) {
             failed = true
-            result = "failed \(step) \(reason) views=\(state.panes) walkers=\(state.walking) offer=\(state.invitation)"
+            let moved = returned.count == pos.count ? zip(pos, returned).map { $0 - $1 } : []
+            result = "failed \(step) \(reason) views=\(state.panes) walkers=\(state.walking) offer=\(state.invitation) paused=\(paused) at=\(pos) moved=\(moved)"
         }
         if applePads {
             controls.feel(feedback)

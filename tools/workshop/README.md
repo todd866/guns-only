@@ -98,3 +98,55 @@ All coordinates are in glTF metres (`+x` left, `+y` up, `+z` forward) relative t
 - `screen_lower`: coolant temperature dial
 - `screen_upfront_l`: gear indicator window (`P R N D 2 1` / 4WD)
 - `screen_upfront_r`: AM/FM stereo frequency readout
+
+## Surfaces and finishing
+
+This half of `tools/workshop/` turns plain cockpit and cabin shapes into packed game models with real, worn, CC0-backed surfaces and baked tangent-space bevels.
+
+### Files
+
+- `materials.py` — 29 Blender Cycles surface recipes (plus `screen`), each layered from CC0 scans (tiled at physical metre scale via box mapping, never UVs), slow tonal shift, micro-scratches, rubbed convex edges (Bevel vs True Normal gated by AO), crevice dust/grease, and per-recipe round edge normals (0.5–3.5 mm Bevel).
+  - Contact sheet CLI: `blender -b --factory-startup -t 12 --python tools/workshop/materials.py -- sheet OUT.png`
+- `finish.py` — turns a `.blend` or packed game `.glb` into a packed `.glb` plus paired `NAME_color.webp` (RGB sRGB colour, A roughness) and `NAME_detail.webp` (R/G OpenGL tangent-space normal, B tight micro-crevice AO, A metal).
+- `check.py` — contract verifier printing one `PASS`/`FAIL` line per check (`glb_contract`, `parts`, `materials`, `pivots`, `bounds`, `corners`, `uvs`, `textures`, and `gear_handle` when present).
+- `SOURCES.md` — full URL and CC0 licence register for every scan kept in the local CC0 cache (`~/.local/state/guns-only/workshop/cc0/`).
+
+### Recipe names
+
+Assign Blender material names with optional sRGB hex colour and wear (`0..1`) after a colon, e.g. `paint_satin:#6f7780,0.20`:
+
+- Paints: `paint_satin`, `paint_crinkle`, `paint_gloss`
+- Metals: `metal_bare`, `metal_anodised`, `metal_cast`, `metal_chrome`
+- Polymers & elastomers: `plastic_hard`, `plastic_soft`, `rubber`, `rubber_grip`, `vinyl_coaming`
+- Soft goods: `leather`, `cloth_seat`, `cloth_suit`, `webbing`, `carpet`, `foam`, `skin_glove`
+- Optics, graphics & hardware: `glass_dial`, `glass_screen`, `wood`, `lamp`, `lettering`, `decal`, `placard`, `hazard`, `wire`, `hose`, `screen`
+
+### Finishing a cockpit
+
+```sh
+python3 tools/workshop/finish.py INPUT.glb OUTPUT.glb --preset fighter --size 2048 --lettering-size 4096 --threads 12
+python3 tools/workshop/check.py INPUT.glb OUTPUT.glb
+```
+
+Presets: `fighter` (`cockpit.glb`), `swift` (`swift_cockpit.glb`), `heron` (`heron_cockpit.glb`), or pass `--recipes FILE.json` for custom scenes.
+
+After replacing a cockpit `.glb`, recompute its daylight attributes (`_SEEN`, `_SECOND`, `_SHADE`) and inspect seat views:
+
+```sh
+cd core
+./target/quick/guns shade assets/models/cockpit.glb --grow 0
+./gpu-env ./target/quick/guns shade views target/shop/v 1600x900 fighter
+```
+
+Last, `python3 tools/workshop/slim.py FILE.glb ...` stores any model no wider than it needs to be, often a third smaller and the same to look at.
+
+### Whole-file and UV contracts
+
+- Empty `whole` nodes, `loc_*` empties, hierarchy, transforms, pivots, and hinge `extras` are preserved verbatim.
+- Every game material name (`plain`, `skin`, `seat`, `visor`, `hud_glass`, `canopy_glass`, `light_red`, `light_green`, `light_white`, `gear_handle`, `screen`, `screen_0`..`screen_6`) is preserved on each face through Blender and back.
+- Screen and glass faces (`screen_*`, `hud_glass`, `canopy_glass`) keep their exact original UVs and geometry untouched.
+- Printed dials, keypads, warning plates, radio stacks, and placards keep their exact printed alignment via original `UVMap` sampling (`preserve_print`), while receiving physical roughness, bevels, and creases on fresh non-overlapping UVs.
+- Runtime-stamped atlas regions (such as the trainer's `SWIFT / CIRCUIT` card at `[0..0.25, 0.50..0.75]` in `placard.rs`) are protected via `pack_rect` + `keep_orig_uv`.
+- `_SEEN`, `_SECOND`, `_SHADE`, and `shadeFingerprint` are dropped on export so `guns shade --grow 0` recomputes fresh daylight.
+- Foreground panels, coaming, grips, and dials receive >= 4x the texel area of floors, rear walls, and seats; lettering objects are supersampled at 4096 and sharpened with Lanczos + UnsharpMask when reduced to 2048.
+- Paired 2048 WebP textures stay within 4.5 MB per cockpit (and within the 26 MB `core/assets/models` budget in `docs/game/budgets.md`).

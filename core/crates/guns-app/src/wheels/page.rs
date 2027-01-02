@@ -247,6 +247,128 @@ fn way_out_beside(w: &Wheels) -> bool {
     w.device == Device::Touch && w.stuck.line() && !w.cars.shown() && w.prompt().is_some() && w.car.vel.length() < 0.6 && driver(w, 0).is_some()
 }
 
+fn draw_fire_hud(o: &mut Overlay, w: &Wheels, land: &dyn crate::land::Land, glass: Option<Glass>) {
+    let panes = w.panes();
+    let cuts = guns_render::panes::cut((o.width as u32, HEIGHT as u32), panes);
+    let supplier = crate::blaze::engine::fight::supply_seat(w);
+    let fill = supplier.map_or(1.0, |s| w.fire_rig[s].fill()) as f32;
+
+    for pane in 0..panes {
+        let [px, py, pw, ph] = cuts[pane];
+        let (left, top, width, height) = (px as f32, py as f32, pw as f32, ph as f32);
+        let right = left + width;
+        let bottom = top + height;
+
+        // 1. Soft landing ring on the ground or wall showing where the water lands.
+        if let Some(aim_at) = w.fire_duty.aim_ring(pane) {
+            let cam = w.camera_for(pane, land);
+            let aspect = f64::from(width / height.max(1.0));
+            if let Some((nx, ny)) = cam.project(aspect, aim_at)
+                && nx.abs() <= 1.0 && ny.abs() <= 1.0
+            {
+                let sx = left + (nx as f32 + 1.0) * 0.5 * width;
+                let sy = top + (1.0 - ny as f32) * 0.5 * height;
+                let dist = (aim_at - cam.eye).length().clamp(4.0, 65.0) as f32;
+                let rad = (340.0 / dist).clamp(11.0, 34.0);
+                let spraying = w.fire_duty.seats[pane].spraying;
+                let ring_col = if spraying {
+                    [0.62, 0.94, 1.0, 0.78]
+                } else {
+                    [0.72, 0.92, 1.0, 0.52]
+                };
+                o.ring([sx, sy], rad, 3.2, ring_col);
+                o.ring([sx, sy], rad * 0.35, 2.0, [0.90, 0.97, 1.0, 0.45]);
+            }
+        }
+
+        // 2. Little water tank gauge: the ONLY extra thing on screen, and ONLY while at the fire or refilling.
+        if w.fire_duty.show_gauge(pane) {
+            let k = if height < HEIGHT - 1.0 { 0.76 } else { 1.0 };
+            let bar_w = 128.0 * k;
+            let bar_h = 12.0 * k;
+            let pad = 12.0 * k;
+            let card_w = bar_w + 34.0 * k;
+            let card_h = bar_h + 2.0 * pad;
+            let margin = glass.map_or(SAFE, |g| (g.edges[2] + 12.0) * HEIGHT / g.tall.max(1.0));
+            let cx = right - margin - card_w;
+            // Sits cleanly above the speedometer circle (bottom - 260) so it never overlaps any dial.
+            let cy = bottom - if height < HEIGHT - 1.0 { 224.0 } else { 290.0 } * k;
+            let box_ = [cx, cy, cx + card_w, cy + card_h];
+            if o.is_clear(box_) {
+                sheet::card(o, [cx, cy], [card_w, card_h]);
+                // Small water droplet glyph on the left of the bar
+                let gx = cx + 14.0 * k;
+                let gy = cy + card_h * 0.5;
+                let drop_col = if fill < 0.15 { FUEL_AMBER } else { FIND_CYAN };
+                o.ring([gx, gy + 2.0 * k], 4.5 * k, 3.0 * k, drop_col);
+                o.line([gx, gy - 6.0 * k], [gx - 3.5 * k, gy + 1.0 * k], 2.5 * k, drop_col);
+                o.line([gx, gy - 6.0 * k], [gx + 3.5 * k, gy + 1.0 * k], 2.5 * k, drop_col);
+                // Track + fill
+                let bx = cx + 26.0 * k;
+                let by = cy + pad;
+                o.panel([bx, by], [bar_w, bar_h], bar_h * 0.5, [0.06, 0.10, 0.14, 0.90]);
+                if fill > 0.005 {
+                    o.panel([bx, by], [(bar_w * fill).max(bar_h * 0.5), bar_h], bar_h * 0.5, drop_col);
+                }
+            }
+        }
+
+        // 3. One-shot water control hint, shown once in a player's life when first arriving at a fire.
+        if pane == 0 && w.fire_duty.hint_left > 0.0 && !w.fire_duty.taught_water {
+            let k = if height < HEIGHT - 1.0 { 0.74 } else { 1.0 };
+            let (cap_lbl, word) = crate::blaze::engine::fight::hint_line(w.device);
+            let size = 24.0 * k;
+            let key_w = sheet::cap_width(cap_lbl, k) + 12.0 * k;
+            let total_w = key_w + Overlay::text_width(word, size) + 32.0 * k;
+            let h = 46.0 * k;
+            let hx = left + (width - total_w) * 0.5;
+            let hy = bottom - 68.0 * k;
+            let hbox = [hx, hy, hx + total_w, hy + h];
+            if o.is_clear(hbox) {
+                sheet::card(o, [hx, hy], [total_w, h]);
+                sheet::cap(o, [hx + 12.0 * k, hy + 4.0 * k], k, cap_lbl, false);
+                o.text(word, [hx + key_w + 14.0 * k, hy + h * 0.5 + 9.0 * k], Align::Left, size, WHITE);
+            }
+        }
+
+        // 4. Three-second end of a fire when saved: the thank-you and the one line of result, as every way of
+        // fighting a fire ends (see `blaze::journey`).
+        let k = if height < HEIGHT - 1.0 { 0.76 } else { 1.0 };
+        if pane == 0
+            && let Some(line) = w.fire_duty.end_line()
+        {
+            let wide = Overlay::text_width(&line, 26.0 * k) + 48.0 * k;
+            let hy = top + 72.0 * k;
+            let hbox = [left + (width - wide) * 0.5, hy, left + (width + wide) * 0.5, hy + 96.0 * k];
+            if o.is_clear(hbox) {
+                crate::blaze::journey::draw_end(o, left + width * 0.5, hy, k, &line);
+            }
+        } else if w.fire_duty.was_at_fire || w.fire_duty.show_gauge(pane) {
+            // 5. The small bar of what still burns, the same at every fire.
+            let wide = 150.0 * k;
+            let at = [left + (width - wide) * 0.5 + 15.0 * k, top + 40.0 * k];
+            if w.fire_duty.end_left <= 0.0 && w.fire_duty.active_at.is_some() && o.is_clear([at[0] - 30.0 * k, at[1] - 8.0 * k, at[0] + wide + 10.0 * k, at[1] + 20.0 * k]) {
+                crate::blaze::journey::draw_bar(o, at, wide, k, w.fire_duty.burning);
+            }
+        }
+        // 6. A call on the radio while driving: one line, for as long as it waits for an answer.
+        if pane == 0 && w.fire_duty.call_left > 0.0 && !w.fire_duty.was_at_fire && w.fire_duty.active_at.is_some() {
+            let line = crate::blaze::journey::call(crate::blaze::Site::Shed);
+            let size = 24.0 * k;
+            let wide = Overlay::text_width(line, size) + Overlay::text_width("RADIO", size) + 64.0 * k;
+            let h = 46.0 * k;
+            let hx = left + (width - wide) * 0.5;
+            let hy = top + 96.0 * k;
+            if o.is_clear([hx, hy, hx + wide, hy + h]) {
+                sheet::card(o, [hx, hy], [wide, h]);
+                let rx = hx + 18.0 * k;
+                o.text("RADIO", [rx, hy + h * 0.5 + 8.0 * k], Align::Left, size, [1.0, 0.62, 0.16, 1.0]);
+                o.text(line, [rx + Overlay::text_width("RADIO", size) + 22.0 * k, hy + h * 0.5 + 8.0 * k], Align::Left, size, WHITE);
+            }
+        }
+    }
+}
+
 /// What each driver is told while driving: the two caps in the corner, as [`lessons`] has them; the strip of cars while it
 /// shows; else the one thing worth saying now, if any; and BACK ON THE ROAD when they are stuck. Each pane has its own.
 fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
@@ -431,6 +553,7 @@ fn driving_overlay(o: &mut Overlay, w: &Wheels, v: &View) {
             sheet::icon(o,sheet::Icon::GoldStar,[left+48.*k,top+96.*k],44.*k,GOLD);
         }
         racing |= w.kart_card(seat,o,[left+42.*k,top+44.*k],k);
+        racing |= w.derby_overlay(seat,o,[left,top,right,bottom],k);
     }
     if racing { return }
     // A staged driver watches the lamps. Keep the other pane usable even if only one driver has stopped.
@@ -555,6 +678,7 @@ fn driving_overlay(o: &mut Overlay, w: &Wheels, v: &View) {
         }
         // Last, so that a strip lies over the button to get out while it shows: a thumb on it asks for a car, not the door.
         if w.explore.sprint.is_none() { drivers(o, w, v.glass); }
+        draw_fire_hud(o, w, v.land, v.glass);
         return;
     }
     let k = scale(v.glass);
@@ -1161,7 +1285,8 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
         site.as_ref()?.approach(at,frame.vel,events.records[i]).map(|goal|(i,goal)));
     let on_foot=if pane==0 { w.is_walking() } else {w.companion().is_some_and(|p|p.person().is_some())};
     let driving=!flying && vessel.is_none() && race.is_none() && !on_foot;
-    let jump_result = w.jumps.drivers[pane].result.map(|(id, score, _)| (id, score));
+    let jump_result = w.jumps.drivers[pane].result.map(|(id, score, _)| (id, score))
+        .or_else(|| w.derby_jump_result(pane).map(|score| (0, score)));
     let stamp=if driving && navigation.is_none() && !w.explore.manifest.loaded() && result.is_none() && jump_result.is_none() {
         events.stamps.cue(pane,frame.pos,heading,w.time)
     } else {None};
@@ -1297,6 +1422,10 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
         if vessel.is_none() && let Some(stop) = target {
             let [x,y] = dot(stop);
             o.ring([x,y],8.0*k,4.0*k,GOLD);
+        }
+        if vessel.is_none() && let Some(fire_at) = w.fire_duty.active_at {
+            let [x, y] = dot(fire_at);
+            o.ring([x, y], 10.0 * k, 4.5 * k, [1.0, 0.34, 0.06, 1.0]);
         }
         for side in [-1.0,1.0] {
             o.line([cx,cy-12.0*k],[cx+side*10.0*k,cy+9.0*k],5.0*k,WHITE);

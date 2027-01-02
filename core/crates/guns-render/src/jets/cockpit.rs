@@ -146,8 +146,11 @@ impl Jets {
             approach[3] = ((1.35 - aspect) / 0.45).clamp(0.0, 1.0);
         }
         // Bush plane uses natural window light & self-shadows by day, plus warm amber dial post-lighting at dusk/night when powered.
-        let cub_glow = if jet.kind == JetKind::Cub && jet.running >= 0.05 {
+        // Attack helicopter uses the same slot to carry short flickering chin-gun muzzle flash light into the cockpit.
+        let cockpit_glow = if jet.kind == JetKind::Cub && jet.running >= 0.05 {
             (0.34 * guns_core::math::smoothstep(view.sun.y, 0.14, -0.02)) as f32
+        } else if jet.kind == JetKind::Gunship {
+            jet.surfaces.rotors.flash.clamp(0.0, 1.0)
         } else {
             0.0
         };
@@ -168,7 +171,7 @@ impl Jets {
             sun_view: sun.square.rows(),
             sun_rect: SunMap::rect(0),
             flame: [[0.0; 4]; 2],
-            exhaust: [0.0, 0.0, 0.0, cub_glow],
+            exhaust: [0.0, 0.0, 0.0, cockpit_glow],
             glass: glass(jet.kind),
             coat: [0.0; 4],
             up: vec4(place.y),
@@ -912,18 +915,49 @@ mod tests {
         assert_eq!(swift_lamps(&off), (0.0, 0));
     }
 
-    #[test]
-    fn swift_lamp_uv_boxes_hit_painted_lamps_on_texture() {
+    /// What is painted on the face of the trainer's panel, by the place where the shader looks for its lamps.
+    fn swift_panel() -> Vec<([f32; 2], [u8; 3])> {
+        let model = crate::models::Model::read(include_bytes!("../../../../assets/models/swift_cockpit.glb")).unwrap();
         let pic = crate::models::textures::Picture::read(include_bytes!("../../../../assets/models/swift_cockpit_color.webp")).unwrap();
-        let px = |x: usize, y: usize| pic.texels[y * pic.width as usize + x];
-        // Gear box has green circles inside (50..145, 360..455).
-        let green_count = (360..455).flat_map(|y| (50..145).map(move |x| px(x, y)))
-            .filter(|p| p[1] > p[0].saturating_add(15) && p[1] > 40).count();
-        assert!(green_count > 50, "expected painted green gear circles, found {green_count}");
-        // Caution panel has 2 rows x 6 dark rectangular lamp boxes inside (96..972, 472..582).
-        let dark_count = (472..582).flat_map(|y| (96..972).map(move |x| px(x, y)))
-            .filter(|p| p[0] < 45 && p[1] < 45 && p[2] < 45).count();
-        assert!(dark_count > 10_000, "expected 12 dark caution boxes, found {dark_count}");
+        let (wide, high) = (pic.width as f32, (pic.texels.len() / pic.width as usize) as f32);
+        let mut seen = Vec::new();
+        for face in model.indices[model.solid.start as usize..model.solid.end as usize].as_chunks::<3>().0 {
+            let at = face.map(|i| model.places[i as usize].pos);
+            if !at.iter().all(|p| (-0.13917 * p[1] + 0.99027 * p[2] - 0.6212).abs() < 0.002) { continue; }
+            let px = at.map(|p| [530.0 + 1700.0 * p[0], -374.85 - 1716.74 * p[1]]);
+            let uv = face.map(|i| model.looks[i as usize].uv.map(|v| f32::from(v) / 65535.0));
+            let long = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
+            let steps = (long(px[0], px[1]).max(long(px[0], px[2])).max(long(px[1], px[2])).ceil() as usize).max(1);
+            for i in 0..=steps {
+                for j in 0..=steps - i {
+                    let (s, r) = (i as f32 / steps as f32, j as f32 / steps as f32);
+                    let mix = |c: [[f32; 2]; 3], k: usize| c[0][k] * (1.0 - s - r) + c[1][k] * s + c[2][k] * r;
+                    let (x, y) = ((mix(uv, 0) * wide) as usize, (mix(uv, 1) * high) as usize);
+                    let p = pic.texels[y.min(high as usize - 1) * pic.width as usize + x.min(wide as usize - 1)];
+                    seen.push(([mix(px, 0), mix(px, 1)], [p[0], p[1], p[2]]));
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn the_trainers_lamps_are_painted_where_the_shader_lights_them() {
+        let panel = swift_panel();
+        // The three circles of the landing gear, and nothing green beside them in that corner of the panel.
+        let green: Vec<_> = panel.iter().filter(|(at, p)| at[0] < 190.0 && at[1] > 350.0 && at[1] < 460.0 && p[1] > p[0].saturating_add(15) && p[1] > 40).collect();
+        assert!(green.len() > 50, "expected painted green gear circles, found {}", green.len());
+        assert!(green.iter().all(|(at, _)| (62.0..=129.0).contains(&at[0]) && (374.0..=437.0).contains(&at[1])));
+        // Twelve dark capsules with their letters, two rows of six.
+        for row in [499.0, 556.0] {
+            for col in 0..6 {
+                let middle = 98.0 + 146.2 * col as f32 + 66.0;
+                let inside: Vec<_> = panel.iter().filter(|(at, _)| (at[0] - middle).abs() < 58.0 && (at[1] - row).abs() < 18.0).collect();
+                let dark = inside.iter().filter(|(_, p)| p.iter().all(|&c| c < 45)).count();
+                assert!(inside.len() > 1_000 && 2 * dark > inside.len(), "{row} {middle}: {dark} dark of {}", inside.len());
+                assert!(inside.iter().any(|(_, p)| p[0] > 70), "{row} {middle}: no letters");
+            }
+        }
     }
 
     #[cfg(any(target_vendor = "apple", target_os = "linux"))]
@@ -957,45 +991,26 @@ mod tests {
     #[test]
     fn cockpit_lamp_and_fire_handle_bounds_match_assets() {
         let px = |pic: &crate::models::textures::Picture, x: usize, y: usize| pic.texels[y * pic.width as usize + x];
-        // Swift: 3 green gear circles sit inside x=62..129, y=374..437 and 6x2 caution capsules inside x=98..961.
-        let swift = crate::models::textures::Picture::read(include_bytes!("../../../../assets/models/swift_cockpit_color.webp")).unwrap();
-        let (mut gx0, mut gx1, mut gy0, mut gy1) = (9999, 0, 9999, 0);
-        for y in 350..460 {
-            for x in 40..160 {
-                let p = px(&swift, x, y);
-                if p[1] > p[0].saturating_add(15) && p[1] > 40 {
-                    gx0 = gx0.min(x); gx1 = gx1.max(x); gy0 = gy0.min(y); gy1 = gy1.max(y);
-                }
-            }
-        }
-        assert!((62..=129).contains(&gx0) && (62..=129).contains(&gx1), "gear x={gx0}..{gx1}");
-        assert!((374..=437).contains(&gy0) && (374..=437).contains(&gy1), "gear y={gy0}..{gy1}");
-        for col in 0..6 {
-            let cx = (98.0 + col as f64 * 146.2 + 66.0) as usize;
-            for cy in [482, 540] {
-                let p = px(&swift, cx, cy);
-                assert!(p[0] < 45 && p[1] < 45 && p[2] < 45, "expected dark capsule at ({cx},{cy}), got {p:?}");
-            }
-        }
         // Cub VHF radio digits sit inside x=394..758, y=1024..1116.
         let cub = &crate::models::textures::Picture::read(include_bytes!("../../../../assets/models/cub_color.webp")).unwrap();
         let amber = (1024..=1116).flat_map(|y| (394..=758).map(move |x| px(cub, x, y)))
             .filter(|p| p[0] > p[2].saturating_add(40) && p[0] > 80).count();
         assert!(amber > 500, "expected VHF amber digits inside box, found {amber}");
-        // Heron eyebrow spans x=1536..2048, CAP spans x=1536..2048, y=0..320.
+        // The rescue helicopter's lamps are told apart by where they stand: two bars of six, and a panel of four by six.
         let heron = crate::models::Model::read(include_bytes!("../../../../assets/models/heron_cockpit.glb")).unwrap();
-        let mut eyebrow_uv = (9999usize, 0usize);
-        let mut cap_uv = (9999usize, 0usize, 9999usize, 0usize);
-        for i in 0..heron.places.len() {
-            let u = ((heron.looks[i].uv[0] as f32 / 65535.0) * 2048.0) as usize;
-            let v = ((heron.looks[i].uv[1] as f32 / 65535.0) * 2048.0) as usize;
-            if heron.places[i].owner[1] == 6 {
-                eyebrow_uv = (eyebrow_uv.0.min(u), eyebrow_uv.1.max(u));
-            } else if heron.places[i].owner[1] == 7 {
-                cap_uv = (cap_uv.0.min(u), cap_uv.1.max(u), cap_uv.2.min(v), cap_uv.3.max(v));
+        let (mut bars, mut panel) = ([[f32::MAX, f32::MIN]; 2], [[f32::MAX, f32::MIN]; 2]);
+        let widen = |r: &mut [f32; 2], v: f32| *r = [r[0].min(v), r[1].max(v)];
+        for p in &heron.places {
+            let [x, y, z] = p.pos;
+            if p.owner[1] == 6 {
+                widen(&mut bars[usize::from(x > -0.6)], (x + if x > -0.6 { 0.1866 } else { 1.4466 }) / 0.06888);
+            } else if p.owner[1] == 7 {
+                widen(&mut panel[0], (x + 0.9618) / 0.1159);
+                widen(&mut panel[1], (0.18656 - y - z) / 0.023099);
             }
         }
-        assert!(eyebrow_uv.0 >= 1536 && eyebrow_uv.1 <= 2048, "eyebrow u={eyebrow_uv:?}");
-        assert!(cap_uv.0 >= 1536 && cap_uv.1 <= 2048 && cap_uv.3 <= 320, "cap uv={cap_uv:?}");
+        for (span, many) in [(bars[0], 6.0), (bars[1], 6.0), (panel[0], 4.0), (panel[1], 6.0)] {
+            assert!((0.0..0.06).contains(&span[0]) && (many - 0.06..many).contains(&span[1]), "{span:?} of {many}");
+        }
     }
 }

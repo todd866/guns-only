@@ -197,6 +197,8 @@ pub enum Go {
     Gravel,
     /// Low-level pylon air race over Alaskan water, against the clock and a ghost.
     AirRace,
+    /// A burning summer hillside above cabins, fought from the air with a bucket and a scooping aeroplane.
+    HillFire,
     About,
     /// Up beside somebody who is going round.
     Follow,
@@ -277,6 +279,8 @@ pub enum Go {
     /// Local invitation only. Both walkers stay in the loaded world.
     Alyeska,
     KartSprint,
+    /// Free Drive, at the line of the race with captured drones on a friend's field.
+    Derby,
     GoldRun,
     Lunar,
     Mars,
@@ -289,7 +293,7 @@ pub enum Go {
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 65] = [
+    const WORDS: [(&str, Go); 67] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -339,6 +343,7 @@ impl Go {
         ("alaska-trail", Go::Trail),
         ("alaska-back", Go::Back),
         ("alaska-drive", Go::Drive),
+        ("alaska-derby", Go::Derby),
         ("alaska-errand", Go::Errand),
         ("alaska-day", Go::Day),
         ("alaska-rally", Go::Rally),
@@ -346,6 +351,7 @@ impl Go {
         ("alaska-tow", Go::Tow),
         ("alaska-bar", Go::Gravel),
         ("alaska-race", Go::AirRace),
+        ("alaska-hillfire", Go::HillFire),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -374,7 +380,7 @@ impl Go {
             Go::Rescue => Sortie::winch(),
             Go::Crew => Crew::sortie(),
             Go::Hover => Sortie::home(),
-            Go::Turnagain => Sortie::gunship((-26_952.0,-37_100.0), 106.0, 35.0),
+            Go::Turnagain => Sortie::gunship(crate::raid::START_AT, crate::raid::START_HEADING_DEG, crate::raid::START_HEIGHT_M),
             Go::TandemRamp => Sortie::gunship(Sortie::APRON, Sortie::APRON_HEADING, 0.0),
             Go::TandemArm => Sortie::gunship((-39_000.0,1_000.0), 67.0, 65.0),
             Go::TandemValley => Sortie::gunship(Sortie::home().from, 20.0, 0.0),
@@ -388,7 +394,7 @@ impl Go {
     pub fn craft(self) -> Craft {
         if matches!(self, Go::Turnagain | Go::TandemRamp | Go::TandemArm | Go::TandemValley) {
             Craft::Gunship
-        } else if self.sortie().is_some() {
+        } else if self.sortie().is_some() || self == Go::HillFire {
             Craft::Heron
         } else if matches!(self, Go::Gravel | Go::AirRace) {
             Craft::Cub
@@ -471,6 +477,7 @@ impl Go {
             Go::Alyeska => "ALYESKA",
             Go::Marines => "ROBOT MARINES",
             Go::KartSprint => "RUNWAY KARTS",
+            Go::Derby => crate::words::DERBY,
             Go::GoldRun => "GOLD RUN",
             Go::Lunar => "MOON ROCKS",
             Go::Mars => "MARS EXPEDITION",
@@ -483,6 +490,7 @@ impl Go {
             Go::Tow => "TOW A JET",
             Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::AirRace => "AIR RACE",
+            Go::HillFire => "HILLSIDE FIRE",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
@@ -523,7 +531,7 @@ impl Go {
 
     /// There is something for a second person to do in it.
     pub fn takes_two(self) -> bool {
-        matches!(self, Go::Turnagain | Go::TandemRamp | Go::TandemArm | Go::TandemValley | Go::Crew | Go::Back | Go::Pair | Go::NoRadio | Go::Tow | Go::AirRace | Go::SpaceCoop | Go::SpaceMatch | Go::GoldRun)
+        matches!(self, Go::Turnagain | Go::TandemRamp | Go::TandemArm | Go::TandemValley | Go::Crew | Go::Back | Go::Pair | Go::NoRadio | Go::Tow | Go::AirRace | Go::HillFire | Go::SpaceCoop | Go::SpaceMatch | Go::GoldRun)
     }
 
     /// What the player does, in one plain line. Nothing in it that the flight does not do.
@@ -536,6 +544,7 @@ impl Go {
             Go::Flypast => "BE OVER THE FAIR ON THE LAST NOTE OF THE SONG",
             Go::Gravel => "LOOK A RIVER BAR OVER, LAND ON IT AND LEAVE AGAIN",
             Go::AirRace => "PYLONS OVER THE WATER, AGAINST THE CLOCK",
+            Go::HillFire => "FIGHT A SUMMER HILLSIDE FIRE WITH A BUCKET AND A SCOOPING AEROPLANE",
             Go::Push => "WAIT WITH NINETY OTHERS AND LEAVE ON THE SECOND",
             Go::Lead => "TURN GENTLY, WITH SOMEBODY ON YOUR WING",
             Go::Trail => "INTO CLOUD BEHIND ANOTHER JET, BY THE CLOCK",
@@ -549,6 +558,7 @@ impl Go {
             Go::Alyeska => "SKI OR SNOWBOARD TOGETHER",
             Go::Marines => "TAKE THE TANK FROM THE BEACH INTO TOWN",
             Go::KartSprint => "RACE TWO KARTS DOWN THE RUNWAY",
+            Go::Derby => "THREE LAPS OF A FRIEND'S FIELD. CATCH A DRONE AND LET IT GO",
             Go::Mars => "VISIT TWO MARS STATIONS AND SAMPLE THE RED PLANET",
             Go::Venus => "LAND ON A FLOATING BASE AND PICK UP CLOUD SAMPLES",
             Go::Astronaut => "LAND AND TEST THE ROVERS ON THE ALASKA RANGE",

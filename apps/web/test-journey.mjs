@@ -238,10 +238,13 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   assert(over(2) && !over(1), "it goes to Alaska");
   assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
   const leg = () => page.evaluate(() => window.game.state()[5]);
+  // Half a second passes between two pictures: without a graphics card a picture takes many seconds.
+  await page.evaluate(() => window.game.hurry(5));
   for (const end = Date.now() + SLOW * 900_000; await leg() !== LINE_UP; await page.waitForTimeout(500)) {
     well();
     assert(Date.now() < end, "it waits for the runway");
   }
+  await page.evaluate(() => window.game.hurry(0));
   await page.waitForTimeout(8000);
   await page.screenshot({ path: join(out, `alaska-${kind}-2-runway.png`), timeout: 900_000 });
   await afresh(() => page.reload());
@@ -444,7 +447,7 @@ async function flyUntil({ page, well, hands, nextPicture, look }, name, hurried,
   const began = Date.now();
   for (s = await look(); s.stage === FLYING && !await done(s, pictures); s = await look()) {
     well();
-    assert(Date.now() < began + 15 * 60_000, `${name} does not end: ${JSON.stringify(s)}`);
+    assert(Date.now() < began + SLOW * 900_000, `${name} does not end: ${JSON.stringify(s)}`);
     await each(s);
     await hands.does(s);
     const said = await page.evaluate(() => window.game.said());

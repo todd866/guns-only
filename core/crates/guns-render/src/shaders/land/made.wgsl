@@ -22,6 +22,7 @@ const RAIL = 6u; const CAR_PARK = 7u; const APRON = 8u; const DRIVE = 9u; const 
 // Fifteen in the low bits, and told apart by the lane bits.
 const KERB_FACE = 31u; const SIDEWALK = 47u; const WINDROW = 63u; const WINDROW_BACK = 79u;
 const DRIVEWAY = 95u;
+const DERBY_TRACK = 111u;
 const FORECOURT = 127u;
 override DETAILED_GRAVEL: bool = false;
 
@@ -654,6 +655,63 @@ fn driveway(p: vec2f) -> bool {
       let dist_fade = 1.0 - smoothstep(200.0, 260.0, length(in.p));
       a = clamp((w - ax - erosion) / max(sx, 0.28) + 0.5, 0.0, 1.0) * dist_fade;
     }
+    case DERBY_TRACK: {
+      // Ploughed Alaskan derby track: bare packed earth with worn wheel ruts and grassy verge in summer,
+      // wet dark mud hole across the pond (d = 64..245 m past start at 42 m), and edge-to-edge chequered start + grid.
+      let d_start = in.at.y - 42.0;
+      let pond = smoothstep(56.0, 74.0, d_start) * (1.0 - smoothstep(235.0, 255.0, d_start));
+      let earth = mix(vec3f(0.155, 0.115, 0.072), vec3f(0.245, 0.188, 0.122), grain.r * 0.55 + patchy.g * 0.45);
+      let mud = mix(vec3f(0.072, 0.052, 0.034), vec3f(0.120, 0.088, 0.058), grain.g * 0.6 + fine.r * 0.4);
+      c = mix(earth, mud, pond);
+      // Twin heavily worn wheel tracks + centre polish along the racing line.
+      let rut_a = stripe(ax, 1.65, 0.68, max(sx, 0.18));
+      let rut_b = stripe(ax, 3.05, 0.52, max(sx, 0.20));
+      let wheel = clamp(rut_a + 0.65 * rut_b, 0.0, 1.0);
+      tracks = wheel;
+      if (close > 0.0) {
+        let sum_only = 1.0 - winter_at(place);
+        c *= mix(1.0, 0.74 + 0.48 * coarse.r, close * sum_only) * mix(1.0, 0.82 + 0.34 * grit.r, fine_close * sum_only);
+        let rut_slope = (clamp((ax - 1.65) / 0.55, -1.0, 1.0) * smoothstep(0.75, 0.10, abs(ax - 1.65)) * sign(x)) * 0.26 * close;
+        relief += normalize(in.across) * rut_slope + (coarse.ba * 2.0 - 1.0) * 0.24 * close * sum_only * (1.0 - 0.65 * pond);
+      }
+      c *= 1.0 - 0.28 * wheel * smoothstep(2.2, 0.25, sx);
+      // Grassy edge fringe in summer where field meets bare earth.
+      let grass_edge = smoothstep(w - 1.05, w - 0.08, ax + 0.45 * (grain.g - 0.5));
+      c = mix(c, vec3f(0.135, 0.165, 0.062) * (0.82 + 0.36 * grain.r), grass_edge * 0.78 * (1.0 - winter_at(place)));
+      // Edge-to-edge chequered start/finish line at along = 42.0 m.
+      let on_line = stripe(d_start, 0.0, 1.10, max(sy, 0.04)) * smoothstep(w - 0.15, w - 0.55, ax);
+      if (on_line > 0.01) {
+        let sq_x = i32(floor((x + 12.0) / 0.95));
+        let sq_y = i32(floor((d_start + 1.10) / 1.10));
+        let white_sq = f32(((sq_x + sq_y) & 1) == 0);
+        let cheq = mix(vec3f(0.032, 0.035, 0.040), vec3f(0.78, 0.79, 0.77), white_sq);
+        let wear = 0.88 - 0.16 * wheel * grain.r;
+        c = mix(c, cheq, on_line * wear);
+        paint_mask = max(paint_mask, on_line * wear);
+      }
+      // Painted starting grid brackets on the flat yard straight (player slot at d=-2, 6 rival slots at d=6.5,13,19.5).
+      if (d_start > -5.5 && d_start < 23.5) {
+        let bar = 0.16;
+        var grid = 0.0;
+        // Player front line & side ticks at d = -2.0, x = 0.0
+        let p_front = stripe(d_start, -0.4, bar, max(sy, 0.04)) * stripe(x, 0.0, 1.40, max(sx, 0.04));
+        let p_sides = stripe(ax, 1.40, bar, max(sx, 0.04)) * stripe(d_start, -1.7, 1.35, max(sy, 0.04));
+        grid = max(p_front, p_sides);
+        // Three staggered pairs of rival grid boxes at x = +-2.6 m
+        let gx = abs(ax - 2.6);
+        for (var row = 0; row < 3; row++) {
+          let r_front = 8.1 + f32(row) * 6.5;
+          let f_bar = stripe(d_start, r_front, bar, max(sy, 0.04)) * stripe(gx, 0.0, 1.20, max(sx, 0.04));
+          let s_bar = stripe(gx, 1.20, bar, max(sx, 0.04)) * stripe(d_start, r_front - 1.25, 1.25, max(sy, 0.04));
+          grid = max(grid, max(f_bar, s_bar));
+        }
+        let g_vis = grid * (0.90 - 0.14 * grain.r) * (1.0 - smoothstep(0.55, 2.0, max(sx, sy)));
+        c = mix(c, vec3f(0.92, 0.90, 0.80), g_vis);
+        paint_mask = max(paint_mask, g_vis);
+      }
+      let erosion = (grain.g - 0.48) * 0.35;
+      a = clamp((w - ax - erosion) / max(sx, 0.25) + 0.5, 0.0, 1.0);
+    }
     case FORECOURT: {
       let z = in.at.y;
       let pad = smoothstep(10.0,10.2,x);
@@ -788,23 +846,58 @@ fn driveway(p: vec2f) -> bool {
       c = mix(c, vec3f(0.12, 0.125, 0.132), wheel * 0.72);
       let dist_fade = 1.0 - smoothstep(200.0, 260.0, length(in.p));
       a *= clamp((w - ax + 0.15) / max(sx, 0.30) + 0.5, 0.0, 1.0) * dist_fade;
+    } else if (look == DERBY_TRACK) {
+      // Clearly darker and smoother than the bright snowfield: hard-packed churned snow worn down to
+      // frozen dirt and polished icy wheel lines, with swept glossy dark blue-grey ice on the pond.
+      let d_start = in.at.y - 42.0;
+      let pond = smoothstep(56.0, 74.0, d_start) * (1.0 - smoothstep(235.0, 255.0, d_start));
+      let edge = smoothstep(w - 0.95, w - 0.05, ax + 0.35 * (grain.g - 0.5));
+      let wheel = tracks * (1.0 - edge);
+      // Dark packed dirt/ice snow bed so the course reads from 200 m away and from above!
+      let track_base = mix(vec3f(0.185, 0.195, 0.215), vec3f(0.285, 0.295, 0.315), grain.r * 0.55 + patchy.g * 0.45);
+      let dirt_rut = mix(vec3f(0.088, 0.075, 0.064), vec3f(0.135, 0.130, 0.128), drag.r);
+      let pond_ice = mix(vec3f(0.105, 0.155, 0.225), vec3f(0.185, 0.245, 0.320), grain.g * 0.6 + drag.g * 0.4);
+      let winter_bed = mix(mix(track_base, dirt_rut, wheel * 0.72), pond_ice, pond * (1.0 - edge * 0.85));
+      // Keep painted start chequers and grid boxes crisp on top of the packed surface!
+      c = mix(winter_bed, c, paint_mask * 0.92);
+      kept = mix(0.16 + 0.12 * grain.r - 0.10 * wheel, 0.92, edge) * (1.0 - paint_mask * 0.95) * (1.0 - pond * 0.75);
+      trodden = mix(0.85, 0.25, edge);
+      ice_track = max(wheel * 0.62, pond * (1.0 - edge) * 0.92) * (1.0 - paint_mask * 0.85);
+      a = clamp((w - ax + 0.20) / max(sx, 0.25) + 0.5, 0.0, 1.0);
     } else if (look == CAR_PARK || look == FORECOURT) {
       kept = mix(0.30, 0.86, smoothstep(0.34, 0.62, grain.r * 0.5 + patchy.g * 0.5));
       trodden = 1.0;
     } else if (look == RAIL) {
       kept = 0.82;
     } else if (look == SIDEWALK) {
-      // Shovelled every morning: concrete with a trodden dusting on it, and the snow of the yard along its far edge.
-      let spill = 1.0 - smoothstep(0.0, max(0.55, sx), w - x + 0.9 * (ragged - 0.5));
-      let thrown = 0.72 * (1.0 - smoothstep(0.0, max(0.30, sx), x + 0.5 * (ragged - 0.5)));
-      kept = max(max(0.96 * spill, thrown), mix(0.10, 0.62, smoothstep(0.38, 0.66, grain.r * 0.5 + patchy.g * 0.5)));
-      trodden = 1.0 - max(spill, 0.6 * thrown);
-      // At a corner feet have carried the snow over it, and it goes under without an edge.
-      let corner = 1.0 - smoothstep(0.30, 0.95, in.hem + 0.9 * (grain.g - 0.5) + 0.3 * (ragged - 0.5));
-      a *= 1.0 - corner * winter_at(place);
+      if ((in.look & 128u) != 0u) {
+        // Cleared shopfront pavement & apron: bare poured concrete with thin trodden winter dusting and scattered grit.
+        kept = mix(0.05, 0.30, smoothstep(0.44, 0.76, grain.r * 0.55 + patchy.g * 0.45));
+        trodden = 1.0;
+        let grit_s = smoothstep(0.70, 0.92, fine.r) * (1.0 - smoothstep(0.05, 0.26, wide));
+        c = mix(c, vec3f(0.16, 0.14, 0.115), grit_s * 0.45);
+      } else {
+        // Shovelled every morning: concrete with a trodden dusting on it, and the snow of the yard along its far edge.
+        let spill = 1.0 - smoothstep(0.0, max(0.55, sx), w - x + 0.9 * (ragged - 0.5));
+        let thrown = 0.72 * (1.0 - smoothstep(0.0, max(0.30, sx), x + 0.5 * (ragged - 0.5)));
+        kept = max(max(0.96 * spill, thrown), mix(0.10, 0.62, smoothstep(0.38, 0.66, grain.r * 0.5 + patchy.g * 0.5)));
+        trodden = 1.0 - max(spill, 0.6 * thrown);
+        if (w < 2.0) {
+          // Among houses nobody clears it down to the stone. Boots pack it along the middle, where it wears through in
+          // places, and the snow of the yard and the road lies over both its edges.
+          let uneven = 0.55 * (ragged - 0.5) + 0.35 * (grain.g - 0.5);
+          let walked = 1.0 - smoothstep(0.20, 0.58, abs(x - 0.5 * w) + uneven);
+          kept = 0.98 - 0.50 * walked * smoothstep(0.56, 0.74, grain.r * 0.5 + patchy.g * 0.5);
+          trodden = 0.85 * walked;
+          a *= mix(1.0, smoothstep(0.02, 0.42, x + uneven) * smoothstep(0.02, 0.42, w - x + uneven), winter_at(place));
+        }
+        // At a corner feet have carried the snow over it, and it goes under without an edge.
+        let corner = 1.0 - smoothstep(0.30, 0.95, in.hem + 0.9 * (grain.g - 0.5) + 0.3 * (ragged - 0.5));
+        a *= 1.0 - corner * winter_at(place);
+      }
     } else if (look == KERB_FACE) {
       // On the side of the yards the snow stands against it.
-      kept = mix(0.40, 0.97, in.end);
+      kept = mix(mix(0.30, 0.95, smoothstep(0.34, 0.60, grain.r * 0.5 + patchy.g * 0.5)), 0.97, in.end);
       a *= mix(1.0, smoothstep(0.0, 0.6, in.hem), winter_at(place));
     }
     // On the yard routes the removable surface carries all the fresh snow.
@@ -888,6 +981,27 @@ fn driveway(p: vec2f) -> bool {
     color = mix(color, color * vec3f(0.44,0.46,0.48) + sheen * (1. + polish), glaze);
     ice_track = max(ice_track,ice * 0.83);
   }
+  if (look == DERBY_TRACK) {
+    let ray = normalize(in.p);
+    let normal = normalize(base + vec3f(bump.x, 0., bump.y) * 0.14);
+    let glancing = 1. - saturate(-dot(ray, normal));
+    if (winter_at(place) > 0. && ice_track > 0.05) {
+      let bounce = reflect(ray, normal);
+      let shine = (0.08 + 0.34 * glancing * glancing) * ice_track;
+      let sky = sky_mirror(bounce, 0.32) * o.sky * shade;
+      let glint = pow(saturate(dot(bounce, frame.sun.xyz)), 24.);
+      color = mix(color, sky + sun * lit * glint * 0.7, shine);
+    } else if (winter_at(place) <= 0.01) {
+      let d_start = in.at.y - 42.0;
+      let pond = smoothstep(56.0, 74.0, d_start) * (1.0 - smoothstep(235.0, 255.0, d_start));
+      if (pond > 0.05) {
+        let bounce = reflect(ray, normal);
+        let mud_wet = pond * (0.10 + 0.32 * glancing * glancing) * (0.5 + 0.5 * grain.g);
+        let sky = sky_mirror(bounce, 0.28) * o.sky * shade;
+        color = mix(color, sky, mud_wet);
+      }
+    }
+  }
   if (RICH && ICE_TRACKS && ice_track > 0.) {
     let ray = normalize(in.p);
     let normal = normalize(base + vec3f(bump.x, 0., bump.y) * 0.09);
@@ -959,7 +1073,7 @@ fn driveway(p: vec2f) -> bool {
       color += vec3f(1.,0.023,0.009)*tails*film*(0.39+0.63*pool)*(0.82+chip.y*0.48);
     }
   }
-  color += c * (1.0 + 0.75 * paint_mask) * headlamps(in.p);
+  color += c * (1.0 + 0.75 * paint_mask) * (headlamps(in.p) + brake_spill(in.p));
   color = misty(color, in.p, place, height, o, sun, lit);
   return vec4f(through_air(color, in.p), a);
 }
@@ -984,7 +1098,10 @@ struct BankPixel {
   let lumps = textureSampleLevel(tops, repeats, surface / 8.3, log2(max(span * 62.0, 1.0)));
   let clods = textureSampleLevel(tops, repeats, surface.yx / 2.9, log2(max(span * 177.0, 1.0)));
   let blot = textureSampleLevel(strokes, repeats, place / 13.0, log2(max(wide * 39.0, 1.0))).r;
-  let near = 1.0 - smoothstep(0.03, 0.30, wide);
+  // Blocks as the blade broke them off lie in heaps, and between the heaps the snow has slid smooth.
+  let blocks = textureSampleLevel(tops, repeats, surface / 27.0 + 0.3, log2(max(span * 19.0, 1.0)));
+  let heap = smoothstep(0.38, 0.66, textureSampleLevel(strokes, repeats, place / 31.0 + 0.4, log2(max(wide * 16.0, 1.0))).r + 0.30 * (blocks.g - 0.5));
+  let near = (1.0 - smoothstep(0.03, 0.30, wide)) * mix(0.22, 1.0, heap);
   // The face between its rails, turned over at the top and out at the foot so that no edge shows.
   let face = cross(dpdx(in.p), dpdy(in.p));
   let flat_ = select(vec3f(0.0, 1.0, 0.0), normalize(face) * select(-1.0, 1.0, face.y >= 0.0), dot(face, face) > 1e-14);
@@ -995,7 +1112,7 @@ struct BankPixel {
   let foot = smoothstep(0.04, select(0.37, 0.68, outer), up + scatter * (1.0 - up));
   let flank = foot * (1.0 - smoothstep(0.52, 1.0, up));
   let terrain = normalize(vec3f(-in.climb.x, 1.0, -in.climb.y));
-  let tilt = (0.5 - lumps.ba) * 1.05 * (1.0 - smoothstep(0.1, 0.9, span)) + (0.5 - clods.ab) * 0.70 * near;
+  let tilt = ((0.5 - lumps.ba) * mix(0.28, 0.80, heap) + (0.5 - blocks.ba) * mix(0.35, 0.85, heap)) * (1.0 - smoothstep(0.1, 0.9, span)) + (0.5 - clods.ab) * 0.70 * near;
   // Relax the diagonal between the two triangles of each plough pass.
   let slope = in.across * select(-0.65, 0.48, outer);
   let rounded = normalize(terrain + vec3f(slope.x, 0., slope.y));
@@ -1004,7 +1121,7 @@ struct BankPixel {
   // Grit and brine thrown up by the traffic: most low down on the side toward the road.
   let toward_road = select(0.0, 1.0, look == WINDROW);
   let dirt = toward_road * (1.0 - smoothstep(0.10, 0.92, up + 0.55 * (blot - 0.5) + 0.35 * (clods.r - 0.5) * near));
-  var c = SNOW * (0.86 + 0.14 * lumps.r) * (1.0 - 0.16 * near * smoothstep(0.45, 0.15, clods.r));
+  var c = SNOW * (0.86 + 0.14 * mix(0.75, mix(lumps.r, blocks.r, 0.5), 0.3 + 0.7 * heap)) * (1.0 - 0.16 * near * smoothstep(0.45, 0.15, clods.r));
   c = mix(c, vec3f(0.300, 0.285, 0.262) * (0.72 + 0.56 * clods.r), dirt * 0.66);
   let o = outlook(place);
   let uv = (in.p.xz - land.paint.xy) * land.paint.z;
@@ -1024,9 +1141,9 @@ struct BankPixel {
       let broken = textureSampleLevel(tops, repeats, surface / 5.2, log2(max(1., pixel * 98.)));
       let chips = textureSampleLevel(tops, repeats, surface.yx / 1.7, log2(max(1., pixel * 301.)));
       let fine = 1. - smoothstep(0.009, 0.048, pixel);
-      let relief = (0.5 - broken.ba) * 0.55 + (0.5 - chips.ab) * 0.46 * fine;
+      let relief = ((0.5 - broken.ba) * 0.55 + (0.5 - chips.ab) * 0.46 * fine) * mix(0.30, 1.0, heap);
       n = normalize(n + vec3f(relief.x, 0., relief.y) * close);
-      let pocket = smoothstep(0.53, 0.22, broken.r);
+      let pocket = smoothstep(0.53, 0.22, broken.r) * mix(0.15, 1.0, heap);
       let tint = vec3f(1.04, 1., 0.97) - vec3f(0.38, 0.26, 0.12) * pocket;
       c *= mix(vec3f(1.), tint * (1. + 0.36 * (chips.r - 0.5) * fine), close);
       c += vec3f(frost(surface, pixel) * (1. - dirt) * 0.4);

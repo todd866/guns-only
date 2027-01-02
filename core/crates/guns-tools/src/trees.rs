@@ -15,7 +15,11 @@ use crate::picture::Picture;
 
 const DISTANCES: [f64; 5] = [6.0, 20.0, 60.0, 150.0, 500.0];
 const NEEDLES: [f32; 3] = [0.028, 0.050, 0.030];
-const BIRCH_SUMMER: [f32; 3] = [0.060, 0.082, 0.026];
+const BIRCH_SUMMER: [f32; 3] = [0.030, 0.054, 0.027];
+const AUTUMN_GOLD: [f32; 3] = [0.158, 0.130, 0.040];
+const AUTUMN_RUSSET: [f32; 3] = [0.118, 0.082, 0.038];
+const AUTUMN_OLIVE: [f32; 3] = [0.026, 0.048, 0.025];
+const AUTUMN_STRAW: [f32; 3] = [0.148, 0.128, 0.046];
 
 #[derive(Clone, Copy)]
 enum Lighting {
@@ -88,8 +92,17 @@ fn shrink_quarter(p: &Picture) -> Picture {
     shrink_half(&shrink_half(p))
 }
 
-fn render_view(stage: &mut Stage, eye: V3, heading_deg: f64, pitch_deg: f64, lighting: Lighting, winter: bool) -> Picture {
-    stage.land().season = season(winter);
+fn season_canyon(autumn: f32, winter: f32) -> Season {
+    Season {
+        autumn,
+        winter,
+        snow_line: if winter > 0.5 { 0.0 } else { maps::CANYON.snow_line as f32 },
+        ..Season::of(&maps::CANYON)
+    }
+}
+
+fn render_view_season(stage: &mut Stage, eye: V3, heading_deg: f64, pitch_deg: f64, lighting: Lighting, s: Season) -> Picture {
+    stage.land().season = s;
     let weather = lighting.weather();
     stage.clouds(&weather);
     let frame = Frame::default();
@@ -108,6 +121,81 @@ fn render_view(stage: &mut Stage, eye: V3, heading_deg: f64, pitch_deg: f64, lig
         exposure: 1.0,
     };
     stage.picture(&scene)
+}
+
+fn render_view(stage: &mut Stage, eye: V3, heading_deg: f64, pitch_deg: f64, lighting: Lighting, winter: bool) -> Picture {
+    render_view_season(stage, eye, heading_deg, pitch_deg, lighting, season(winter))
+}
+
+/// Find a flat open meadow on the Canyon map for isolated broadleaf specimens.
+fn find_canyon_clearing(stage: &mut Stage) -> [f64; 2] {
+    let ground = stage.land().ground().unwrap().clone();
+    let mut best = ([21_000.0, 12_600.0], f64::MAX);
+    for iy in -12..=12 {
+        for ix in -12..=12 {
+            let p = [21_000.0 + ix as f64 * 160.0, 12_600.0 + iy as f64 * 160.0];
+            let c = stage.land().cover_at(p[0], p[1]);
+            if c[2] > 0.05 || c[3] > 0.25 { continue; }
+            let h0 = ground.height(p[0], p[1]);
+            if h0 > 700.0 { continue; }
+            let mut max_diff = 0.0_f64;
+            for d in [15.0, 50.0, 150.0, 400.0] {
+                max_diff = max_diff.max((ground.height(p[0], p[1] - d) - h0).abs());
+            }
+            let score = max_diff + (c[0] as f64) * 8.0;
+            if score < best.1 { best = (p, score); }
+        }
+    }
+    best.0
+}
+
+/// Find a clean deciduous wood's edge on the Canyon map facing south over open ground.
+fn find_canyon_edge(stage: &mut Stage) -> [f64; 2] {
+    let ground = stage.land().ground().unwrap().clone();
+    let mut best = ([-19_500.0, -21_000.0], f64::MAX);
+    for &(cx, cz) in &[(-19_500.0, -21_000.0), (14_000.0, 34_000.0), (20_000.0, 14_000.0), (-8_000.0, 8_000.0)] {
+        for iy in -20..=20 {
+            for ix in -20..=20 {
+                let p = [cx + ix as f64 * 140.0, cz + iy as f64 * 140.0];
+                let ahead = stage.land().cover_at(p[0], p[1] + 28.0);
+                let deep = stage.land().cover_at(p[0], p[1] + 85.0);
+                let behind_near = stage.land().cover_at(p[0], p[1] - 28.0);
+                let behind_mid = stage.land().cover_at(p[0], p[1] - 120.0);
+                let behind_far = stage.land().cover_at(p[0], p[1] - 350.0);
+                let h0 = ground.height(p[0], p[1]);
+                if h0 > 680.0 || ahead[0] < 0.72 || deep[0] < 0.75 || ahead[2] > 0.05 || behind_near[0] > 0.18 || behind_mid[0] > 0.22 || behind_near[2] > 0.10 {
+                    continue;
+                }
+                let slope = (ground.height(p[0], p[1] - 60.0) - h0).abs() + (ground.height(p[0], p[1] + 40.0) - h0).abs();
+                let score = slope + (behind_far[0] as f64) * 20.0 + (behind_far[2] as f64) * 15.0 - (ahead[0] as f64) * 5.0;
+                if score < best.1 { best = (p, score); }
+            }
+        }
+    }
+    best.0
+}
+
+/// Find a dense lowland broadleaf canyon forest (below 600 m so deciduous crowns dominate) for the 75 m and 300 m jet views.
+fn find_canyon_forest(stage: &mut Stage) -> [f64; 2] {
+    let ground = stage.land().ground().unwrap().clone();
+    let mut best = ([-20_000.0, -22_000.0], f64::MIN);
+    for &(cx, cz) in &[(-20_000.0, -22_000.0), (14_000.0, 36_000.0), (8_000.0, 26_000.0)] {
+        for iy in -12..=12 {
+            for ix in -12..=12 {
+                let p = [cx + ix as f64 * 200.0, cz + iy as f64 * 200.0];
+                let h0 = ground.height(p[0], p[1]);
+                if h0 > 620.0 { continue; }
+                // Look south-west (heading 215 deg), so sample forest ahead of camera.
+                let mut fsum = 0.0_f64;
+                for d in [120.0, 280.0, 500.0, 800.0] {
+                    let c = stage.land().cover_at(p[0] - d * 0.57, p[1] - d * 0.82);
+                    fsum += c[0] as f64 - c[2] as f64 * 0.5;
+                }
+                if fsum > best.1 { best = (p, fsum); }
+            }
+        }
+    }
+    best.0
 }
 
 /// Find a flat open meadow in the Matanuska / Palmer valley (away from runways and towns)
@@ -170,8 +258,9 @@ fn report_stats(label: &str, stage: &mut Stage) {
     let (scenery_tris, scenery_calls) = stage.land().scenery_geometry();
     let (_, instances) = stage.land().vegetation_stats();
     let bd = stage.land().scenery_breakdown();
+    let (dots, alpha_dots) = stage.land().scenery_dots();
     println!(
-        "{label}: land={land_tris} tris ({land_calls} calls) | scenery={scenery_tris} tris ({scenery_calls} calls, {instances} inst) | whole={} near={} out={} in={}",
+        "{label}: land={land_tris} tris ({land_calls} calls) | scenery={scenery_tris} tris ({scenery_calls} calls, {instances} inst) | dots={dots} (alpha={alpha_dots}) | whole={} near={} out={} in={}",
         bd[0].0, bd[1].0, bd[2].0, bd[3].0
     );
 }
@@ -194,7 +283,7 @@ fn diff_metric(a: &Picture, b: &Picture) -> (f64, f64) {
 
 pub fn run(args: &[String]) {
     let [dir, rest @ ..] = args else {
-        eprintln!("usage: guns trees OUT [WIDTHxHEIGHT] [mac|tv] [all|distances|lighting|motion|counts]");
+        eprintln!("usage: guns trees OUT [WIDTHxHEIGHT] [mac|tv] [all|distances|lighting|motion|counts|round|leaf|leaf-counts|leaf-motion]");
         std::process::exit(2);
     };
     std::fs::create_dir_all(dir).expect("trees output directory");
@@ -206,6 +295,11 @@ pub fn run(args: &[String]) {
         other => panic!("expected mac or tv, got {other}"),
     };
     let filter = rest.get(2).map(String::as_str).unwrap_or("all");
+
+    if matches!(filter, "leaf" | "leaf-counts" | "leaf-motion" | "leaf-round") {
+        run_leaf(dir, size, quality, mode, filter);
+        return;
+    }
 
     let mut stage = Stage::open(size, quality);
     crate::land::load_land(&mut stage, &crate::land::assets(), &maps::ALASKA);
@@ -229,7 +323,7 @@ pub fn run(args: &[String]) {
         "spruce_tall_b"
     };
 
-    // 0. Baseline geometry counts for alaska-palmer and wood's edge.
+    // 0. Baseline geometry counts for alaska-palmer, wood's edge, and canyon forest.
     if matches!(filter, "all" | "counts" | "round") {
         stage.land().clearing(None);
         stage.land().set_specimens(&[]).unwrap();
@@ -244,7 +338,11 @@ pub fn run(args: &[String]) {
                 pic.save(&format!("{dir}/woods-edge-winter-{d:.0}m.png"));
             }
         }
-        if filter == "counts" { return; }
+        if filter == "counts" {
+            drop(stage);
+            run_leaf(dir, size, quality, mode, "leaf-counts");
+            return;
+        }
     }
 
     // Fast inspection round: key views across white spruce, black spruce, wood's edge (6/20/60/150/500m),
@@ -450,5 +548,206 @@ pub fn run(args: &[String]) {
         let mean_d = diffs.iter().map(|d| d.0).sum::<f64>() / diffs.len().max(1) as f64;
         let peak_d = diffs.iter().map(|d| d.0).fold(0.0_f64, f64::max);
         println!("motion 24f @ 60 km/h: mean frame diff={mean_d:.2}/255 peak frame diff={peak_d:.2}/255 -> {dir}/sheet-motion.png");
+    }
+
+    if filter == "all" {
+        drop(stage);
+        run_leaf(dir, size, quality, mode, "leaf");
+    }
+}
+
+/// Broadleaf tree and Canyon autumn forest inspection:
+/// cottonwood, oak, birch, bush at 6/20/60/150/500 m; low jet views at 75 m and 300 m looking 20 deg down;
+/// Canyon wood's edge counts; and 24-frame fly-past (250 kt) + drive-past (60 km/h) motion checks.
+fn run_leaf(dir: &str, size: (u32, u32), quality: Quality, mode: &str, filter: &str) {
+    let mut stage = Stage::open(size, quality);
+    crate::land::load_land(&mut stage, &crate::land::assets(), &maps::CANYON);
+    let ground = stage.land().ground().unwrap().clone();
+    let clearing = find_canyon_clearing(&mut stage);
+    let edge = find_canyon_edge(&mut stage);
+    let forest = find_canyon_forest(&mut stage);
+    println!(
+        "guns trees leaf ({mode} {}x{}): clearing=({:.0},{:.0}) edge=({:.0},{:.0}) forest=({:.0},{:.0})",
+        size.0, size.1, clearing[0], clearing[1], edge[0], edge[1], forest[0], forest[1]
+    );
+
+    let autumn = season_canyon(1.0, 0.0);
+    let summer = season_canyon(0.0, 0.0);
+    let winter = season_canyon(1.0, 1.0);
+
+    // 1. Low-jet views over the Canyon autumn wood (75 m and 300 m up, looking 20 deg down, low sun) & counts.
+    if matches!(filter, "leaf" | "leaf-counts" | "leaf-round") {
+        stage.land().clearing(None);
+        stage.land().set_specimens(&[]).unwrap();
+        for &(alt, tag) in &[(75.0_f64, "canyon-forest-75m"), (300.0, "canyon-forest-300m")] {
+            let eye_y = ground.height(forest[0], forest[1]) + alt;
+            let pic = render_view_season(&mut stage, v3(forest[0], eye_y, forest[1]), 215.0, -20.0, Lighting::Side, autumn);
+            report_stats(tag, &mut stage);
+            if filter != "leaf-counts" {
+                pic.save(&format!("{dir}/{tag}.png"));
+            }
+        }
+        for &d in &[20.0_f64, 60.0, 150.0] {
+            let eye_above = if d >= 150.0 { 4.5 } else { 1.6 };
+            let eye_y = ground.height(edge[0], edge[1] - d) + eye_above;
+            let pic = render_view_season(&mut stage, v3(edge[0], eye_y, edge[1] - d), 0.0, 2.0, Lighting::Side, autumn);
+            report_stats(&format!("canyon-edge-{d:.0}m"), &mut stage);
+            if filter != "leaf-counts" {
+                pic.save(&format!("{dir}/canyon-edge-autumn-{d:.0}m.png"));
+            }
+        }
+        if filter == "leaf-counts" { return; }
+        // Also capture 6 m and 500 m wood's edge + backlit / summer / winter views of the wood's edge.
+        for &(d, s, light, name) in &[
+            (6.0, autumn, Lighting::Side, "canyon-edge-autumn-6m"),
+            (500.0, autumn, Lighting::Side, "canyon-edge-autumn-500m"),
+            (20.0, autumn, Lighting::Against, "canyon-edge-autumn-against-20m"),
+            (20.0, summer, Lighting::Side, "canyon-edge-summer-20m"),
+            (60.0, winter, Lighting::Side, "canyon-edge-winter-60m"),
+            (75.0, summer, Lighting::Side, "canyon-forest-summer-75m"),
+        ] {
+            let (eye, hdg, pitch) = if name.starts_with("canyon-forest") {
+                (v3(forest[0], ground.height(forest[0], forest[1]) + d, forest[1]), 215.0, -20.0)
+            } else {
+                let eye_above = if d >= 150.0 { 4.5 } else { 1.6 };
+                (v3(edge[0], ground.height(edge[0], edge[1] - d) + eye_above, edge[1] - d), 0.0, 2.0)
+            };
+            let pic = render_view_season(&mut stage, eye, hdg, pitch, light, s);
+            pic.save(&format!("{dir}/{name}.png"));
+        }
+    }
+
+    // 2. Specimens at 6, 20, 60, 150, 500 m: cottonwood, oak, birch, bush (autumn) + summer/winter/backlit studies.
+    if matches!(filter, "leaf" | "leaf-round") {
+        struct LeafSubject {
+            label: &'static str,
+            item: &'static str,
+            scale: f32,
+            height_est: f64,
+            autumn_col: [f32; 3],
+            summer_col: [f32; 3],
+        }
+        let subjects = [
+            LeafSubject { label: "cottonwood", item: "poplar_a", scale: 0.85, height_est: 21.0, autumn_col: AUTUMN_GOLD, summer_col: BIRCH_SUMMER },
+            LeafSubject { label: "oak", item: "oak_a", scale: 0.85, height_est: 16.0, autumn_col: AUTUMN_RUSSET, summer_col: AUTUMN_OLIVE },
+            LeafSubject { label: "birch", item: "birch_a", scale: 0.90, height_est: 15.0, autumn_col: AUTUMN_STRAW, summer_col: BIRCH_SUMMER },
+            LeafSubject { label: "bush", item: "bush_a", scale: 1.0, height_est: 2.7, autumn_col: AUTUMN_RUSSET, summer_col: BIRCH_SUMMER },
+        ];
+        stage.land().clearing(Some((clearing, [280.0, 280.0])));
+        let mut thumbs = Vec::new();
+        for s in &subjects {
+            stage.land().set_specimens(&[(s.item, clearing, s.scale, s.autumn_col)]).unwrap();
+            let dists: &[f64] = if filter == "leaf-round" { &[6.0, 20.0, 150.0] } else { &DISTANCES };
+            for &d in dists {
+                let eye_above = if d >= 150.0 { 4.5 } else { 1.6 };
+                let eye_z = clearing[1] - d;
+                let eye_y = ground.height(clearing[0], eye_z) + eye_above;
+                let pitch = frame_tree_pitch(d, eye_above, s.height_est);
+                let pic = render_view_season(&mut stage, v3(clearing[0], eye_y, eye_z), 0.0, pitch, Lighting::Side, autumn);
+                pic.save(&format!("{dir}/{}-autumn-{d:.0}m.png", s.label));
+                thumbs.push(shrink_quarter(&pic));
+            }
+            // Backlit (against sun) at 20 m, summer at 20 m, and winter bare/frost at 20 m.
+            let eye_z = clearing[1] - 20.0;
+            let eye_y = ground.height(clearing[0], eye_z) + 1.6;
+            let pitch = frame_tree_pitch(20.0, 1.6, s.height_est);
+            let pic_back = render_view_season(&mut stage, v3(clearing[0], eye_y, eye_z), 0.0, pitch, Lighting::Against, autumn);
+            pic_back.save(&format!("{dir}/{}-autumn-against-20m.png", s.label));
+
+            stage.land().set_specimens(&[(s.item, clearing, s.scale, s.summer_col)]).unwrap();
+            let pic_sum = render_view_season(&mut stage, v3(clearing[0], eye_y, eye_z), 0.0, pitch, Lighting::Side, summer);
+            pic_sum.save(&format!("{dir}/{}-summer-20m.png", s.label));
+
+            let pic_win = render_view_season(&mut stage, v3(clearing[0], eye_y, eye_z), 0.0, pitch, Lighting::Side, winter);
+            pic_win.save(&format!("{dir}/{}-winter-20m.png", s.label));
+        }
+        let cols = if filter == "leaf-round" { 3 } else { DISTANCES.len() as u32 };
+        Picture::grid(&thumbs, cols).save(&format!("{dir}/sheet-leaf-distances.png"));
+        println!("wrote {dir}/sheet-leaf-distances.png");
+    }
+
+    // 3. Motion stability: 24 frames fly-past at 250 kt (128.61 m/s) over canyon woods + 24 frames drive-past at 60 km/h (16.67 m/s).
+    if matches!(filter, "leaf" | "leaf-motion") {
+        stage.land().clearing(None);
+        stage.land().set_specimens(&[]).unwrap();
+        let weather = Lighting::Side.weather();
+        stage.clouds(&weather);
+        stage.land().season = autumn;
+        let frame = Frame::default();
+
+        // 250 knots = 128.611 m/s at 75 m AGL, looking 20 deg down over the canyon woods.
+        let jet_speed = 250.0 * 1852.0 / 3600.0;
+        let dt = 1.0 / 24.0;
+        let hdg = 215.0_f64;
+        let (sh, ch) = guns_core::math::sin_cos(deg(hdg));
+        let mut prev: Option<Picture> = None;
+        let mut strip = Vec::new();
+        let mut diffs = Vec::new();
+        let base_y = ground.height(forest[0], forest[1]) + 85.0;
+        for k in 0..24 {
+            let dist = jet_speed * dt * k as f64;
+            let x = forest[0] + sh * dist;
+            let z = forest[1] + ch * dist;
+            let y = base_y.max(ground.height(x, z) + 60.0);
+            let scene = Scene {
+                seat: Seat::Outside,
+                frame: &frame,
+                camera: Camera {
+                    eye: v3(x, y, z),
+                    att: Quat::from_heading_pitch_bank(deg(hdg), deg(-20.0), 0.0),
+                    fov_y: deg(56.0),
+                    near: 0.1,
+                },
+                light: Lighting::Side.light(hdg),
+                weather,
+                time: 100.0 + dt * k as f64,
+                exposure: 1.0,
+            };
+            if k == 0 { let _ = stage.picture(&scene); }
+            let pic = stage.picture(&scene);
+            if let Some(p) = &prev { diffs.push(diff_metric(p, &pic)); }
+            if k % 6 == 0 { pic.save(&format!("{dir}/flypast-{k:02}.png")); }
+            strip.push(shrink_quarter(&pic));
+            prev = Some(pic);
+        }
+        Picture::grid(&strip, 6).save(&format!("{dir}/sheet-flypast-250kt.png"));
+        let mean_d = diffs.iter().map(|d| d.0).sum::<f64>() / diffs.len().max(1) as f64;
+        let peak_d = diffs.iter().map(|d| d.0).fold(0.0_f64, f64::max);
+        println!("flypast 24f @ 250 kt: mean frame diff={mean_d:.2}/255 peak frame diff={peak_d:.2}/255 -> {dir}/sheet-flypast-250kt.png");
+
+        // 60 km/h drive past the canyon broadleaf wood's edge.
+        let car_speed = 60.0 / 3.6;
+        let mut prev: Option<Picture> = None;
+        let mut strip = Vec::new();
+        let mut diffs = Vec::new();
+        for k in 0..24 {
+            let x = edge[0] - 8.0 + car_speed * dt * k as f64;
+            let z = edge[1] - 22.0;
+            let y = ground.height(x, z) + 1.5;
+            let scene = Scene {
+                seat: Seat::Outside,
+                frame: &frame,
+                camera: Camera {
+                    eye: v3(x, y, z),
+                    att: Quat::from_heading_pitch_bank(deg(65.0), deg(1.5), 0.0),
+                    fov_y: deg(56.0),
+                    near: 0.1,
+                },
+                light: Lighting::Side.light(65.0),
+                weather,
+                time: 100.0 + dt * k as f64,
+                exposure: 1.0,
+            };
+            if k == 0 { let _ = stage.picture(&scene); }
+            let pic = stage.picture(&scene);
+            if let Some(p) = &prev { diffs.push(diff_metric(p, &pic)); }
+            if k % 6 == 0 { pic.save(&format!("{dir}/drivepast-{k:02}.png")); }
+            strip.push(shrink_quarter(&pic));
+            prev = Some(pic);
+        }
+        Picture::grid(&strip, 6).save(&format!("{dir}/sheet-drivepast-60kmh.png"));
+        let mean_d = diffs.iter().map(|d| d.0).sum::<f64>() / diffs.len().max(1) as f64;
+        let peak_d = diffs.iter().map(|d| d.0).fold(0.0_f64, f64::max);
+        println!("drivepast 24f @ 60 km/h: mean frame diff={mean_d:.2}/255 peak frame diff={peak_d:.2}/255 -> {dir}/sheet-drivepast-60kmh.png");
     }
 }

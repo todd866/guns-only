@@ -76,6 +76,8 @@ fn toward(c: f32, g: f32) -> f32 {
     let ambient = driving_dark()*vec3f(0.018,0.032,0.063);
     spill = ambient*1.6 + 0.24*(headlamps(middle)-ambient);
   }
+  // Exhaust smoke & snow spray directly behind braking tail lamps catch a rich deep-red glow.
+  spill += brake_spill(middle) * 1.15;
   let clear = through_air(vec3f(1.0), middle);
   let haze = through_air(vec3f(0.0), middle);
   return V(frame.view_proj * vec4f(p, 1.0), q, (more.x + up.y * q.y * r + right.y * q.x * long * r) / r, uv, color.a * near, sun,

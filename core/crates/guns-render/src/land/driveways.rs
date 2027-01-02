@@ -193,18 +193,25 @@ pub(super) fn house_driveway(
             let h_bits = hash(b.at[0] as i32, b.at[1] as i32, 761);
             let car = if length >= 6.8 && (h_bits & 1) == 0 {
                 // Place car clear of both garage door and road edge.
-                let along_car = (3.3_f64).min(length - 3.3).max(2.9);
+                let along_car = (3.4_f64).min(length - 3.3).max(3.05);
                 let cp = [door[0] + dir[0] * along_car, door[1] + dir[1] * along_car];
-                if towns.over(cp, 1.35).all(|other| std::ptr::eq(other, b))
+                let drive_heading = atan2(dir[0], dir[1]);
+                let car_heading = if (h_bits >> 1).is_multiple_of(5) {
+                    drive_heading
+                } else {
+                    drive_heading + core::f64::consts::PI
+                };
+                let (cs, cc) = sin_cos(car_heading);
+                let corners_clear = [(-0.98_f64, -2.60_f64), (0.98, -2.60), (-0.98, 2.60), (0.98, 2.60)]
+                    .into_iter()
+                    .all(|(rx, fz)| {
+                        let q = [cp[0] + cc * rx + cs * fz, cp[1] - cs * rx + cc * fz];
+                        towns.over(q, 0.15).next().is_none()
+                    });
+                if corners_clear
+                    && towns.over(cp, 1.35).all(|other| std::ptr::eq(other, b))
                     && roads.away(w, cp) > way.width * 0.5 + 2.7
                 {
-                    // 80% nose-in toward garage, 20% backed in facing the road.
-                    let drive_heading = atan2(dir[0], dir[1]);
-                    let car_heading = if (h_bits >> 1).is_multiple_of(5) {
-                        drive_heading
-                    } else {
-                        drive_heading + core::f64::consts::PI
-                    };
                     Some((cp, car_heading))
                 } else {
                     None
