@@ -72,6 +72,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("SEWARD", "Seward"),
     ("SEWARD HWY", "Seward Hwy"),
     ("SPACE FLIGHT", "Space flight"), // and not the key
+    ("SPENARD", "Spenard"),
     ("TANAKA", "Tanaka"),
     ("TED'S", "Ted's"),
     ("TIDELINE", "Tideline"),
@@ -232,6 +233,7 @@ pub fn install() {
 
 pub(crate) const STRIP: &str = "DRAG STRIP";
 pub(crate) const KARTS: &str = "KARTS";
+pub(crate) const DERBY: &str = "DRONE RACE";
 pub(crate) const PLOUGH: &str = "SNOW PLOUGH";
 pub(crate) const ROUGH: &str = "ROUGH TRACK";
 

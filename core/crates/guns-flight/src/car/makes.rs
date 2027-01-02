@@ -359,6 +359,18 @@ pub static PLOUGH: Make = Make {
     ..CAIRN
 };
 
+/// Three-axle Alaskan fire engine: 12 tonnes empty, 21 tonnes full (via extra_mass), tall, heavy to stop.
+pub static FIRE_ENGINE: Make = Make {
+    name: "FIRE ENGINE", weight: 12_000., power: 330_000., pull: 68_000., top_speed: 28.0, back_speed: 7.0,
+    front: 2.45, back: 2.025, high: 1.28, track: 2.06, radius: 0.54, wide: 2.55, nose: 3.65, tail: 4.95,
+    reach: 0.44, spring: 220_000., damper: 26_000., stiff: 0.24, lazy: [6.8, 7.6, 1.85],
+    drives_front: 0.30, brakes_front: 0.48, brakes: 0.55, engine_brakes: 0.95,
+    grip: 0.88, digs: 1.25, tail_grip: 1.0, spins: 0.90, keen: 7.2,
+    most_turn: 0.54, turns: 1.35, calm: 14.0, crabs: 0.0, catches: 0.55, held: 0.22,
+    slides_to: 0.48, blunt: 5.8,
+    ..CAIRN
+};
+
 /// Rear contact pair samples the two edges of one belt. The front pair are skis.
 pub static SNOWMOBILE: Make = Make {
     name:"Snowmobile", weight:310., tracked:false, high:0.49, front:0.94, back:0.68,

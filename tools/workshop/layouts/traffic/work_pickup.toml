@@ -1,0 +1,61 @@
+# Older Alaskan crew-cab work pickup with a separate fitted topper cap on its bed.
+# Original proportions, no real maker shape or badge; distinct from the player's open-bed pickup.
+# All dimensions in millimetres, car-floor axes (+X right, +Y up, +Z forward, Y = 0 tyre contact,
+# Z = 0 midpoint between front and rear axles).
+
+[meta]
+name = "work_pickup"
+kind = "work_pickup"
+description = "Older two-row work pickup with pickup bed, tailgate, and separate bed cap (5.56 m x 1.94 m x 1.92 m)"
+plate_slot = 3
+length_mm = 5560
+width_mm = 1940
+height_mm = 1920
+wheelbase_mm = 3480
+front_overhang_mm = 920
+rear_overhang_mm = 1160
+track_mm = 1650
+tyre_radius_mm = 385
+tyre_width_mm = 255
+rim_radius_mm = 215
+rim_spokes = 6
+
+[body]
+rocker_y_mm = 380
+waist_y_mm = 1160
+shoulder_y_mm = 1060
+roof_edge_y_mm = 1825
+roof_crown_y_mm = 1890
+cap_roof_y_mm = 1920
+hood_front_y_mm = 1060
+hood_rear_y_mm = 1175
+trunk_y_mm = 1160
+nose_z_mm = 2660
+hood_rear_z_mm = 1200
+windscreen_top_z_mm = 600
+cab_rear_z_mm = -620
+bed_front_z_mm = -680
+roof_rear_z_mm = -2750
+trunk_front_z_mm = -2860
+tail_z_mm = -2900
+# Two-row cab (front + rear doors), 60 mm cab-to-bed gap, openable-style bed with tailgate, separate fiberglass topper cap
+windscreen_lean_deg = 43
+rear_glass_lean_deg = 12
+tumblehome_mm = 140
+barrel_mm = 20
+shoulder_bevel_mm = 45
+arch_clearance_mm = 78
+arch_flare_mm = 34
+bed_cap = true
+door_seams_z_mm = [-560, 260, 1100]
+handle_y_mm = 1020
+handle_z_mm = [-380, 420]
+bumper_style = "chrome"
+grille_style = "pickup"
+exhaust_x_mm = 680
+exhaust_y_mm = 330
+driver_x_mm = -420
+driver_y_mm = 860
+driver_z_mm = 260
+snow_roof_mm = 155
+snow_hood_mm = 110

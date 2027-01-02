@@ -545,6 +545,123 @@ fn atlas_regions(side: usize) -> Vec<[usize; 4]> {
     out
 }
 
+/// Broadleaf cutout atlas regions (Layer 1):
+/// Row 0: 4 square side twigs; Row 1 left: 2 square top twigs; Row 1 right: 6 square overhead impostors
+/// (skipping the 2 opaque tileable bark cells at (5,3) and (7,3)); Rows 2-3: 4x8 = 32 square side impostors.
+fn leaf_atlas_regions(side: usize) -> Vec<[usize; 4]> {
+    let mut out = Vec::with_capacity(44);
+    let q = side / 4;
+    let e = side / 8;
+    for col in 0..4 {
+        out.push([col * q, 0, (col + 1) * q, q]);
+    }
+    for col in 0..2 {
+        out.push([col * q, q, (col + 1) * q, 2 * q]);
+    }
+    for row in 2..4 {
+        for col in 4..8 {
+            // (5,3) holds furrowed bark and (7,3) holds paper birch bark: opaque seamless tiles, never zero-bordered.
+            if row == 3 && (col == 5 || col == 7) {
+                continue;
+            }
+            out.push([col * e, row * e, (col + 1) * e, (row + 1) * e]);
+        }
+    }
+    for row in 4..8 {
+        for col in 0..8 {
+            out.push([col * e, row * e, (col + 1) * e, (row + 1) * e]);
+        }
+    }
+    out
+}
+
+/// Coverage-preserving mip chain for the baked broadleaf attribute atlas (`leaf_color`).
+pub fn leaf_color_mips(mut base: Vec<[u8; 4]>, side: usize) -> Copies<[u8; 4]> {
+    for p in &mut base {
+        if p[3] < 12 { p[3] = 0; }
+    }
+    let regions = leaf_atlas_regions(side);
+    zero_region_borders(&mut base, side, 3, &regions);
+    let targets = tile_coverages(&base, side, 3, &regions);
+    let mut levels = vec![(side, base)];
+    while let Some((n, prev)) = levels.last().filter(|(n, _)| *n > 1) {
+        let n = *n;
+        let next_n = n / 2;
+        let mut next = grid(next_n, |i, j| {
+            let (x, y) = (2 * i, 2 * j);
+            let four = [prev[y * n + x], prev[y * n + x + 1], prev[(y + 1) * n + x], prev[(y + 1) * n + x + 1]];
+            let mut wsum = 0.0_f32;
+            let (mut luma, mut wood, mut turn, mut asum) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+            for t in four {
+                let a = t[3] as f32 / 255.0;
+                asum += a;
+                let w = a.max(0.01);
+                wsum += w;
+                let l = t[0] as f32 / 255.0;
+                luma += l * l * w;
+                wood += (t[1] as f32 / 255.0) * w;
+                turn += (t[2] as f32 / 255.0) * w;
+            }
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            let a_out = byte(asum * 0.25);
+            [
+                byte((luma / wsum).sqrt()),
+                byte(wood / wsum),
+                byte(turn / wsum),
+                if next_n >= 32 && a_out < 10 { 0 } else { a_out },
+            ]
+        });
+        if next_n >= 16 {
+            let next_regions = leaf_atlas_regions(next_n);
+            if next_n >= 32 { zero_region_borders(&mut next, next_n, 3, &next_regions); }
+            rescale_tile_coverage(&mut next, next_n, 3, &next_regions, &targets, None);
+        }
+        levels.push((next_n, next));
+    }
+    levels
+}
+
+/// Coverage-preserving mip chain for the broadleaf winter sheet (R=bare twigs, G=sparse leaves, B=rime, A=retention).
+pub fn leaf_winter_mips(mut base: Vec<[u8; 4]>, side: usize) -> Copies<[u8; 4]> {
+    for p in &mut base {
+        for v in p.iter_mut().take(3) {
+            if *v < 10 { *v = 0; }
+        }
+        if p[2] == 0 { p[3] = 0; }
+    }
+    let regions = leaf_atlas_regions(side);
+    for ch in 0..3 {
+        zero_region_borders(&mut base, side, ch, &regions);
+    }
+    let targets = [
+        tile_coverages(&base, side, 0, &regions),
+        tile_coverages(&base, side, 1, &regions),
+        tile_coverages(&base, side, 2, &regions),
+    ];
+    let mut levels = vec![(side, base)];
+    while let Some((n, prev)) = levels.last().filter(|(n, _)| *n > 1) {
+        let n = *n;
+        let next_n = n / 2;
+        let mut next = grid(next_n, |i, j| {
+            let (x, y) = (2 * i, 2 * j);
+            let four = [prev[y * n + x], prev[y * n + x + 1], prev[(y + 1) * n + x], prev[(y + 1) * n + x + 1]];
+            core::array::from_fn(|k| {
+                let v = ((four[0][k] as u32 + four[1][k] as u32 + four[2][k] as u32 + four[3][k] as u32 + 2) / 4) as u8;
+                if next_n >= 32 && k < 3 && v < 8 { 0 } else { v }
+            })
+        });
+        if next_n >= 16 {
+            let next_regions = leaf_atlas_regions(next_n);
+            for (ch, target) in targets.iter().enumerate() {
+                if next_n >= 32 { zero_region_borders(&mut next, next_n, ch, &next_regions); }
+                rescale_tile_coverage(&mut next, next_n, ch, &next_regions, target, if ch == 2 { Some(3) } else { None });
+            }
+        }
+        levels.push((next_n, next));
+    }
+    levels
+}
+
 fn sample4_cov(a: f32) -> f32 {
     if a < 0.11 { 0.0 } else { ((a - 0.11) / 0.84).min(1.0) }
 }

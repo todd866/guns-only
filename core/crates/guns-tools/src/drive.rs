@@ -576,7 +576,7 @@ fn seward(args: &[String]) {
     if args.get(3).is_some_and(|s| s=="launch") { return launch(args,size,dir); }
     if matches!(args.get(3).map(String::as_str),Some("film" | "timing" | "onefps")) { return film(args,size,dir); }
     // Compare the same Hatcher Pass run on both vegetation budgets.
-    let mac = args.get(3).is_some_and(|a| a == "scrub" || a == "walkers" || a == "wet-gravel" || a == "electric" || a == "pickup-cab") && args.get(4).is_some_and(|a| a == "mac")
+    let mac = args.get(3).is_some_and(|a| a == "scrub" || a == "walkers" || a == "wet-gravel" || a == "electric" || a == "pickup-cab" || a == "shopfronts") && args.get(4).is_some_and(|a| a == "mac")
         || args.get(3).is_some_and(|a| a == "tour") && args.get(5).is_none_or(|a| a != "tv");
     let quality = if mac || args.get(3).is_some_and(|s| s == "cabin-mac") { Quality::MAC } else { Quality::TV };
     // Compare the same simulated rally frames at two shares of the TV base
@@ -595,6 +595,7 @@ fn seward(args: &[String]) {
     // A single television or Mac picture, without the 200-frame timing loop.
     let still = args.get(3).is_some_and(|s| s=="tour") && args.get(5).is_some_and(|s| s.starts_with("still-tv") || s.starts_with("still-mac"));
     let preset = if still { if args[5].starts_with("still-mac") { Some("mac") } else { Some("tv") } }
+        else if args.get(3).is_some_and(|a| a == "traffic-showcase") { args.get(5).map(String::as_str).or(Some("mac")) }
         else if args.get(3).is_some_and(|a| a=="tour") && args.get(5).is_some_and(|a| a=="ultra") { Some("ultra") }
         else if woods || tail_sweep { args.get(5).map(String::as_str) }
         else if args.get(3).is_some_and(|s| s=="lamps") { args.iter().skip(4).find(|s| matches!(s.as_str(),"mac"|"tv"|"ultra")).map(String::as_str) }
@@ -613,9 +614,13 @@ fn seward(args: &[String]) {
             "tour STOPS mac|tv against same|without=NAME,...|scale=FRACTION|metalfx=FRACTION");
         let mut b = pairs::open(size, Quality { scale, ..quality }, &args[7]);
         b.load_all(&files).expect("files that load");
+        if !args[7].contains("PICKUP") {
+            b.load_pickup(&assets);
+        }
         Some(b)
     } else { None };
     let ground = stage.load_all(&files).expect("files that load");
+    stage.load_pickup(&assets);
     let mut app = App::new(Box::new(ground.clone()), crate::player::known("begun yes\nover alaska-drive\nview chase\n").as_bytes(), false);
     app.set_shape(size);
     let pad = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
@@ -709,6 +714,89 @@ fn seward(args: &[String]) {
         return;
     }
 
+    if args.get(3).is_some_and(|arg| arg == "traffic-showcase") {
+        use guns_app::{Land, wheels::highway::snap_to_road};
+        use guns_core::{Quat, V3, v3};
+        use guns_render::jets::{TrafficKind, TrafficPose};
+        let mode = args.get(4).map(String::as_str).unwrap_or("winter");
+        let summer = mode == "summer";
+        let parked_snow = mode == "parked";
+        let dusk = mode == "dusk";
+        let (road_pt, road_hdg, _) = snap_to_road([-39445.0, -9972.0], deg(90.0), &ground).expect("downtown street");
+        let mut w = Wheels::free_drive(&ground, None);
+        w.stand([road_pt[0] - 45.0, road_pt[1]], road_hdg, &ground);
+        w.sky.hour = if dusk { 19.3 } else { 13.5 };
+        if summer { w.sky.day = 180.0; }
+        w.sky.phase = 0.15;
+        app.drive(w);
+        let mut time = 0.0;
+        for _ in 0..4 {
+            time += 1.0 / 60.0;
+            app.advance(time, &pad);
+        }
+        stage.clouds(&app.scene().weather);
+        let floor_y = ground.height(road_pt[0], road_pt[1]) + guns_world::roads::PAVING;
+        let car_floor = v3(road_pt[0], floor_y, road_pt[1]);
+        let car_att = Quat::from_heading_pitch_bank(road_hdg, 0.0, 0.0);
+        let fwd = car_att.forward();
+        let right = car_att.right();
+        let up = V3::UP;
+        stage.jets().set_traffic_override(true);
+        let filter = args.get(6).map(String::as_str);
+        // Car numbers chosen so some driven showcase vehicles also display a passenger (`car_number % 5 < 2` or bus `% 4 != 0`).
+        let colors: [u32; 6] = [4, 6, 7, 5, 0, 1];
+        for (idx, kind) in TrafficKind::ALL.into_iter().enumerate() {
+            if let Some(only) = filter && !only.split(',').any(|k| k == kind.name()) {
+                continue;
+            }
+            let m = kind.metrics();
+            let pose = TrafficPose {
+                kind,
+                floor: car_floor,
+                att: car_att,
+                scale: 1.0,
+                car_number: colors[idx],
+                paint_override: None,
+                wheel_spin: 0.4,
+                wheel_steer: if parked_snow { 0.0 } else { 0.18 },
+                pitch_dip: if dusk { 0.028 } else { 0.0 },
+                occupied: !parked_snow,
+                parked: parked_snow,
+                brake: if dusk { 1.0 } else { 0.0 },
+                indicator: if dusk { -1.0 } else { 0.0 },
+                dirt: if summer { 0.48 } else { 0.60 },
+                frost: if parked_snow { 0.88 } else { 0.0 },
+                scraped: if parked_snow { if idx.is_multiple_of(2) { 0.94 } else { 0.0 } } else { 0.0 },
+                snow_cap: parked_snow && !summer,
+            };
+            stage.jets().clear_traffic();
+            stage.jets().add_traffic(pose);
+            // Camera placed ~4.8 m from car flank/corner (9.2 m for 10.55 m bus so full body fits cleanly).
+            let dist = if kind == TrafficKind::Bus { 9.2 } else { 5.0 };
+            let z_center = if kind == TrafficKind::Bus { -0.90 } else { 0.0 };
+            let target = car_floor + fwd * z_center + up * (m.height * 0.46);
+            let views: [(&str, V3); 3] = [
+                ("front34", target + fwd * (dist * 0.72) + right * (dist * 0.70) + up * (m.height * 0.28)),
+                ("side", target + right * (dist * 1.10) + up * (m.height * 0.18)),
+                ("rear34", target - fwd * (dist * 0.76) + right * (dist * 0.66) + up * (m.height * 0.28)),
+            ];
+            for (tag, eye) in views {
+                stage.cut(&mut app);
+                let mut scene = app.scene();
+                scene.camera.eye = eye;
+                scene.camera.att = Quat::look((target - eye).unit(), up);
+                scene.camera.fov_y = deg(44.0);
+                scene.time = time;
+                for _ in 0..2 { stage.draw(&scene); }
+                let path = format!("{dir}/{}-{mode}-{tag}.png", kind.name());
+                stage.picture(&scene).save(&path);
+                println!("{path}: traffic {:?}", stage.jets().traffic_geometry());
+            }
+        }
+        stage.jets().set_traffic_override(false);
+        return;
+    }
+
     // The same few stops every time, as the driver sees them, to compare the whole frame before and after a change.
     // `tour` draws them all; `tour town,arm` the ones whose name begins so. With `mac` or `tv` after that it also times
     // each one at that setting, a frame at a time, with the processor's part.
@@ -760,6 +848,13 @@ fn seward(args: &[String]) {
             let (at,heading) = guns_app::wheels::strip::lane(0,-2.);
             tour.push(("strip-parked",at,Some(heading.to_degrees()),14.,0.15));
             tour.push(("strip-night-parked",at,Some(heading.to_degrees()),0.,0.15));
+        }
+        // On the grid of the drone race with everybody there, and the same by lamplight.
+        if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("derby"))) {
+            use guns_app::wheels::derby::course::{Course, SITE};
+            let (at,heading) = Course::lay(SITE,&ground).lane(-2.,0.);
+            tour.push(("derby-parked",at,Some(heading.to_degrees()),14.,0.15));
+            tour.push(("derby-night-parked",at,Some(heading.to_degrees()),0.,0.15));
         }
         if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("thaw"))) {
             let plan = guns_app::course::find("hatcher-pass").unwrap();
@@ -948,7 +1043,9 @@ fn seward(args: &[String]) {
                 .filter(|b| b.shape == guns_render::guns_life::Shape::Person && b.pose[1]<=-4.).count();
             println!("{name}: {count} pedestrians");
             if still {
-                println!("{name} bodies {:?}",stage.life().body_geometry());
+                let lb = stage.life().body_geometry();
+                let tc = stage.jets().traffic_geometry();
+                println!("{name} bodies {:?} (life {:?}, traffic {:?})", (lb.0 + tc.0, lb.1 + tc.1), lb, tc);
                 println!("{name} (triangles, calls) {:?}, paving and buildings {:?}, vegetation {:?}",
                     stage.land().geometry(),stage.land().built_triangles(),stage.land().vegetation_stats());
             }
@@ -961,6 +1058,142 @@ fn seward(args: &[String]) {
                 }).skip(40).collect();
                 ms.sort_by(f64::total_cmp);
                 println!("{name} {}: a frame takes {:.2} ms in the middle, {:.2} at the quickest tenth",args[5],ms[80],ms[16]);
+            }
+        }
+        return;
+    }
+    if args.get(3).is_some_and(|arg| arg == "shopfronts") {
+        use guns_app::{Land, wheels::highway::snap_to_road};
+        use guns_core::{Quat, V3, v3};
+        let mode = args.get(5).map(String::as_str).unwrap_or("views");
+        let mut time = 0.0;
+        let want_views = mode == "views" || mode == "all";
+        let want_walk = mode == "walk" || mode == "all";
+        let want_driveby = mode == "driveby" || mode == "all";
+        if want_views {
+            let shots = [
+                ("home-sun", [-36_100., -22_300.], 180., 15., 0.15, false),
+                ("downtown-sun", [-39_445., -9_970.], 90., 14., 0.15, false),
+                ("downtown-cloud", [-39_445., -9_970.], 90., 14., 6.5, false),
+                ("downtown-dusk", [-39_445., -9_970.], 270., 19.1, 0.15, false),
+                ("downtown-night", [-39_445., -9_970.], 90., 1.0, 0.15, false),
+                ("close-shop", [-39_395., -9_970.], 90., 14., 0.15, true),
+                ("hill-sun", [-32_095., -18_728.], 27., 14., 0.15, false),
+            ];
+            for (name, p, hdg_deg, hour, phase, close_look) in shots {
+                let (at, heading, _) = snap_to_road(p, deg(hdg_deg), &ground).expect("road at shopfront stop");
+                let mut w = Wheels::free_drive(&ground, None);
+                w.stand(at, heading, &ground);
+                w.sky.hour = hour;
+                w.sky.phase = phase;
+                app.drive(w);
+                stage.cut(&mut app);
+                for _ in 0..40 {
+                    time += 1.0 / 50.0;
+                    app.advance(time, &DeviceInput { triggers: [0.0, if close_look { 0.0 } else { 0.45 }], ..pad });
+                }
+                stage.clouds(&app.scene().weather);
+                stage.show_life(&mut app);
+                if close_look {
+                    // Standing street-level view outside the truck on the kerb, looking obliquely across the shopfronts.
+                    let mut scene = app.scene();
+                    let car = app.driving().unwrap().car.pos;
+                    let right = V3::from_heading(heading + deg(90.0), 0.0);
+                    let eye = v3(car.x + right.x * 2.6, ground.height(car.x, car.z) + 1.65, car.z + right.z * 2.6);
+                    let aim = eye + V3::from_heading(heading + deg(28.0), deg(5.0)) * 18.0;
+                    scene.camera.eye = eye;
+                    scene.camera.att = Quat::look(aim - eye, V3::UP);
+                    scene.camera.fov_y = deg(48.0);
+                    for _ in 0..3 { stage.draw(&scene); }
+                    let start = std::time::Instant::now();
+                    stage.picture(&scene).save(&format!("{dir}/{name}.png"));
+                    println!("{dir}/{name}.png: {:.1} ms (standing)", start.elapsed().as_secs_f64() * 1e3);
+                } else {
+                    snap(&mut stage, &mut app, name);
+                }
+                println!("{name} (triangles, calls) {:?}, paving and buildings {:?}",
+                    stage.land().geometry(), stage.land().built_triangles());
+            }
+        }
+        if want_walk {
+            // Walk up on foot to three different downtown shops (day & dusk), standing 2.6 m outside each shop's
+            // street door on the cleared apron and looking directly into its doorway and display window.
+            let walks = [
+                ("walk-shop-1", [-39_386.0, -9_970.0], 90.0, 14.0, 0.15, [-39_354.4, -10_002.7]),
+                ("walk-shop-2", [-39_418.0, -9_970.0], 270.0, 19.1, 0.15, [-39_417.8, -9_939.6]),
+                ("walk-shop-3", [-32_095.0, -18_728.0], 27.0, 18.8, 0.15, [-32_070.0, -18_660.0]),
+            ];
+            let built = ground.built().expect("built roads and towns");
+            let h_fn = |x: f64, z: f64| ground.height(x, z);
+            for (name, road_p, hdg_deg, hour, phase, target_shop) in walks {
+                let b = built.towns.near(target_shop, 40.0)
+                    .filter(|b| b.build == guns_render::guns_world::towns::Build::Block && b.height <= 15.5 && b.length >= 6.5 && b.width >= 4.5)
+                    .min_by(|a, c| {
+                        let da = guns_core::math::sq(f64::from(a.at[0]) - target_shop[0]) + guns_core::math::sq(f64::from(a.at[1]) - target_shop[1]);
+                        let dc = guns_core::math::sq(f64::from(c.at[0]) - target_shop[0]) + guns_core::math::sq(f64::from(c.at[1]) - target_shop[1]);
+                        da.total_cmp(&dc)
+                    })
+                    .expect("shop near walk target");
+                let oriented = b.commercial_face(&h_fn, &built.roads);
+                let stand_xz = oriented.shop_door(2.8);
+                let look_xz = oriented.shop_door(-0.5);
+                let (at, heading, _) = snap_to_road(road_p, deg(hdg_deg), &ground).expect("road at shop walk");
+                let mut w = Wheels::free_drive(&ground, None);
+                w.stand(at, heading, &ground);
+                w.sky.hour = hour;
+                w.sky.phase = phase;
+                app.drive(w);
+                stage.cut(&mut app);
+                for _ in 0..20 {
+                    time += 1.0 / 50.0;
+                    app.advance(time, &DeviceInput { ..pad });
+                }
+                stage.clouds(&app.scene().weather);
+                stage.show_life(&mut app);
+                let mut scene = app.scene();
+                let pave_y = guns_render::guns_world::towns::pavement_height(stand_xz, &h_fn, &built.roads);
+                let eye = v3(stand_xz[0], pave_y + 1.65, stand_xz[1]);
+                let aim = v3(look_xz[0], pave_y + 1.75, look_xz[1]);
+                scene.camera.eye = eye;
+                scene.camera.att = Quat::look(aim - eye, V3::UP);
+                scene.camera.fov_y = deg(54.0);
+                for _ in 0..3 { stage.draw(&scene); }
+                let start = std::time::Instant::now();
+                stage.picture(&scene).save(&format!("{dir}/{name}.png"));
+                println!("{dir}/{name}.png: {:.1} ms (on-foot at {:?})", start.elapsed().as_secs_f64() * 1e3, b.at);
+            }
+        }
+        if want_driveby {
+            // Drive down Fourth Avenue at 50 km/h (13.9 m/s) and capture 12 consecutive frames (~5 m apart).
+            let (at, heading, _) = snap_to_road([-39_500., -9_970.], deg(90.0), &ground).expect("road for driveby");
+            let mut w = Wheels::free_drive(&ground, None);
+            w.stand(at, heading, &ground);
+            w.sky.hour = 14.0;
+            w.sky.phase = 0.15;
+            app.drive(w);
+            stage.cut(&mut app);
+            // Accelerate cleanly up to 50 km/h (13.89 m/s) while keeping straight along the street.
+            let ahead = V3::from_heading(heading, 0.0);
+            let side = V3::UP.cross(ahead);
+            let start_pos = app.driving().unwrap().car.pos;
+            let step_drive = |app: &mut App, t: &mut f64, ticks: usize| {
+                for _ in 0..ticks {
+                    *t += 1.0 / 60.0;
+                    let car = &app.driving().unwrap().car;
+                    let gas = ((13.89 - car.speed()) * 0.35).clamp(0.0, 0.95) as f32;
+                    let err = (start_pos - car.pos).dot(side) * 0.08 - car.att.forward().dot(side);
+                    let steer = (err * 1.4).clamp(-0.35, 0.35) as f32;
+                    app.advance(*t, &DeviceInput { left: [steer, 0.0], triggers: [0.0, gas], ..pad });
+                }
+            };
+            step_drive(&mut app, &mut time, 220);
+            stage.clouds(&app.scene().weather);
+            for k in 0..12 {
+                stage.show_life(&mut app);
+                let speed_kmh = app.driving().unwrap().car.speed() * 3.6;
+                snap(&mut stage, &mut app, &format!("driveby-{k:02}"));
+                println!("driveby-{k:02}: {:.1} km/h, (triangles, calls) {:?}", speed_kmh, stage.land().geometry());
+                step_drive(&mut app, &mut time, 21);
             }
         }
         return;
@@ -1706,23 +1939,87 @@ fn seward(args: &[String]) {
     // Matched production chase and walk-up views for the Kodiak asset review.
     if args.get(3).is_some_and(|arg| arg == "kodiak") {
         use guns_core::{Quat, V3};
+        let full = args.get(4).is_some_and(|arg| arg == "full");
         let mut w = Wheels::free_drive(&ground, None);
         w.sky.hour = 16.;
         w.sky.phase = 0.15;
         app.drive(w);
         for tick in 1..=60 { app.advance(f64::from(tick) / 60., &pad); }
         snap(&mut stage, &mut app, "chase");
-        for (name,side,y,z) in [("quarter", 3.7, 1.58, -6.25), ("tail", -0.69, 1.22, -5.35)] {
+        let mut shots: Vec<(&str, f64, f64, f64, f64, f64)> = vec![
+            ("quarter", 3.7, 1.58, -6.25, 0.98, -1.08),
+            ("tail", -0.69, 1.22, -5.35, 0.98, -2.87),
+        ];
+        if full {
+            shots.extend_from_slice(&[
+                ("side", -7.2, 1.25, -0.35, 0.96, -0.35),
+                ("front", 3.85, 1.50, 5.45, 0.88, 0.45),
+                ("above", 2.05, 4.15, -4.60, 0.90, -1.55),
+                ("under", 1.75, 0.34, -4.55, 0.46, -1.65),
+            ]);
+        }
+        for (name, side, y, z, ty, tz) in shots {
             stage.show_life(&mut app);
             let car = &app.driving().unwrap().car;
-            let eye = car.place(side,y,z);
-            let target = car.place(0., 0.98, if name == "tail" { -2.87 } else { -1.08 });
+            let eye = car.place(side, y, z);
+            let target = car.place(0., ty, tz);
             let mut scene = app.scene();
             scene.camera = guns_render::Camera {
-                eye, att: Quat::look(target-eye, V3::UP), fov_y: deg(38.), near: 0.08,
+                eye, att: Quat::look(target - eye, V3::UP), fov_y: deg(38.), near: 0.08,
             };
-            for _ in 0..3 { stage.draw(&scene); }
+            for _ in 0..2 { stage.draw(&scene); }
             stage.picture(&scene).save(&format!("{dir}/{name}.png"));
+        }
+        if full {
+            // Weather, lighting, lamps, dirt/salt haze & snowfall checks!
+            let states = [
+                ("cloud", 14.0, 2.45, 0.25, false, false, ( 3.7, 1.58, -6.25), (0.98, -1.08)),
+                ("dusk",  19.4, 0.15, 0.35, true,  false, ( 2.5, 1.45, -5.90), (0.96, -1.35)),
+                ("night",  1.0, 0.15, 0.25, true,  true,  ( 3.2, 1.48,  5.30), (0.88,  0.35)),
+                ("snow",  13.0, 7.45, 0.78, false, false, (-3.5, 1.62, -5.95), (0.98, -1.08)),
+            ];
+            for (name, hour, phase, wear, braking, front_lit, (sx, sy, sz), (ty, tz)) in states {
+                let mut w = Wheels::free_drive(&ground, None);
+                if name == "snow" {
+                    // Place on high Turnagain Pass snow road so falling snow + wipers + salt haze are active!
+                    w.stand([2054., -39128.], deg(180.), &ground);
+                }
+                w.sky.hour = hour;
+                w.sky.phase = phase;
+                w.wear = wear;
+                app.drive(w);
+                stage.clouds(&app.scene().weather);
+                for tick in 1..=90 {
+                    // Roll forward first so braking holds the stop lamps on without shifting into reverse!
+                    let triggers = if braking {
+                        if tick <= 55 { [0.0, 0.55] } else { [0.85, 0.0] }
+                    } else {
+                        [0.0, 0.0]
+                    };
+                    let left = if name == "dusk" { [-0.55, 0.0] } else { [0.0, 0.0] };
+                    app.advance(f64::from(tick) / 60., &DeviceInput { triggers, left, ..pad });
+                }
+                stage.show_life(&mut app);
+                let car = &app.driving().unwrap().car;
+                let eye = car.place(sx, sy, sz);
+                let target = car.place(0., ty, tz);
+                let mut scene = app.scene();
+                scene.camera = guns_render::Camera {
+                    eye, att: Quat::look(target - eye, V3::UP), fov_y: deg(38.), near: 0.08,
+                };
+                for _ in 0..2 { stage.draw(&scene); }
+                stage.picture(&scene).save(&format!("{dir}/{name}.png"));
+                // Also capture rear night view with brake + tail + plate lamps glowing!
+                if front_lit {
+                    let eye_r = car.place(-2.2, 1.40, -5.85);
+                    let tgt_r = car.place(0., 0.96, -1.50);
+                    scene.camera = guns_render::Camera {
+                        eye: eye_r, att: Quat::look(tgt_r - eye_r, V3::UP), fov_y: deg(38.), near: 0.08,
+                    };
+                    for _ in 0..2 { stage.draw(&scene); }
+                    stage.picture(&scene).save(&format!("{dir}/{name}-rear.png"));
+                }
+            }
         }
         return;
     }

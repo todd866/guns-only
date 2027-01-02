@@ -339,6 +339,53 @@ impl Strikes {
                 self.add(0.95, Knock { noise: [140.0, 0.8, 0.92, 0.085], note: [78.0, 34.0, 0.82, 0.18], outside: 0.0, ..Default::default() });
                 self.add(0.55, Knock { after: 0.008, noise: [410.0, 1.6, 0.36, 0.055], note: [185.0, 120.0, 0.24, 0.095], outside: 0.0, ..Default::default() });
             }
+            // Attack helicopter nose cannon: deep slow knock felt through the seat and airframe.
+            Cue::Cannon => {
+                self.add(1.0, Knock { noise: [105.0, 0.75, 1.05, 0.055], note: [68.0, 32.0, 0.88, 0.085], outside: 1.15, ..Default::default() });
+                self.add(0.65, Knock { after: 0.005, noise: [980.0, 1.1, 0.42, 0.020], note: [240.0, 120.0, 0.22, 0.032], outside: 1.35, ..Default::default() });
+            }
+            // Stub-wing rocket ignition and departure: tearing broadband hiss.
+            Cue::Rocket => {
+                self.add(0.95, Knock { noise: [1_950.0, 0.45, 1.10, 0.38], note: [140.0, 72.0, 0.25, 0.24], rise: 0.014, outside: 1.25, ..Default::default() });
+                self.add(0.70, Knock { after: 0.02, noise: [4_100.0, 0.65, 0.55, 0.32], rise: 0.025, outside: 1.35, ..Default::default() });
+            }
+            // Round striking a red machine: medium steel ring (walker).
+            Cue::MetalHit => {
+                self.add(0.75, Knock { noise: [2_100.0, 4.5, 0.65, 0.028], note: [1_180.0, 1_120.0, 0.32, 0.042], outside: 1.0, ..Default::default() });
+                self.add(0.55, Knock { after: 0.004, noise: [760.0, 3.2, 0.48, 0.038], note: [420.0, 390.0, 0.22, 0.052], outside: 1.0, ..Default::default() });
+            }
+            // Round striking a light hovering drone: crisp thin-alloy ping.
+            Cue::MetalHitLight => {
+                self.add(0.72, Knock { noise: [3_400.0, 5.2, 0.58, 0.018], note: [1_760.0, 1_640.0, 0.38, 0.034], outside: 1.0, ..Default::default() });
+                self.add(0.42, Knock { after: 0.003, noise: [1_650.0, 3.6, 0.32, 0.022], note: [880.0, 840.0, 0.18, 0.028], outside: 1.0, ..Default::default() });
+            }
+            // Round or rocket striking heavy hull, tower, or crane armour: deep resonant plate clang.
+            Cue::MetalHitHeavy => {
+                self.add(0.88, Knock { noise: [920.0, 3.4, 0.72, 0.048], note: [310.0, 268.0, 0.46, 0.085], outside: 1.0, ..Default::default() });
+                self.add(0.78, Knock { after: 0.004, noise: [240.0, 1.2, 0.65, 0.065], note: [128.0, 84.0, 0.42, 0.095], outside: 1.0, ..Default::default() });
+            }
+            // Machine destroyed: deeper airframe boom plus a crisp knock that rises in pitch within 4 s.
+            Cue::Kill1 | Cue::Kill2 | Cue::Kill3 | Cue::Kill4 => {
+                let step = match cue {
+                    Cue::Kill1 => 0.0_f32,
+                    Cue::Kill2 => 1.0,
+                    Cue::Kill3 => 2.0,
+                    _ => 3.0,
+                };
+                let rise = libm::powf(1.22, step);
+                self.add(1.0, Knock { noise: [120.0, 0.65, 1.15, 0.14], note: [66.0, 26.0, 0.92, 0.24], outside: 1.15, ..Default::default() });
+                self.add(0.75, Knock { after: 0.014, noise: [520.0, 1.2, 0.58, 0.11], note: [195.0, 92.0, 0.32, 0.15], outside: 1.1, ..Default::default() });
+                self.add(
+                    0.82,
+                    Knock {
+                        after: 0.008,
+                        noise: [1_800.0 * rise, 4.2, 0.32, 0.032],
+                        note: [392.0 * rise, 466.0 * rise, 0.42, 0.095],
+                        rise: 0.005,
+                        outside: 1.0,
+                    },
+                );
+            }
             _ => {}
         }
     }

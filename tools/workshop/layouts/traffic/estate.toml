@@ -1,0 +1,58 @@
+# Small four-wheel-drive estate car — original Alaskan AWD wagon proportions, no real maker shape or badge.
+# All dimensions in millimetres, car-floor axes (+X right, +Y up, +Z forward, Y = 0 tyre contact,
+# Z = 0 midpoint between front and rear axles).
+
+[meta]
+name = "estate"
+kind = "estate"
+description = "Small four-wheel-drive Alaskan estate car with roof rails (4.68 m x 1.80 m x 1.585 m)"
+plate_slot = 1
+length_mm = 4680
+width_mm = 1800
+height_mm = 1585
+wheelbase_mm = 2680
+front_overhang_mm = 920
+rear_overhang_mm = 1080
+track_mm = 1545
+tyre_radius_mm = 345
+tyre_width_mm = 215
+rim_radius_mm = 208
+rim_spokes = 5
+
+[body]
+rocker_y_mm = 245
+waist_y_mm = 980
+shoulder_y_mm = 900
+roof_edge_y_mm = 1515
+roof_crown_y_mm = 1585
+hood_front_y_mm = 790
+hood_rear_y_mm = 980
+trunk_y_mm = 995
+nose_z_mm = 2260
+hood_rear_z_mm = 880
+windscreen_top_z_mm = 170
+roof_rear_z_mm = -1940
+trunk_front_z_mm = -2310
+tail_z_mm = -2420
+# Glass lean angles from vertical (degrees): windscreen 53 deg, tailgate glass 26 deg
+windscreen_lean_deg = 53
+rear_glass_lean_deg = 26
+tumblehome_mm = 165
+barrel_mm = 24
+shoulder_bevel_mm = 42
+arch_clearance_mm = 60
+arch_flare_mm = 24
+cladding_y_mm = 380
+door_seams_z_mm = [-1020, -140, 760]
+handle_y_mm = 860
+handle_z_mm = [-720, 140]
+bumper_style = "cladded"
+grille_style = "estate"
+roof_rails = true
+exhaust_x_mm = 540
+exhaust_y_mm = 245
+driver_x_mm = -380
+driver_y_mm = 665
+driver_z_mm = -140
+snow_roof_mm = 145
+snow_hood_mm = 105

@@ -163,6 +163,7 @@ pub enum Shape {
     DerbyDroneChaser, DerbyDroneSplatter, DerbyDroneTow, DerbyDroneUmbrella,
     DerbyBarn, DerbyStartArch, DerbyTyreWall, DerbyBaleWall, DerbyFireDrum,
     DerbyLampString, DerbyCampChair, DerbySledge, DerbySoupTrailer,
+    DerbyChevronBoard, DerbyTyreStack, DerbyBonfire, DerbyCrowdTrailer,
     DerbyLooseFurHat, DerbyLooseCap, DerbyLooseHubCap, DerbyLooseBumper,
     DerbyLooseDoor, DerbyLooseChair, DerbyLooseBale,
     // ---- Raiders (added together at the end of Shape; see guns-models/src/living/raiders.rs) ----
@@ -202,10 +203,47 @@ pub enum Shape {
     RaiderPartHead,
     /// The silver of the pickup's rear mirror, for the cab that brings its own frame.
     TruckMirror,
+    // ---- Firefighting drones (see guns-models/src/living/fire_drones.rs) ----
+    /// 1.1 m industrial quadcopter airframe with four shrouded rotors, brushed motors, thermal/optical gimbal and skids.
+    FireDrone,
+    /// One twin-blade carbon rotor placed at each motor hub and spun each tick.
+    FireDroneBlades,
+    /// Glowing battery and overheat lamp collar (`Stuff::Tube`, tinted white -> amber -> blinking warning).
+    FireDroneRing,
+    /// Bulging 20-litre cloth water bag hung beneath a carrier drone.
+    FireDroneBag,
+    /// Collapsed flat cloth water bag after release.
+    FireDroneBagEmpty,
+    /// Smooth cylindrical segment of the 40 m light fire hose (`z = 0..1`).
+    FireDroneHose,
+    // ---- Aerial firefighting (see guns-models/src/living/fire_air.rs) ----
+    FireBucket,
+    FireLine,
+    DropMark,
+    WetPatch,
+    Scooper,
+    ScooperWings,
+    ScooperGlass,
+    ScooperCab,
+    ScooperPanel,
+    // ---- Fire engine and station (see guns-models/src/living/fire_engine.rs) ----
+    FireEngine,
+    FireEngineTrim,
+    FireEngineGear,
+    FireEngineGlass,
+    FireBeaconRed,
+    FireBeaconBlue,
+    FireCannonBase,
+    FireCannonBarrel,
+    FireHose,
+    FireStation,
+    FireBell,
+    /// The number on a racer's shed-made plate.
+    DerbyPlate,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 298] = [
+    pub const ALL: [Shape; 329] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
@@ -244,6 +282,7 @@ impl Shape {
         Shape::DerbyDroneChaser, Shape::DerbyDroneSplatter, Shape::DerbyDroneTow, Shape::DerbyDroneUmbrella,
         Shape::DerbyBarn, Shape::DerbyStartArch, Shape::DerbyTyreWall, Shape::DerbyBaleWall, Shape::DerbyFireDrum,
         Shape::DerbyLampString, Shape::DerbyCampChair, Shape::DerbySledge, Shape::DerbySoupTrailer,
+        Shape::DerbyChevronBoard, Shape::DerbyTyreStack, Shape::DerbyBonfire, Shape::DerbyCrowdTrailer,
         Shape::DerbyLooseFurHat, Shape::DerbyLooseCap, Shape::DerbyLooseHubCap, Shape::DerbyLooseBumper,
         Shape::DerbyLooseDoor, Shape::DerbyLooseChair, Shape::DerbyLooseBale,
         Shape::RaiderWalker,
@@ -262,6 +301,33 @@ impl Shape {
         Shape::RaiderPartRing,
         Shape::RaiderPartHead,
         Shape::TruckMirror,
+        Shape::FireDrone,
+        Shape::FireDroneBlades,
+        Shape::FireDroneRing,
+        Shape::FireDroneBag,
+        Shape::FireDroneBagEmpty,
+        Shape::FireDroneHose,
+        Shape::FireBucket,
+        Shape::FireLine,
+        Shape::DropMark,
+        Shape::WetPatch,
+        Shape::Scooper,
+        Shape::ScooperWings,
+        Shape::ScooperGlass,
+        Shape::ScooperCab,
+        Shape::ScooperPanel,
+        Shape::FireEngine,
+        Shape::FireEngineTrim,
+        Shape::FireEngineGear,
+        Shape::FireEngineGlass,
+        Shape::FireBeaconRed,
+        Shape::FireBeaconBlue,
+        Shape::FireCannonBase,
+        Shape::FireCannonBarrel,
+        Shape::FireHose,
+        Shape::FireStation,
+        Shape::FireBell,
+        Shape::DerbyPlate,
     ];
 
     /// These shell batches reserve pose[1] for road film. Only the clear
@@ -270,6 +336,7 @@ impl Shape {
         use Shape::*;
         matches!(self,
             OwnTruck | TruckFenders | TruckBed | TruckNose |
+            FireEngine |
             RallyCar | RallyKit | RallySkins | RallyCab |
             Buggy | HarePanels | HareCooler |
             Fastback | NorthSides | NorthNose | NorthTail | NorthTrim | ArcTrim |
@@ -286,9 +353,14 @@ impl Shape {
         matches!(self, Shape::SledHull | Shape::SledTrack | Shape::SledSki | Shape::SledBars | Shape::SledCoat
             | Shape::SledHelmet | Shape::SledBoot | Shape::SledSleeve | Shape::SledSnow | Shape::SledDial | Shape::SledTrailer | Shape::SledBoard
             | Shape::Plough | Shape::GritBin | Shape::PloughTrim | Shape::PloughGear | Shape::PloughGlass
+            | Shape::FireEngine | Shape::FireEngineTrim | Shape::FireEngineGear | Shape::FireEngineGlass
+            | Shape::FireBeaconRed | Shape::FireBeaconBlue | Shape::FireCannonBase | Shape::FireCannonBarrel | Shape::FireHose
             | Shape::Blade | Shape::Chains | Shape::Beacon | Shape::ServiceStar
             | Shape::DerbyPickupKit | Shape::DerbyMonsterWheel | Shape::DerbySledKit | Shape::DerbyQuad | Shape::DerbyQuadBars | Shape::DerbyQuadWheel
-            | Shape::DerbyKartKit | Shape::DerbyBuggyKit | Shape::DerbyRcKit | Shape::DerbyTransmitter | Shape::TruckMirror)
+            | Shape::DerbyKartKit | Shape::DerbyBuggyKit | Shape::DerbyRcKit | Shape::DerbyTransmitter
+            | Shape::TruckMirror | Shape::DerbyPlate
+            | Shape::FireBucket | Shape::FireLine | Shape::DropMark | Shape::WetPatch
+            | Shape::Scooper | Shape::ScooperWings | Shape::ScooperGlass | Shape::ScooperCab | Shape::ScooperPanel)
             || (Shape::OwnTug as u16..=Shape::StageArch as u16).contains(&(self as u16))
             || (Shape::Seiner as u16..=Shape::TruckFittings as u16).contains(&(self as u16))
     }
@@ -300,7 +372,7 @@ impl Shape {
 
     /// Lies on the ground and is no thicker than paint.
     pub fn is_flat(self) -> bool {
-        matches!(self, Shape::Line | Shape::Skid | Shape::HangarFloor)
+        matches!(self, Shape::Line | Shape::Skid | Shape::HangarFloor | Shape::DropMark | Shape::WetPatch)
     }
 
     /// Whether it has headlamps, for which the fourth number of a pose is kept.
@@ -309,7 +381,8 @@ impl Shape {
     }
 
     pub fn is_aircraft(self) -> bool {
-        (Shape::Jumbo as u16..=Shape::Rotorcraft as u16).contains(&(self as u16)) || self == Shape::FloatPlane
+        (Shape::Jumbo as u16..=Shape::Rotorcraft as u16).contains(&(self as u16))
+            || matches!(self, Shape::FloatPlane | Shape::Scooper | Shape::ScooperWings | Shape::ScooperGlass | Shape::ScooperCab | Shape::ScooperPanel)
     }
 
     /// Metres from its middle to its farthest part, near enough to tell whether it can be seen.
@@ -333,9 +406,14 @@ impl Shape {
             Shape::Pylon | Shape::PylonLight => 26.0,
             Shape::Airliner => 20.0,
             Shape::FishingDock | Shape::Lander => 16.0,
+            Shape::Scooper | Shape::ScooperWings | Shape::ScooperGlass | Shape::ScooperCab | Shape::ScooperPanel => 16.5,
+            Shape::FireLine => 10.5,
+            Shape::DropMark => 8.0,
+            Shape::WetPatch => 5.5,
+            Shape::FireBucket => 3.0,
             Shape::Commuter => 14.0,
             Shape::HouseOuter | Shape::HouseInside | Shape::ShopOuter | Shape::ShopInside | Shape::DerbyBarn => 10.0,
-            Shape::Glider | Shape::FuelIsland | Shape::DerbyStartArch | Shape::DerbyLampString => 7.5,
+            Shape::Glider | Shape::FuelIsland | Shape::DerbyStartArch | Shape::DerbyLampString | Shape::DerbyCrowdTrailer => 7.5,
             _ => 5.5,
         }
     }
@@ -367,7 +445,10 @@ impl Body {
     pub fn is_aloft(&self) -> bool {
         match self.shape {
             Shape::RescueChute | Shape::RescueSeat
-            | Shape::DerbyDroneChaser | Shape::DerbyDroneSplatter | Shape::DerbyDroneTow | Shape::DerbyDroneUmbrella => true,
+            | Shape::DerbyDroneChaser | Shape::DerbyDroneSplatter | Shape::DerbyDroneTow | Shape::DerbyDroneUmbrella
+            | Shape::FireDrone | Shape::FireDroneBlades | Shape::FireDroneRing
+            | Shape::FireDroneBag | Shape::FireDroneBagEmpty | Shape::FireDroneHose
+            | Shape::FireBucket | Shape::FireLine | Shape::Scooper | Shape::ScooperWings | Shape::ScooperGlass | Shape::ScooperCab | Shape::ScooperPanel => true,
             Shape::RaiderDrone => self.pose[0].abs() > 0.01 || self.pose[1].abs() > 0.01,
             Shape::Explorer => self.pose[1] < 0.0,
             shape => shape.is_bird() || shape.is_aircraft() && self.pose[2] > 0.5,
@@ -403,9 +484,30 @@ pub struct Wake {
     pub strength: f32,
 }
 
+/// Live vehicle motion attached to a traffic entry in [`Picture::bodies`].
+#[derive(Clone, Copy, Debug)]
+pub struct TrafficMotion {
+    /// Index into [`Picture::bodies`].
+    pub body_index: usize,
+    /// Stable vehicle seed (selects colour and body variant consistently across frames).
+    pub seed: u32,
+    /// Distance travelled along the route, metres (exact wheel roll = `along / tyre_radius`).
+    pub along: f64,
+    /// Front wheel steering angle in radians (`+` right, `-` left).
+    pub steer: f32,
+    /// Braking nose-dip pitch in radians (`+` nose down).
+    pub pitch_dip: f32,
+    /// Turn indicator (`-1` left, `0` off, `+1` right) lit ahead of bends and junctions.
+    pub indicator: f32,
+    /// True while actively braking (yielding, stopped in a queue, or slowing for a turn).
+    pub braking: bool,
+}
+
 #[derive(Default)]
 pub struct Picture {
     pub bodies: Vec<Body>,
+    /// Extra motion & identity for road traffic entries in [`Picture::bodies`].
+    pub traffic_motion: Vec<TrafficMotion>,
     /// Nearby traffic outside this camera, kept out of the visible instance budget.
     pub reflected: Vec<Body>,
     /// The farthest first.
@@ -424,7 +526,7 @@ pub const WASH: usize = 8;
 
 impl Picture {
     pub fn roomy() -> Picture {
-        Picture { bodies: Vec::with_capacity(BODIES), reflected: Vec::new(), puffs: Vec::with_capacity(PUFFS), wakes: Vec::with_capacity(WAKES), wash: Vec::with_capacity(WASH) }
+        Picture { bodies: Vec::with_capacity(BODIES), traffic_motion: Vec::with_capacity(128), reflected: Vec::new(), puffs: Vec::with_capacity(PUFFS), wakes: Vec::with_capacity(WAKES), wash: Vec::with_capacity(WASH) }
     }
 
     pub fn add(&mut self, body: Body) {
@@ -482,5 +584,5 @@ fn render_batches_follow_shape_discriminants() {
     for (index, shape) in Shape::ALL.into_iter().enumerate() {
         assert_eq!(shape as usize, index, "wrong batch for {shape:?}");
     }
-    assert_eq!(Shape::ALL.len(), Shape::TruckMirror as usize + 1);
+    assert_eq!(Shape::ALL.len(), Shape::DerbyPlate as usize + 1);
 }

@@ -60,16 +60,18 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   if (near_map) {
     let s = 1.0 / (2.0 * NEAR_HALF);
     kind = textureSampleGrad(kinds, spread, place * s + 0.5, dx * s, dy * s);
-    // The survey takes meltwater and rubble on a glacier for holes in it.
-    let hole = max(smoothstep(0.62, 0.80, textureSampleLevel(kinds, blended, place * s + 0.5, 3.0).r) - kind.x, 0.0);
-    kind.x += hole;
-    m.water = max(m.water - hole, 0.0);
-    m.gravel = min(m.gravel + hole, 1.0);
+    if (!PLAIN) {
+      // The survey takes meltwater and rubble on a glacier for holes in it.
+      let hole = max(smoothstep(0.62, 0.80, textureSampleLevel(kinds, blended, place * s + 0.5, 3.0).r) - kind.x, 0.0);
+      kind.x += hole;
+      m.water = max(m.water - hole, 0.0);
+      m.gravel = min(m.gravel + hole, 1.0);
+    }
   }
   // Where ships lie it is dredged, so that the tide never bares the bed.
   let berth = place - DOCK;
   let off = dot(berth, vec2f(-0.935, 0.355));
-  if (!PACIFIC && abs(dot(berth, vec2f(0.355, 0.935))) < 480.0 && abs(off - 60.0) < 85.0) {
+  if (!PLAIN && !PACIFIC && abs(dot(berth, vec2f(0.355, 0.935))) < 480.0 && abs(off - 60.0) < 85.0) {
     m.water = 1.0;
     m.gravel = 0.0;
     kind = vec4f(0.0);
@@ -124,7 +126,8 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
     water = max(water * (1.0 - bar), river * runs * (1.0 - water));
   }
   // Bars that are landed on: see guns_world::bars.
-  let landing = select(half3(bar_at(place)), half3(0.0), PACIFIC);
+  var landing = half3(0.0);
+  if (!PLAIN && !PACIFIC) { landing = half3(bar_at(place)); }
   bar = max(bar, landing.x);
   water *= 1.0 - landing.x;
   var winter = half(winter_at(place));
@@ -305,7 +308,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       }
       // Where a strand ran last week it is darker.
       ground *= 1.0 - 0.48 * damp * (1.0 - landing.x);
-      if (landing.x > 0.0) {
+      if (!PLAIN && landing.x > 0.0) {
         // Fine and pale where it is firm, larger stones at the edges, and dark smooth silt where it is not.
         let cobbles = half4(textureSampleLevel(tops, repeats, place / 11.0, log2(max(wide * 46.0, 1.0))));
         var fit = half3(0.265, 0.258, 0.242) * (0.90 + 0.16 * small.r) * mix(half(1.0), 0.50 + 0.95 * cobbles.r, landing.z * between(0.5, 0.05, wide));
@@ -313,7 +316,9 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
         ground = mix(ground, fit, landing.x);
       }
       let whole = max(m.gravel, 0.05);
-      let ice = cut(f32(kind.x) / whole, uneven * 0.7, k);
+      // From far off `cut` is so soft that a little would be seen where there is none at all.
+      var ice = half(0.0);
+      if (!PLAIN && kind.x > 0.0) { ice = cut(f32(kind.x) / whole, uneven * 0.7, k); }
       let mud = cut(f32(kind.y) / whole, uneven, k);
       let town = half(clamp(kind.z / whole, 0.0, 1.0)) * (1.0 - ice) * (1.0 - mud);
       // Lawns and trees, drives and yards: the roads and the houses are drawn on top.
@@ -348,7 +353,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
         sheen = max(sheen, mud * max(run * 0.9, smoothstep(half(0.55), half(0.30), mid_patch.r) * 0.45));
         ground = mix(ground, half3(0.168, 0.152, 0.132) * (0.82 + 0.30 * small.g + 0.20 * patchy.g), mud);
       }
-      if (ice > 0.0) {
+      if (!PLAIN && ice > 0.0) {
         // Dirty bands are what the photograph saw. Cracks open across the flow, most where the ice bends.
         let clean = smoothstep(half(0.20), half(0.60), bright + (patchy.r - 0.5) * 0.25);
         let blue = smoothstep(half(0.35), half(0.85), green * 0.6 + mid_patch.r * 0.5);
@@ -464,7 +469,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   var pockets = half(0.);
   let mountain = between(610.,980.,height) * between(9000.,5200.,away)
     * (1.-water) * (1.-forest) * (1.-field) * (1.-half(kind.x));
-  if (TIER >= 1 && mountain > 0. && steep > 0.09) {
+  if (!PLAIN && TIER >= 1 && mountain > 0. && steep > 0.09) {
     let across = dot(place,vec2f(0.84,-0.54));
     let along = dot(place,vec2f(0.54,0.84));
     let bed = along + 0.25*height + 0.12*across + 19.*(f32(mid_patch.g)-0.5) + 5.*(f32(patchy.r)-0.5);
@@ -538,7 +543,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
     // across terrain tiers, even where the finer bedding has faded away.
     var exposed = half(0.);
     let windward = mountain * between(0.19, 0.55, steep) * (1. - frozen);
-    if (windward > 0.) {
+    if (!PLAIN && windward > 0.) {
       let pixel = max(wide, 0.65 * max(length(dx), length(dy))) * sqrt(1. + steep * steep);
       let warped = place + (vec2f(mid_patch) - 0.5) * 92.;
       let cross = soft_at(vec2f(warped.x + 0.24*height, height + 0.11*warped.y) / vec2f(208.,510.),208.,pixel);
@@ -578,7 +583,9 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       let shelf = mix(soft_at(vec2f(place.x / 210., bed / 37.), 37., pixel), soft_at(vec2f(place.y / 210., bed / 37.), 37., pixel), facing);
       let cut = (knobs.r - 0.5) * 0.42 + (patchy.r - 0.5) * 0.75 + (shelf.r - 0.5) * 1.05 + (grain.g - 0.5) * 0.46 + (grain.r - 0.5) * 0.24
         + half(clamp(steep - 0.92, -0.3, 0.3)) * 1.1 - select(half(0.10), half(0.36), PACIFIC) - 0.75 * (1. - crag);
-      let rock = smoothstep(half(-0.02), half(0.07), cut);
+      // From far off a pixel holds rock and snow together.
+      let mixed_in = 0.13 * half(smoothstep(1.5, 12., pixel));
+      let rock = smoothstep(half(-0.02) - mixed_in, half(0.07) + mixed_in, cut);
       // Rock grows out of the snow as the hill steepens. It never shows half through it.
       let hold = smoothstep(half(0.0), half(0.25), crag);
       let slate = mix(half3(0.032, 0.038, 0.050), half3(0.112, 0.112, 0.116), smoothstep(half(0.25), half(0.75), plates.g * 0.55 + grain.r * 0.45)) * (0.62 + 0.76 * grain.g);
@@ -606,6 +613,26 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       albedo = mix(albedo, pressed * (0.86 + 0.28 * steps.r), trampled * winter * deep * 0.78);
       bump += slope(steps) * 0.26 * between(0.14, 0.02, wide) * trampled * near;
     }
+    // Where no wind blows it about the snow lies soft and round over what it fell on, and keeps every track.
+    let still = near * (1. - frozen) * (1. - exposed) * (1. - mountain);
+    if (TIER >= 2 && still > 0. && away < 260.) {
+      let broad = small.r;
+      // Large ones and small, here crowded and there hardly any.
+      let crowd = smoothstep(half(0.34), half(0.62), broad);
+      var mounds = rounds_at(place / 113. + 0.37, 113., max(wide, 0.50));
+      if (RICH) { mounds = mix(mounds, rounds_at(vec2f(place.y, -place.x) / 41. + 0.13, 41., max(wide, 0.16)), 0.35 * crowd); }
+      let lit_side = half(dot(vec2f(slope(mounds)), frame.sun.xz));
+      let calm = still * mix(half(0.45), half(1.0), lived_in) * (0.35 + 0.65 * crowd) * between(260., 120., away);
+      albedo *= mix(half3(1.), mix(half3(0.86, 0.91, 0.99), half3(1.04, 1.02, 0.99), smoothstep(half(0.25), half(0.70), broad * 0.6 + mounds.r * 0.4)), calm);
+      albedo *= 1. - calm * clamp(lit_side, half(-0.25), half(0.25)) * 0.35;
+      bump += slope(mounds) * 0.16 * calm;
+      if (away < 130. && steep < 0.5) {
+        let crossed = crossings(place, wide, mix(0.24, 0.62, f32(lived_in)));
+        let fresh = still * between(130., 70., away);
+        albedo *= mix(half3(1.), half3(0.47, 0.54, 0.66), half(crossed.x) * fresh);
+        bump += half2(crossed.yz) * fresh * 0.60;
+      }
+    }
     if (RICH && DRIFTS && away < 110. && wide < 0.42 && near > 0.) {
       let pixel = max(length(dx), length(dy));
       let cover = near * between(110., 55., away) * between(0.42, 0.12, pixel) * (1. - frozen) * (1. - 0.8 * lived_in);
@@ -619,7 +646,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
     }
   }
   // Ice that has broken off a glacier lies in the water before it.
-  if (near_map && water > 0.5 && height > 3.0) {
+  if (!PLAIN && near_map && water > 0.5 && height > 3.0) {
     let ice_about = textureSampleLevel(kinds, blended, place / (2.0 * NEAR_HALF) + 0.5, 4.0).r;
     if (ice_about > 0.02) {
       let thick = half(smoothstep(0.02, 0.35, ice_about));
@@ -644,7 +671,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   // The inlet and its two arms: thirty feet of tide run through them twice a day, brown with rock flour. It runs
   // along the arms, one to the north-east and one to the south-east, in lanes that slide past each other.
   let tidal = water * salt;
-  if (tidal > 0.0) {
+  if (!PLAIN && tidal > 0.0) {
     let way = mix(0.70, 2.02, smoothstep(-14000.0, -27000.0, place.y));
     let ahead = vec2f(sin(way), cos(way));
     let run = vec2f(dot(place, ahead), dot(place, vec2f(ahead.y, -ahead.x)));
@@ -705,13 +732,15 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   // The edge of a run wanders with the trees it was cut from.
   var runout = half(0.0);
   // Even the largest shift of the edge cannot bring a run here.
-  if (ski_cut(place, -12.0) > 0.0) {
-    let drifts = rounds_at(place / 370.0 + 0.43, 370.0, wide);
-    runout = half(ski_cut(place, f32(drifts.r - 0.5) * 24.0));
+  if (!PLAIN && ski_cut(place, -12.0) > 0.0) {
+    let drifts = rounds_at(place / 370.0 + 0.43, 370.0, max(wide, 3.0));
+    // Trees stand into it here and hang back there.
+    let margin = soft_at(place / 410.0 + 0.19, 410.0, wide);
+    runout = half(ski_cut(place, clamp(f32(margin.r - 0.5) * 26.0 + f32(small.r - 0.5) * 7.0, -12.0, 12.0)));
     // Scraped where it is skied most, and deeper to the sides.
-    let groomed = mix(half3(0.085, 0.135, 0.045), mix(half3(0.72, 0.77, 0.84), half3(0.89, 0.91, 0.95), smoothstep(half(0.30), half(0.66), drifts.g)), winter);
+    let groomed = mix(half3(0.085, 0.135, 0.045), mix(half3(0.76, 0.81, 0.88), half3(0.89, 0.91, 0.95), smoothstep(half(0.25), half(0.75), margin.g * 0.6 + small.g * 0.4)), winter);
     albedo = mix(albedo, groomed, runout);
-    bump = mix(bump, bump * 0.45 + slope(drifts) * 0.30, runout);
+    bump = mix(bump, bump * 0.45 + slope(drifts) * 0.12, runout);
   }
   return Surface(albedo, m.climb + vec2f(bump), leafy * (1.0 - runout),
     max(water, sheen * (1.0 - water) * 0.55), forest * (1.0 - runout), depths, slick, scum);

@@ -1,0 +1,56 @@
+# Compact four-door saloon (~2010 era) — original proportions, no real maker shape or badge.
+# All dimensions in millimetres, car-floor axes (+X right, +Y up, +Z forward, Y = 0 tyre contact,
+# Z = 0 midpoint between front and rear axles).
+
+[meta]
+name = "saloon"
+kind = "saloon"
+description = "Compact 2010-era four-door saloon (4.52 m x 1.78 m x 1.46 m)"
+plate_slot = 0
+length_mm = 4520
+width_mm = 1780
+height_mm = 1460
+wheelbase_mm = 2660
+front_overhang_mm = 910
+rear_overhang_mm = 950
+track_mm = 1525
+tyre_radius_mm = 325
+tyre_width_mm = 205
+rim_radius_mm = 200
+rim_spokes = 5
+
+[body]
+rocker_y_mm = 205
+waist_y_mm = 940
+shoulder_y_mm = 865
+roof_edge_y_mm = 1395
+roof_crown_y_mm = 1460
+hood_front_y_mm = 730
+hood_rear_y_mm = 935
+trunk_y_mm = 965
+nose_z_mm = 2240
+hood_rear_z_mm = 860
+windscreen_top_z_mm = 110
+roof_rear_z_mm = -920
+trunk_front_z_mm = -1640
+tail_z_mm = -2280
+# Glass lean angles from vertical (degrees): windscreen 58 deg, rear glass 60 deg
+windscreen_lean_deg = 58
+rear_glass_lean_deg = 60
+tumblehome_mm = 180
+barrel_mm = 26
+shoulder_bevel_mm = 40
+arch_clearance_mm = 54
+arch_flare_mm = 18
+door_seams_z_mm = [-980, -140, 740]
+handle_y_mm = 820
+handle_z_mm = [-680, 140]
+bumper_style = "painted"
+grille_style = "saloon"
+exhaust_x_mm = 520
+exhaust_y_mm = 220
+driver_x_mm = -370
+driver_y_mm = 580
+driver_z_mm = -160
+snow_roof_mm = 135
+snow_hood_mm = 100

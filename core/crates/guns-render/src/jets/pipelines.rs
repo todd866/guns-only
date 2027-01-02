@@ -17,6 +17,8 @@ pub struct Pipelines {
     frame_layout: wgpu::BindGroupLayout,
     /// Aircraft, their parts and the shadow map: group 1 for everything drawn with jet.wgsl.
     pub scene_layout: wgpu::BindGroupLayout,
+    /// Traffic & parked workshop vehicles: group 1 for traffic.wgsl.
+    pub traffic_layout: wgpu::BindGroupLayout,
     /// The same without the shadow map, while that map is being drawn.
     pub caster_layout: wgpu::BindGroupLayout,
     pub skin_layout: wgpu::BindGroupLayout,
@@ -43,6 +45,13 @@ pub struct Lit {
     pub canopy: wgpu::RenderPipeline,
     /// The outside of a ship, on which aircraft throw shadows.
     pub deck: wgpu::RenderPipeline,
+    /// Textured exterior vehicles (Kodiak pickup & workshop cars).
+    pub car_solid: wgpu::RenderPipeline,
+    pub car_tint: wgpu::RenderPipeline,
+    pub car_glint: wgpu::RenderPipeline,
+    /// Instanced workshop traffic & parked vehicles (6 kinds × 4 LODs).
+    pub traffic_solid: wgpu::RenderPipeline,
+    pub traffic_glass: wgpu::RenderPipeline,
 }
 
 /// The number jet.wgsl knows a cockpit by.
@@ -133,6 +142,7 @@ impl Pipelines {
     pub fn new(gpu: &Gpu, frame: &wgpu::BindGroupLayout, ground: &wgpu::BindGroupLayout) -> Pipelines {
         let both = Stages::VERTEX_FRAGMENT;
         let scene_layout = layout(gpu, "jets", &[(both, ROWS), (Stages::VERTEX, ROWS), (Stages::FRAGMENT, DEPTH), (Stages::FRAGMENT, COMPARE), (Stages::FRAGMENT, PICTURE)]);
+        let traffic_layout = layout(gpu, "traffic cars", &[(both, ROWS), (Stages::VERTEX, ROWS)]);
         let caster_layout = layout(gpu, "jets as the sun sees them", &[(Stages::VERTEX, ROWS), (Stages::VERTEX, ROWS)]);
         let skin_layout = layout(gpu, "skin", &[(Stages::FRAGMENT, PICTURE), (Stages::FRAGMENT, PICTURE), (Stages::FRAGMENT, SMOOTH)]);
         let flame_layout = layout(gpu, "flames", &[(both, ROWS)]);
@@ -146,7 +156,7 @@ impl Pipelines {
         let flames = gpu.shader("flames", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/flame.wgsl")]);
         let smalls = gpu.shader("far jets", &[FRAME_WGSL, include_str!("../shaders/small.wgsl")]);
 
-        let lit = InAir::open(|thick| lit(gpu, [frame, &scene_layout, &skin_layout, ground], thick));
+        let lit = InAir::open(|thick| lit(gpu, [frame, &scene_layout, &traffic_layout, &skin_layout, ground], thick));
         let rich = gpu.quality.detail > 0;
         let without_model = |label, module, group, blend, depth, cull, topology, constants| {
             Recipe { label, module, groups: &[Some(frame), Some(group)], vertex: "vs", buffers: &[], fragment: "fs", blend: Some(blend), depth, cull, topology, constants }.build(gpu)
@@ -167,7 +177,7 @@ impl Pipelines {
         let sun_groups = [Some(frame), Some(&caster_layout)];
         let outline = outline(gpu, &casters, &sun_groups);
         let caster = caster(gpu, &casters, &sun_groups);
-        Pipelines { frame_layout: frame.clone(), scene_layout, caster_layout, skin_layout, flame_layout, small_layout, lit, flame, flame_around, small, caster, lamp, disc, outline, vapour }
+        Pipelines { frame_layout: frame.clone(), scene_layout, traffic_layout, caster_layout, skin_layout, flame_layout, small_layout, lit, flame, flame_around, small, caster, lamp, disc, outline, vapour }
     }
 
     /// What draws the inside of this kind of aircraft, and nothing else.
@@ -201,7 +211,7 @@ impl Pipelines {
 
     /// See [`InAir`].
     pub fn suit(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, ground: &wgpu::BindGroupLayout, thick: bool) {
-        let groups = [frame, &self.scene_layout, &self.skin_layout, ground];
+        let groups = [frame, &self.scene_layout, &self.traffic_layout, &self.skin_layout, ground];
         self.lit.suit(thick, |thick| lit(gpu, groups, thick));
     }
 }
@@ -232,12 +242,15 @@ impl super::Jets {
     }
 }
 
-fn lit(gpu: &Gpu, [frame, scene, skin, ground]: [&wgpu::BindGroupLayout; 4], thick: bool) -> Lit {
+fn lit(gpu: &Gpu, [frame, scene, traffic_layout, skin, ground]: [&wgpu::BindGroupLayout; 5], thick: bool) -> Lit {
     let materials = material_constants();
     let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), JET_WGSL);
     let jets = gpu.shader_in(thick, "jets", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet,
         include_str!("../shaders/hud-optics.wgsl"), include_str!("../shaders/glass.wgsl")]);
     let decks = gpu.shader_in(thick, "decks", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, &ground_shadow_wgsl(3), include_str!("../shaders/deck.wgsl")]);
+    let car_grime = include_str!("../shaders/car_grime.wgsl");
+    let cars = gpu.shader_in(thick, "cars", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, car_grime, include_str!("../shaders/car.wgsl")]);
+    let traffic = gpu.shader_in(thick, "traffic cars", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, car_grime, include_str!("../shaders/traffic.wgsl")]);
     let jet_constants = [("RICH", f64::from(u8::from(gpu.quality.detail > 0)))];
     let on_jets = |label, fragment, blend, cull| {
         Recipe {
@@ -255,11 +268,48 @@ fn lit(gpu: &Gpu, [frame, scene, skin, ground]: [&wgpu::BindGroupLayout; 4], thi
         }
         .build(gpu)
     };
+    let on_cars = |label, fragment, blend, cull| {
+        Recipe {
+            label,
+            module: &cars,
+            groups: &[Some(frame), Some(scene), Some(skin)],
+            vertex: "vs_car",
+            buffers: &[Some(PLACE), Some(LOOK)],
+            fragment,
+            blend,
+            depth: DEPTH_COMPARE,
+            cull,
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            constants: &jet_constants,
+        }
+        .build(gpu)
+    };
     let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
     let solid = on_jets("jets", "fs_solid", None, Some(wgpu::Face::Back));
     let tint = on_jets("glass tint", "fs_tint", Some(FILTER), None);
     let glint = on_jets("glass glint", "fs_glint", Some(ADD), None);
     let canopy = on_jets("canopy from inside", "fs_canopy", Some(over), None);
+    let car_solid = on_cars("car body", "fs_car_solid", None, Some(wgpu::Face::Back));
+    let car_tint = on_cars("car glass tint", "fs_car_tint", Some(FILTER), None);
+    let car_glint = on_cars("car glass glint", "fs_car_glint", Some(ADD), None);
+    let on_traffic = |label, fragment, blend, cull| {
+        Recipe {
+            label,
+            module: &traffic,
+            groups: &[Some(frame), Some(traffic_layout), Some(skin)],
+            vertex: "vs_traffic",
+            buffers: &[Some(PLACE), Some(LOOK)],
+            fragment,
+            blend,
+            depth: DEPTH_COMPARE,
+            cull,
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            constants: &jet_constants,
+        }
+        .build(gpu)
+    };
+    let traffic_solid = on_traffic("traffic solid", "fs_traffic_solid", None, Some(wgpu::Face::Back));
+    let traffic_glass = on_traffic("traffic glass", "fs_traffic_glass", Some(over), Some(wgpu::Face::Back));
     let deck = Recipe {
         label: "decks",
         module: &decks,
@@ -274,7 +324,7 @@ fn lit(gpu: &Gpu, [frame, scene, skin, ground]: [&wgpu::BindGroupLayout; 4], thi
         constants: &jet_constants,
     }
     .build(gpu);
-    Lit { solid, tint, glint, canopy, deck }
+    Lit { solid, tint, glint, canopy, deck, car_solid, car_tint, car_glint, traffic_solid, traffic_glass }
 }
 
 /// Draws only depth, as the sun sees it: 0 nearest the sun.

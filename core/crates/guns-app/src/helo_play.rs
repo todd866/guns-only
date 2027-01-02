@@ -29,6 +29,7 @@ pub struct HeloPlay {
     pub observer: Option<crate::hands::Look>,
     pub zoom: bool,
     pub(crate) storm: Option<crate::storm::Storm>,
+    pub raid: Option<crate::raid::Raid>,
     pub hands: HeloHands,
     pub chase: HeloChase,
     /// Who waits on the ground.
@@ -55,6 +56,7 @@ impl HeloPlay {
         flight.in_rough_air(None);
         HeloPlay {
             storm: None,
+            raid: None,
             front: false,
             pilot: 0,
             observer: None,
@@ -119,9 +121,47 @@ impl HeloPlay {
         play
     }
 
+    /// Attack helicopter raid over Turnagain Arm (engaged immediately or in apron standby).
+    pub fn raid(sortie: Sortie, seed: u64, easy: bool, known_lessons: u8, engaged: bool, help: Help, land: &dyn Land) -> Self {
+        let mut play = Self::new(sortie, help, land);
+        play.raid = Some(if engaged {
+            crate::raid::Raid::new(seed, easy, known_lessons, sortie.snow, land)
+        } else {
+            crate::raid::Raid::standby(seed, easy, known_lessons, sortie.snow, land)
+        });
+        play
+    }
+
+    /// Replay a single part of the Turnagain Arm raid from its place on the map, keeping its best time.
+    pub fn raid_part(
+        stage: crate::raid::Stage,
+        seed: u64,
+        easy: bool,
+        known_lessons: u8,
+        best: Option<f64>,
+        help: Help,
+        land: &dyn Land,
+    ) -> Self {
+        let (from, heading) = if land.map().northern {
+            stage.checkpoint()
+        } else {
+            ((0.0, (stage as usize as f64) * 1400.0), 0.0)
+        };
+        let sortie = Sortie::gunship(from, heading, crate::raid::START_HEIGHT_M);
+        let mut play = Self::new(sortie, help, land);
+        play.raid = Some(crate::raid::Raid::solo(stage, seed, easy, known_lessons, sortie.snow, best, land));
+        play
+    }
+
     /// The same from its beginning.
     pub fn again(&self, help: Help, land: &dyn Land) -> HeloPlay {
         if self.storm.is_some() { return Self::storm(*self.flight.sortie(), help, land); }
+        if let Some(raid) = &self.raid {
+            if let Some(stage) = raid.solo_stage {
+                return Self::raid_part(stage, raid.seed.wrapping_add(1), raid.easy, raid.hands.known, raid.solo_best, help, land);
+            }
+            return Self::raid(*self.flight.sortie(), raid.seed.wrapping_add(1), raid.easy, raid.hands.known, raid.engaged, help, land);
+        }
         if let Some(crew) = &self.crew {
             let (crew, flight) = crew.again(land);
             return HeloPlay { crew: Some(crew), flight, ..HeloPlay::new(Crew::sortie(), help, land) };
@@ -197,10 +237,33 @@ impl HeloPlay {
         orders
     }
 
+    /// Read one- or two-player raid controls alongside helicopter flight controls.
+    pub fn read_raid(&mut self, pilot: &DeviceInput, gunner: Option<&DeviceInput>, land: &dyn Land, dt: f64) -> Vec<Order> {
+        let filtered = if let Some(raid) = &mut self.raid {
+            let f = raid.read(pilot, gunner, &self.flight, land, dt);
+            if raid.intent.swap_seats && gunner.is_some() {
+                self.pilot = 1 - self.pilot;
+            }
+            f
+        } else {
+            *pilot
+        };
+        let offered = self.offers_another();
+        let (ask, orders) = self.hands.fly(&filtered, &self.flight, offered, dt);
+        if ask.moves() {
+            self.moved += dt;
+        }
+        self.ask = ask;
+        orders
+    }
+
     /// Nobody is at the controls: it stays where it is.
     pub fn rest(&mut self) {
         self.ask = Ask::default();
         self.push = Push::default();
+        if let Some(raid) = &mut self.raid {
+            raid.hands.rest();
+        }
     }
 
     pub fn step(&mut self, land: &dyn Land) {
@@ -226,7 +289,23 @@ impl HeloPlay {
         }
         // Where the boat or the landing spot is from the nose, for a look at it.
         self.hands.glance_at = self.flight.goal(land).map(|at| wrap_pi((at - self.flight.helo.pos).flat().heading() - self.flight.helo.att.heading_pitch_bank().0));
+        if let Some(raid) = &self.raid {
+            raid.adjust_ask(&mut self.ask, &self.flight, land);
+        }
         self.flight.step(&self.ask, land);
+        if let Some(raid) = &mut self.raid {
+            let look = self.observer.unwrap_or(self.hands.look);
+            let sight = (self.flight.helo.att * guns_core::Quat::from_heading_pitch_bank(look.right, look.up, 0.0)).forward();
+            raid.step(&mut self.flight, sight, land);
+            if raid.wants_retry {
+                let sortie = raid.retry_checkpoint(land);
+                self.flight = HeloFlight::new(sortie, land);
+                self.flight.in_rough_air(None);
+                self.ask = Ask::default();
+            }
+            HeloHands::after_first_tick(&mut self.ask);
+            return;
+        }
         if let Some(storm) = &mut self.storm {
             if self.flight.crashed.is_none() { storm.step(&self.flight, land); }
             HeloHands::after_first_tick(&mut self.ask);
@@ -255,19 +334,47 @@ impl HeloPlay {
     }
 
     pub fn tandem_view(&self, jet: &JetFrame, seat: usize) -> (guns_render::Camera, guns_render::Seat) {
-        if seat == self.pilot { return crate::helo_view::tandem(jet,self.hands.look,false); }
+        let (shake_p, shake_r) = self.raid.as_ref().map_or((0.0, 0.0), crate::raid::Raid::camera_shake);
+        let zoomed = self.zoom || self.raid.as_ref().is_some_and(|r| r.intent.zoom);
+        if seat == self.pilot {
+            let (mut cam, s) = crate::helo_view::tandem(jet, self.hands.look, false);
+            cam.att = cam.att * guns_core::Quat::from_heading_pitch_bank(0.0, shake_p, shake_r);
+            return (cam, s);
+        }
         let look = self.observer.unwrap_or_default();
-        let att = jet.att * guns_core::Quat::from_heading_pitch_bank(look.right,look.up,0.0);
-        let eye = jet.pos + jet.att.rotate(guns_core::v3(0.0,-0.32,4.52)) + att.forward()*0.95;
-        let fov_y = guns_core::units::deg(if self.zoom { 19.0 } else { 62.0 });
+        if !zoomed {
+            // Front-seat gunner sits in the forward cockpit station and sees no helmet ahead.
+            let (mut cam, s) = crate::helo_view::tandem(jet, look, true);
+            cam.att = cam.att * guns_core::Quat::from_heading_pitch_bank(0.0, shake_p, shake_r);
+            return (cam, s);
+        }
+        let att = jet.att * guns_core::Quat::from_heading_pitch_bank(look.right, look.up + shake_p, shake_r);
+        let eye = jet.pos + jet.att.rotate(guns_core::v3(0.0, -0.32, 4.52)) + att.forward() * 0.95;
+        let fov_y = guns_core::units::deg(19.0);
         (guns_render::Camera { eye, att, fov_y, near: 0.05 }, guns_render::Seat::Outside)
     }
 
     pub fn frame(&self, land: &dyn Land) -> Frame {
         let mut frame = self.flight.frame(land);
         if self.flight.sortie().job == Job::Gunship {
-            let look = self.observer.unwrap_or(self.hands.look);
-            frame.player.surfaces.rotors.look = [look.right.clamp(-1.6,1.6) as f32, look.up.clamp(-0.95,0.3) as f32];
+            if let Some(raid) = &self.raid
+                && raid.engaged
+            {
+                let look = self.observer.unwrap_or(self.hands.look);
+                let aim = if raid.arms.locked.is_some() {
+                    [raid.arms.turret[0] as f32, raid.arms.turret[1] as f32]
+                } else {
+                    [look.right.clamp(-1.5, 1.5) as f32, look.up.clamp(-1.05, 0.2) as f32]
+                };
+                frame.player.surfaces.rotors.look = aim;
+                frame.player.surfaces.rotors.flash = raid.arms.flash;
+                frame.player.firing = raid.arms.flash > 0.1;
+                frame.player.ammo = raid.arms.gun_rounds;
+                frame.rounds = raid.rounds(frame.player.id);
+            } else {
+                let look = self.observer.unwrap_or(self.hands.look);
+                frame.player.surfaces.rotors.look = [look.right.clamp(-1.6, 1.6) as f32, look.up.clamp(-0.95, 0.3) as f32];
+            }
         }
         frame
     }
@@ -328,7 +435,7 @@ impl HeloPlay {
 
     /// The one thing to do next, and whether it is urgent.
     pub fn advice(&self, device: Device, land: &dyn Land) -> Option<(&'static str, bool)> {
-        if self.storm.is_some() { return None; }
+        if self.storm.is_some() || self.raid.as_ref().is_some_and(|r| r.engaged) { return None; }
         let f = &self.flight;
         let per = |pad: &'static str, remote: &'static str, touch: [&'static str; 2], keys: &'static str| match device {
             Device::Pad => pad,

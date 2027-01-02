@@ -251,7 +251,7 @@ fn air_lets_through(p: vec3f) -> vec3f {
   return air_between(p).through * cloud_before(uv, textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0), length(p)).a;
 }
 
-// Dipped beams in the vehicle's frame, independent of either camera.
+// Dipped beams in the vehicle's frame, independent of either camera. `headlamps` has the same sums for two lamps at once.
 fn dipped(p: vec3f, lamp: vec4f, turn: vec4f) -> f32 {
   if (lamp.w == 0.0) { return 0.0; }
   let q = -turn.xyz;
@@ -285,32 +285,90 @@ fn strip_light(p: vec3f, normal: vec3f) -> vec3f {
   return vec3f(0.94,0.83,0.69)*power*frame.floods[0].w;
 }
 
-fn work_light(p: vec3f, lamp: vec4f, turn: vec4f) -> vec3f {
-  if (lamp.w < 1.5) { return vec3f(0.); }
-  let d = p-lamp.xyz;
-  let r2 = dot(d,d);
-  if (r2 > 900.) { return vec3f(0.); }
-  let q = -turn.xyz;
-  let local = d + 2.*cross(q,cross(q,d)+turn.w*d);
-  let angle = frame.sun.w*7.;
-  let across = dot(local.xz-vec2f(0.,1.22),vec2f(cos(angle),-sin(angle)));
-  let beam = 1.-smoothstep(0.25,1.3+0.009*r2,abs(across));
-  // Only the rotating pool washes out in clear daylight. Leave the
-  // dipped lamps and the reflection under a snow shower alone.
-  let clear_day = select(0.,smoothstep(0.10,0.23,frame.sun.y),frame.snow.w<=0. && frame.white.x<=0.);
-  let tint = mix(vec3f(1.,0.35,0.036),vec3f(0.045,0.027,0.003),clear_day);
-  let amber = tint*beam*(1.-smoothstep(180.,900.,r2))/(1.+0.023*r2);
-  return amber + vec3f(0.45,0.41,0.37)*dipped(p,lamp,turn)*(1.-driving_dark())*(1.-smoothstep(600.,900.,r2));
+// Warm flickering light from burning buildings and brush: reaches snow, trees, vehicles and walls.
+// Every dot of the country asks for it and nearly always nothing burns. All that does not change from dot to dot is in the
+// hearths already (life/blaze/hearth.rs). No loop and no branch here: a card keeps room for both, taken or not.
+fn fire_light(p: vec3f) -> vec3f {
+  let a = p - frame.hearths[0].xyz;
+  let b = p - frame.hearths[2].xyz;
+  let r2 = vec2f(dot(a, a), dot(b, b));
+  let near = saturate(1.19 - 1.19 * r2 * vec2f(frame.hearths[0].w, frame.hearths[2].w));
+  let much = near * near / (1.0 + 0.028 * r2);
+  return frame.hearths[1].xyz * much.x + frame.hearths[3].xyz * much.y;
 }
 
+// The beams of both cars and the turning lamp of a plough, worked out side by side. By day, and out of reach of a beam,
+// one test is all there is: every dot of the country asks, and with the sums written out once for each lamp a card kept
+// room for all of them, lit or not. That was a millisecond of a television's picture at noon.
 fn headlamps(p: vec3f) -> vec3f {
   let power = driving_dark();
-  var work = vec3f(0.);
-  if (max(frame.headlights[0].w,frame.headlights[1].w)>1.5) {
-    work = work_light(p,frame.headlights[0],frame.lamp_turns[0])+work_light(p,frame.headlights[1],frame.lamp_turns[1]);
+  let base = fire_light(p) + power * vec3f(0.018, 0.032, 0.063);
+  let v0 = p - frame.headlights[0].xyz;
+  let v1 = p - frame.headlights[1].xyz;
+  let r2 = vec2f(dot(v0, v0), dot(v1, v1));
+  // Off, on, and over 1.5 a plough, whose lamps burn by day.
+  let on = vec2f(frame.headlights[0].w, frame.headlights[1].w) * step(r2, vec2f(11200.0));
+  if (on.x + on.y == 0.0) { return base; }
+  let q0 = -frame.lamp_turns[0].xyz;
+  let q1 = -frame.lamp_turns[1].xyz;
+  let d0 = v0 + 2.0 * cross(q0, cross(q0, v0) + frame.lamp_turns[0].w * v0);
+  let d1 = v1 + 2.0 * cross(q1, cross(q1, v1) + frame.lamp_turns[1].w * v1);
+  let x = vec2f(d0.x, d1.x);
+  let y = vec2f(d0.y, d1.y);
+  let z = max(vec2f(d0.z, d1.z) - 1.85, vec2f(0.0));
+  let narrow = 1.0 / (0.72 + z * 0.186);
+  let left = (x - 0.63) * narrow;
+  let right = (x + 0.63) * narrow;
+  let lobes = exp(-left * left) + exp(-right * right);
+  let spill = 1.0 - smoothstep(0.8 + 0.16 * z, 2.5 + 0.56 * z, abs(x));
+  let cutoff = 1.0 - smoothstep(-0.012 * z, 0.28 + 0.012 * z, y);
+  let down = smoothstep(-0.54 - 0.38 * z, -0.035 * z, y);
+  let fade = smoothstep(vec2f(0.0), vec2f(1.7), z) * (1.0 - smoothstep(vec2f(67.0), vec2f(102.0), z));
+  let beam = saturate(on) * (lobes * 0.51 + 0.28 * spill) * cutoff * down * fade / (1.0 + 0.0012 * z * z);
+  let lit = base + vec3f(0.86, 0.76, 0.61) * (power * (beam.x + beam.y));
+  let works = step(vec2f(1.5), on);
+  if (works.x + works.y == 0.0) { return lit; }
+  let angle = frame.sun.w * 7.0;
+  let way = vec2f(cos(angle), -sin(angle));
+  let across = vec2f(dot(d0.xz - vec2f(0.0, 1.22), way), dot(d1.xz - vec2f(0.0, 1.22), way));
+  let sweep = 1.0 - smoothstep(vec2f(0.25), 1.3 + 0.009 * r2, abs(across));
+  // Only the rotating pool washes out in clear daylight. Leave the
+  // dipped lamps and the reflection under a snow shower alone.
+  let clear_day = select(0.0, smoothstep(0.10, 0.23, frame.sun.y), frame.snow.w <= 0.0 && frame.white.x <= 0.0);
+  let tint = mix(vec3f(1.0, 0.35, 0.036), vec3f(0.045, 0.027, 0.003), clear_day);
+  let amber = works * sweep * (1.0 - smoothstep(vec2f(180.0), vec2f(900.0), r2)) / (1.0 + 0.023 * r2);
+  let white = works * beam * (1.0 - smoothstep(vec2f(600.0), vec2f(900.0), r2));
+  return lit + tint * (amber.x + amber.y) + vec3f(0.45, 0.41, 0.37) * ((1.0 - power) * (white.x + white.y));
+}
+
+// Deep red brake-lamp glow thrown backward onto snow, road, and exhaust/spray smoke behind a braking car.
+fn brake_spill(p: vec3f) -> vec3f {
+  // Nobody brakes in most pictures, and the glow reaches ten metres: nearly every dot is done here.
+  if (max(frame.stops[0].w, frame.stops[1].w) <= 0.01) { return vec3f(0.0); }
+  var total = 0.0;
+  for (var i = 0u; i < 2u; i++) {
+    let stop = frame.stops[i];
+    let delta = p - frame.headlights[i].xyz;
+    if (stop.w <= 0.01 || dot(delta, delta) > 144.0) { continue; }
+    let turn = frame.lamp_turns[i];
+    let q = -turn.xyz;
+    let local = delta + 2.0 * cross(q, cross(q, delta) + turn.w * delta);
+    let behind = stop.z - local.z;
+    if (behind < -0.9 || behind > 7.0 || abs(local.x) > 4.2 || abs(local.y) > 2.6) { continue; }
+    let d_l = local - vec3f(-stop.x, stop.y, stop.z);
+    let d_r = local - vec3f( stop.x, stop.y, stop.z);
+    let r2_l = dot(d_l, d_l);
+    let r2_r = dot(d_r, d_r);
+    // The lens wraps round the corner: the pool begins softly under the bumper, not at a line across the road.
+    let cone_l = smoothstep(-0.55, 0.95, -d_l.z / sqrt(r2_l + 0.04));
+    let cone_r = smoothstep(-0.55, 0.95, -d_r.z / sqrt(r2_r + 0.04));
+    let glow_l = cone_l / (0.28 + r2_l * 1.45);
+    let glow_r = cone_r / (0.28 + r2_r * 1.45);
+    let fade = (1.0 - smoothstep(3.0, 6.8, behind)) * (1.0 - smoothstep(2.0, 4.2, abs(local.x))) * smoothstep(-0.9, -0.2, behind);
+    total += stop.w * fade * (glow_l + glow_r);
   }
-  if (power == 0.0) { return work; }
-  let light = dipped(p, frame.headlights[0], frame.lamp_turns[0])
-            + dipped(p, frame.headlights[1], frame.lamp_turns[1]);
-  return work + power * (vec3f(0.018,0.032,0.063) + vec3f(0.86,0.76,0.61) * light);
+  if (total <= 0.0005) { return vec3f(0.0); }
+  let dark = driving_dark();
+  // Vivid crimson spill: visible on bright winter snow in daylight, rich and deep at dusk/night!
+  return vec3f(0.92, 0.016, 0.005) * total * mix(0.32, 0.42, dark);
 }

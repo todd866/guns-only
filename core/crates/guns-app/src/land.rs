@@ -23,6 +23,10 @@ pub trait Land {
     fn roof(&self, _east: f64, _north: f64, _margin: f64) -> f64 {
         f64::MIN
     }
+    /// Local tree canopy height in metres where forest stands, or 0 in the open.
+    fn canopy(&self, _east: f64, _north: f64) -> f64 {
+        0.0
+    }
     /// Whether a building, or something tall that stands about today, reaches as high as this place, no farther than this from it.
     fn struck(&self, _at: V3, _round: f64) -> bool {
         false
@@ -172,6 +176,12 @@ impl Land for Watered<'_> {
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
         self.land.ceiling(east, north, reach)
     }
+    fn roof(&self, east: f64, north: f64, margin: f64) -> f64 {
+        self.land.roof(east, north, margin)
+    }
+    fn canopy(&self, east: f64, north: f64) -> f64 {
+        self.country.map_or(0.0, |c| if c.cover(east, north).forest > 0.32 { 15.0 } else { 0.0 })
+    }
     fn struck(&self, at: V3, round: f64) -> bool {
         self.land.struck(at, round)
     }
@@ -301,17 +311,20 @@ impl Land for Terrain {
         self.tall.iter().filter(near).fold(built, |top, s| top.max(s.top))
     }
     fn roof(&self, east: f64, north: f64, margin: f64) -> f64 {
-        let built = self.towns.as_ref().and_then(|t| t.roof([east, north], margin, &self.ground)).unwrap_or(f64::MIN);
+        let roads = self.built.as_ref().map(|b| &*b.roads);
+        let built = self.towns.as_ref().and_then(|t| t.roof_with_roads([east, north], margin, &self.ground, roads)).unwrap_or(f64::MIN);
         self.tall_at(v3(east, 0.0, north), margin).fold(built, |top, s| top.max(s.top))
     }
     fn struck(&self, at: V3, round: f64) -> bool {
-        self.tall_at(at, round).any(|s| at.y < s.top) || self.towns.as_ref().is_some_and(|t| t.over([at.x, at.z], round).any(|b| at.y < b.top(&self.ground)))
+        let roads = self.built.as_ref().map(|b| &*b.roads);
+        self.tall_at(at, round).any(|s| at.y < s.top) || self.towns.as_ref().is_some_and(|t| t.over([at.x, at.z], round).any(|b| at.y < b.top_with_roads(&self.ground, roads)))
     }
     fn deck(&self, at: V3) -> Option<f64> {
         // A wheel sinks in a little. Lower than that it is inside and not on it.
         const SINKS: f64 = 1.0;
+        let roads = self.built.as_ref().map(|b| &*b.roads);
         let level = self.towns.as_ref()?.over([at.x, at.z], 0.0).filter(|b| b.is_level());
-        level.map(|b| b.top(&self.ground)).filter(|top| at.y > top - SINKS).reduce(f64::max)
+        level.map(|b| b.top_with_roads(&self.ground, roads)).filter(|top| at.y > top - SINKS).reduce(f64::max)
     }
     fn stand(&mut self, tall: Vec<Solid>) {
         self.tall = tall;

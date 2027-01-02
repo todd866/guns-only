@@ -168,6 +168,7 @@ pub fn run(args: &[String]) {
     let saved = crate::player::known("begun yes\nover alaska-drive\n");
     let saved = saved.as_bytes();
     let land = stage.load_all(&Assets::read_for(&folder, saved).expect("the game's files")).expect("land");
+    stage.load_pickup(&folder);
     let phone = size.1 < 500;
     for what in args.iter().skip(3) {
         let (kind, name) = what.split_once('-').unwrap_or((what.as_str(), "pad"));

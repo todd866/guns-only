@@ -149,7 +149,42 @@ impl Wheels {
     }
 
     pub(super) fn read_second(&mut self, input: &DeviceInput, land: &dyn Land, dt: f64) {
-        if self.companion().is_some_and(|c|c.person().is_some()) {
+        let device2 = if input.device != 0 { Device::from_u32(input.device) } else { self.companion().map_or(Device::Pad, |c| c.device) };
+        if self.fire_duty.passenger {
+            if (input.pressed & button::R3 != 0 || input.keys_pressed & key::C != 0)
+                && let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut())
+            {
+                c.inside = !c.inside;
+                c.cut = true;
+            }
+            let exit = if device2 == Device::Remote { input.pressed & button::UP != 0 } else { action(input) };
+            if exit && self.car.vel.length() < 3.0 {
+                let engine_car = self.car.clone();
+                if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
+                    c.walk.leave(&engine_car, &self.near, &self.parked, land);
+                    // Step out on the right (officer) side if clear.
+                    if let Some(mut p) = c.walk.person {
+                        let right_door = engine_car.place(0.5 * engine_car.make.wide + 0.75, 0.0, 2.0);
+                        p.pos = v3(right_door.x, land.height(right_door.x, right_door.z), right_door.z);
+                        c.walk.arrive(p);
+                    }
+                    c.inside = false;
+                    c.cut = true;
+                    c.hands.rest();
+                }
+                self.fire_duty.passenger = false;
+            }
+            return;
+        }
+        let walking2 = self.companion().is_some_and(|c| c.person().is_some());
+        self.fire_duty.seats[1].read_input(input, device2, walking2);
+        if !walking2 && self.companion().is_some_and(|c| c.which == Which::FireEngine) {
+            let hoot = self.fire_rig[1].read_horn(input, dt);
+            if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
+                c.hoots = hoot;
+            }
+        }
+        if walking2 {
             let target = if together::recall(input) { Some(Target::Current) }
                 else if action(input) { self.nearby_car(1).map(|(target,_)|target) } else { None };
             if let Some(target) = target {
@@ -159,7 +194,7 @@ impl Wheels {
         }
         let leave=if input.device==Device::Remote as u32 {input.pressed&button::UP!=0}else{action(input)};
         if leave && self.swap_sled(1,land,input) {return}
-        if action(input) && self.take_plough(1,land,input) { return; }
+        if action(input) && (self.take_plough(1,land,input) || self.take_fire_engine(1, land, input)) { return; }
         if together::recall(input) && self.recover_pass(1,land) { return; }
         let invited = self.invitation().is_some_and(|(host,_)| host == 0);
         let lead = self.traveller(0).player;
@@ -206,7 +241,30 @@ impl Wheels {
             }
             w.cut |= pilot.read(input, &lead, land, dt, w.easy_jet);
         } else if let Some(comp) = &mut w.companion {
+            let carrying = self.derby.as_ref().is_some_and(|d| d.carrying(1));
+            let fire = match comp.device {
+                Device::Pad => input.pressed & button::X != 0,
+                Device::Remote => input.pressed & button::CLICK != 0,
+                _ => input.keys_pressed & key::H != 0,
+            };
+            let trick_btn = match comp.device {
+                Device::Pad => input.pressed & (button::A | button::RB) != 0 || (!carrying && input.pressed & button::X != 0),
+                Device::Remote => input.pressed & button::CLICK != 0,
+                _ => input.keys_pressed & key::SPACE != 0 || (!carrying && input.keys_pressed & key::H != 0),
+            };
+            if let Some(d) = &mut self.derby && d.active() {
+                if trick_btn { d.queue_trick(1); }
+                if comp.device == Device::Remote && input.pressed & button::CLICK != 0 {
+                    d.queue_remote_click(1);
+                }
+            }
             comp.read(input, land, dt, invited);
+            if carrying {
+                comp.hoots = false;
+                if fire && let Some(d) = &mut self.derby {
+                    d.queue_fire(1);
+                }
+            }
         }
     }
 

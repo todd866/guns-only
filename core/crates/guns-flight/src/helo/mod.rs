@@ -9,6 +9,7 @@
 //! [`Helo`] takes stick positions and nothing else. All help is in [`hands`], which moves the same sticks.
 
 pub mod air;
+pub mod bucket;
 pub mod data;
 pub mod deck;
 pub mod hands;

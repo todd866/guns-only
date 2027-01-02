@@ -9,7 +9,7 @@ use super::clear::Built;
 use super::kit::Kit;
 use super::neighbourhood::District;
 use super::places::{Mark, Places};
-use super::plants::{Plants, SQUARE};
+use super::plants::{Plants, SQUARE, Square};
 use crate::Gpu;
 
 /// Texels to a side, and metres to a texel.
@@ -22,7 +22,8 @@ pub const HALF: f64 = SIDE as f64 * TEXEL * 0.5;
 const STRAY: f64 = 200.0;
 /// Longest shade drawn, in heights of the thing that throws it.
 const LONGEST: f64 = 7.0;
-const ROOM: usize = 40_000;
+/// The thickest woods beside a road, at the resort's village, come to 51,000.
+const ROOM: usize = 65_536;
 
 const ROUND_TREE: u32 = 0;
 const POINTED_TREE: u32 = 1;
@@ -224,6 +225,13 @@ pub fn shadow_end(ground: &Ground, sun: V3, p: [f64; 2], tall: f64) -> [f64; 2] 
     [p[0] + away[0] * long, p[1] + away[1] * long]
 }
 
+fn nearest_first<'a>(squares: impl Iterator<Item = &'a Square>, middle: V3) -> Vec<&'a Square> {
+    let mut squares: Vec<_> = squares.collect();
+    let away = |q: &Square| (q.corner.x + SQUARE * 0.5 - middle.x).abs().max((q.corner.z + SQUARE * 0.5 - middle.z).abs());
+    squares.sort_by(|a, b| away(a).total_cmp(&away(b)).then(a.corner.x.total_cmp(&b.corner.x)).then(a.corner.z.total_cmp(&b.corner.z)));
+    squares
+}
+
 fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
     let on_map = |p: [f64; 2]| [((p[0] - middle.x) / HALF) as f32, ((p[1] - middle.z) / HALF) as f32];
     let near = |p: [f64; 2], margin: f64| (p[0] - middle.x).abs().max((p[1] - middle.z).abs()) < HALF + margin;
@@ -299,6 +307,19 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
                     }
                 }
             }
+            // Keep grass tufts off the ploughed drone-race track, driveway and start yard.
+            let derby_center = guns_world::derby::SITE.world([4.0, 60.0]);
+            if near(derby_center, 200.0) {
+                let (samples, _, _) = guns_world::derby::loop_samples(guns_world::derby::SITE);
+                let m = samples.len();
+                for i in 0..m {
+                    let a = samples[i];
+                    let b = samples[(i + 1) % m];
+                    out.push(Stroke { ends: ends(a.at, b.at), size: [scaled(a.half_width + 1.2), 0.0, 0.0, 0.0], kind: KEPT });
+                }
+                let (df, dt, dh) = guns_world::derby::driveway(guns_world::derby::SITE);
+                out.push(Stroke { ends: ends(df, dt), size: [scaled(dh + 1.4), 0.0, 0.0, 0.0], kind: KEPT });
+            }
         }
         // The airfield is mown a good way out from its lights.
         for r in ink.ground.map().runways.iter().filter(|r| r.paving != Paving::Grass) {
@@ -315,15 +336,47 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
         for b in built.towns.near(here, HALF + 60.0) {
             let p = b.at.map(|v| v as f64);
             let (sin, cos) = (b.heading as f64).sin_cos();
-            let tall = b.height as f64 * if b.build == Build::House { 0.8 } else { 0.95 };
+            let top_above = (b.top_with_roads(ink.ground, Some(&built.roads)) - ink.ground.height(p[0], p[1])).max(0.0);
+            let tall = top_above * if b.build == Build::House { 0.8 } else { 0.95 };
             let size = [scaled(b.width as f64 * 0.5), scaled(b.length as f64 * 0.5), sin as f32, cos as f32];
             out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, tall)), size, kind: HOUSE });
             if b.height > 2.2 {
                 out.push(Stroke { ends: ends(p, p), size, kind: FOOTING });
             }
+            // Keep grass/weeds off cleared commercial shopfront aprons.
+            if b.build == Build::Block && b.height <= 15.5 && b.length >= 7.0 && b.width >= 5.0 {
+                let oriented = super::towns::face_road(ink.ground, b, &built.roads);
+                let (os, oc) = guns_core::math::sin_cos(f64::from(oriented.heading));
+                let front = f64::from(oriented.width) * 0.5 + 1.1;
+                let half_l = f64::from(oriented.length) * 0.5;
+                let [ox, oz] = oriented.at.map(f64::from);
+                let a = [ox - os * half_l - oc * front, oz - oc * half_l + os * front];
+                let z = [ox + os * half_l - oc * front, oz + oc * half_l + os * front];
+                out.push(Stroke { ends: ends(a, z), size: [scaled(1.15), 0.0, 0.0, 0.0], kind: KEPT });
+            }
         }
     }
-    for square in ink.plants.squares().filter(|q| near([q.corner.x + SQUARE * 0.5, q.corner.z + SQUARE * 0.5], SQUARE)) {
+    // Clear grass and stones around every kept yard (e.g. fire station apron + embankment) with the same 2 m margin
+    // that `Plants::grow` keeps clear of trees and bushes.
+    for k in &ink.plants.kept {
+        let margin = super::plants::KEPT_OFF;
+        let reach = k.half[0].max(k.half[1]) + margin;
+        if !near(k.middle, reach) {
+            continue;
+        }
+        let (s, c) = guns_core::math::sin_cos(k.heading);
+        let (hl, hw) = (k.half[0] + margin, k.half[1] + margin);
+        let pt = |al: f64, ac: f64| [k.middle[0] + s * al + c * ac, k.middle[1] + c * al - s * ac];
+        let [a, b, d, e] = [pt(-hl, -hw), pt(hl, -hw), pt(hl, hw), pt(-hl, hw)];
+        for tri in [[a, b, d], [a, d, e]] {
+            let third = on_map(tri[2]);
+            out.push(Stroke { ends: ends(tri[0], tri[1]), size: [third[0], third[1], 0.0, 0.0], kind: PAVED });
+        }
+    }
+    // A deep wood has more trees than there is room for. Leave out the furthest, and the same ones every time: squares come
+    // in no order, and shade close by must not come and go as the map is drawn again.
+    let squares = ink.plants.squares().filter(|q| near([q.corner.x + SQUARE * 0.5, q.corner.z + SQUARE * 0.5], SQUARE));
+    for square in nearest_first(squares, middle) {
         for s in &square.shades {
             let at = |v: [f32; 2]| [square.corner.x + v[0] as f64, square.corner.z + v[1] as f64];
             let kind = if s.bush { BUSH } else if s.pointed { POINTED_TREE } else { ROUND_TREE };
@@ -354,5 +407,24 @@ fn paint_batches_keep_every_mark_and_only_live_vertices() {
             }
         }
         assert!(seen.into_iter().all(|s| s));
+    }
+}
+
+#[test]
+fn a_wood_with_too_many_trees_leaves_out_the_furthest_shade_and_always_the_same() {
+    let square = |x: i32, z: i32| Square {
+        corner: V3 { x: f64::from(x) * SQUARE, y: 0.0, z: f64::from(z) * SQUARE },
+        origin: 0, low: 0.0, high: 0.0, placed: vec![], groups: vec![], shades: vec![],
+    };
+    let mut wood: Vec<_> = (-4..4).flat_map(|x| (-4..4).map(move |z| square(x, z))).collect();
+    let middle = V3 { x: 30.0, y: 0.0, z: -50.0 };
+    let order = |wood: &[Square]| nearest_first(wood.iter(), middle).iter().map(|q| [q.corner.x, q.corner.z]).collect::<Vec<_>>();
+    let first = order(&wood);
+    assert_eq!(first[0], [0.0, -SQUARE]);
+    let away = |c: &[f64; 2]| (c[0] + SQUARE * 0.5 - middle.x).abs().max((c[1] + SQUARE * 0.5 - middle.z).abs());
+    assert!(first.is_sorted_by(|a, b| away(a) <= away(b)));
+    for turn in 1..wood.len() {
+        wood.rotate_left(turn);
+        assert_eq!(order(&wood), first);
     }
 }

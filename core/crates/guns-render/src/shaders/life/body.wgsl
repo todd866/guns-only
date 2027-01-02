@@ -650,6 +650,37 @@ fn gravel_film(p: vec3f, pixel: vec3f, wear: f32) -> vec2f {
   return vec2f(amount,0.56+0.49*clump+0.32*speck);
 }
 
+// Winter salt spray and vertical meltwater streaks behind the three axles of the fire engine.
+// Returns (salt_cover, melt_streak) in 0..1; filtered against pixel footprint so zero shimmer.
+fn rig_road_film(p: vec3f, pixel: vec3f, wear: f32) -> vec3f {
+  let side = abs(p.x);
+  let flank = smoothstep(1.06, 1.21, side);
+  let rear = 1.0 - smoothstep(-4.58, -4.32, p.z);
+  // Diagonal spray plumes rising behind the front axle (z = +2.45) and tandem rear axles (z = -1.35, -2.70).
+  let front_wake = smoothstep(2.42, 2.02, p.z) * smoothstep(0.32, 1.25, p.z) * flank;
+  let rear_wake = smoothstep(-1.15, -1.75, p.z) * smoothstep(-4.60, -3.95, p.z) * flank;
+  let behind_tail = smoothstep(-3.20, -3.65, p.z) * flank;
+  let wake = max(max(front_wake * 0.92, rear_wake), max(behind_tail * 0.95, rear * 0.85));
+  let sweep_z = select(p.z, p.x * 1.4, rear > 0.5);
+  let uv = vec2f(sweep_z, p.y - 0.16 * sweep_z);
+  let span = max(pixel.x + pixel.z, pixel.y);
+  let runs = vec2f(uv.x * 3.8 + 0.12 * uv.y, uv.y * 2.2 - 0.18 * uv.x);
+  let clump = mix(grit(runs), 0.5, smoothstep(0.03, 0.12, span));
+  let spray = vec2f(uv.x * 14.0 - uv.y * 9.0, uv.x * 9.0 + uv.y * 14.0);
+  let speck = mix(grit(spray + vec2f(1.4, -1.1) * clump), 0.5, smoothstep(0.008, 0.035, span));
+  // Fine vertical meltwater drip streaks running down from panel seams & shutter sills.
+  let drip_uv = vec2f(sweep_z * 11.5, p.y * 1.35);
+  let drip_n = mix(grit(drip_uv), 0.5, smoothstep(0.012, 0.055, span));
+  let drip_fine = mix(grit(vec2f(sweep_z * 26.0 + 3.1, p.y * 2.4)), 0.5, smoothstep(0.006, 0.025, span));
+  let melt = smoothstep(0.56, 0.86, drip_n * 0.65 + drip_fine * 0.35) * (1.0 - smoothstep(1.25, 1.92, p.y)) * max(flank, rear);
+  let reach = 0.88 + 0.52 * wake + 0.24 * (clump - 0.5) + 0.18 * (speck - 0.5);
+  let salt_band = 1.0 - smoothstep(reach - 0.28, reach + 0.26, p.y);
+  let mist = (0.14 + 0.28 * wake) * (1.0 - smoothstep(1.28, 1.88, p.y));
+  let amount = saturate(1.25 * sqrt(wear)) * (0.58 + 0.42 * speck) * mix(mist, 0.86, salt_band) * max(wake, 0.18 * max(flank, rear));
+  let crust = 0.48 + 0.55 * clump + 0.36 * speck;
+  return vec3f(amount, crust, melt * saturate(1.1 * sqrt(wear)) * 0.55);
+}
+
 // Paint is cut at the panel gaps. Keep the raised edge on the light
 // side of each fold and integrate the line over the pixel footprint.
 fn joint_light(d: f32, width: f32) -> f32 {
@@ -994,7 +1025,7 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
     // the towing and rally housings and the driver's head movement.
     let border = select(max(edge.x,edge.y),length(in.local.xy),in.local.z == -1.);
     let rim = smoothstep(0.78,1.0,border);
-    return vec4f(view * vec3f(0.77,0.86,0.91) * (1.-0.43*rim),1.);
+    return vec4f(view * vec3f(0.84,0.87,0.88) * (1.-0.43*rim),1.);
   }
   if (in.stuff == INSIDE || in.stuff == TUBE || in.stuff == SUEDE || in.stuff == FASCIA || in.stuff == DIAL || in.stuff == SPOKE || in.stuff == GAUNTLET || in.stuff == CUFF || in.stuff == DOOR_PAD || in.stuff == LOUVRE || in.stuff == BEZEL) {
     // Under a roof neither the sun nor the sky is seen, and what light there is comes from all round.
@@ -1406,23 +1437,37 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
     }
     // A broad pigment lobe under the clear layer stays tinted even
     // where the reflected sky is white. Darken the return below the doors.
+    let tall_rig = coated && in.lamps > 0.001 && in.local.y > 0.55 && in.local.z > -4.8 && in.local.z < 3.8 && (abs(in.local.x) > 1.15 || in.local.z < -3.8);
     if (coated) {
       let flake = 0.108 / (1.0 - 0.892*h*h);
       let base = 0.17 * flake * flake * max(facing,0.0);
       let bounce = 0.10 * smoothstep(-0.5,0.5,ray.y) * sky_open;
-      let sill = mix(0.44,0.87,smoothstep(0.16,0.81,in.local.y));
+      let car_sill = mix(0.44,0.87,smoothstep(0.16,0.81,in.local.y));
+      let rig_sill = mix(0.46,0.94,smoothstep(0.72,1.86,in.local.y));
+      let sill = select(car_sill, rig_sill, tall_rig);
       color = (color + sqrt(albedo) * (direct * base * sun_reach + environment * bounce)) * sill;
     }
     var fresnel = mix(mirror, 1.0, select(select(0.0,0.087,lacquer), 0.29, glass));
     if (coated || glass) {
-      let normal = select(0.105,0.135,glass);
-      fresnel = mix(normal,1.-rough,pow(1.-nv,5.));
+      let normal = select(select(0.105, 0.155, tall_rig), 0.135, glass);
+      fresnel = mix(normal,1.-rough,pow(1.-nv,select(5.,4.0,tall_rig)));
     }
     let peak = select(glint,glint/(1.+0.22*glint),glass || coated);
     color = color * (1.0 - fresnel) + (environment * in.color.a + direct * peak) * fresnel;
     // On clearcoat the flat signal carries wear instead of a lamp.
     // Cover the reflection as well as the base paint with matte grit.
-    if (coated && in.lamps > 0.001 && in.local.y < 1.12) {
+    if (tall_rig && in.local.y < 1.98) {
+      let rf = rig_road_film(in.local, footprint, in.lamps);
+      let winter = frame.white.z;
+      let crust = smoothstep(0.72, 1.24, rf.y);
+      let brine = mix(vec3f(0.15, 0.15, 0.145), vec3f(0.74, 0.78, 0.82), crust);
+      let soil = mix(vec3f(0.22, 0.15, 0.09) * rf.y, brine, winter);
+      color = mix(color, soil * (sky + direct * max(facing, 0.)), rf.x);
+      // Dark wet meltwater streaks dampen paint & keep a subtle wet sheen.
+      let wet_tint = vec3f(0.07, 0.08, 0.085) * (sky + direct * max(facing, 0.) * 0.7) + environment * 0.18;
+      color = mix(color, wet_tint, rf.z * (0.45 + 0.55 * winter));
+      albedo = mix(albedo, soil, rf.x);
+    } else if (coated && in.lamps > 0.001 && in.local.y < 1.12) {
       let dust = gravel_film(in.local, footprint, in.lamps);
       // Winter spray dries pale at the wheel arches and across the wake.
       // Reuse the filtered, body-local grit for the broken salt crust.

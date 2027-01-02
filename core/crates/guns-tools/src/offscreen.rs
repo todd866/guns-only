@@ -90,6 +90,15 @@ impl Stage {
         assets.load(&mut self.renderer)
     }
 
+    /// Load the textured pickup cab and exterior (`Craft::Pickup`) when present on disk.
+    pub fn load_pickup(&mut self, folder: &std::path::Path) {
+        if let Ok(files) = guns_app::CraftAssets::read(guns_app::Craft::Pickup, folder)
+            && let Ok(prepared) = files.prepared()
+        {
+            let _ = prepared.load(&mut self.renderer);
+        }
+    }
+
     /// The jet alone, for a picture of a place.
     pub fn load_jets(&mut self, assets: &Assets) {
         assets.load_jet(&mut self.renderer).expect("the jet");
@@ -185,6 +194,18 @@ impl Stage {
 
     pub fn life(&mut self) -> &mut guns_render::life::Life {
         &mut self.renderer.life
+    }
+
+    pub fn jets(&mut self) -> &mut guns_render::jets::Jets {
+        &mut self.renderer.jets
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    pub fn set_thermal(&mut self, active: bool, smoke_blind: f32, spots: &[guns_render::ThermalSpot]) {
+        self.renderer.set_thermal(active, smoke_blind, spots);
     }
 
     /// Draw without waiting for the card to finish.

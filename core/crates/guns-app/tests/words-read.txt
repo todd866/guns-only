@@ -79,6 +79,8 @@ away
 back
 backs
 backwards
+bait
+bakery
 balance
 balanced
 banjo
@@ -86,6 +88,7 @@ bank
 banked
 banner
 bar
+barber
 barge
 barrels
 basalt
@@ -136,6 +139,7 @@ bolts
 bombs
 bonus
 book
+books
 boost
 boreal
 both
@@ -162,6 +166,7 @@ broke
 broken
 bronze
 brought
+bucket
 buggy
 build
 bullseye
@@ -180,6 +185,7 @@ buying
 buys
 by
 bypass
+cabins
 cable
 cal
 call
@@ -239,6 +245,7 @@ client
 cliff
 cliffs
 climb
+clinic
 clip
 clipped
 clock
@@ -256,6 +263,7 @@ coast
 coastal
 cobalt
 cockpit
+coffee
 cold
 collapsed
 collect
@@ -327,6 +335,7 @@ defence
 defendant
 degrees
 delete
+deli
 deliver
 delivered
 delta
@@ -552,6 +561,7 @@ going
 gold
 gone
 good
+goods
 got
 grab
 grade
@@ -579,6 +589,7 @@ gypsum
 hailed
 hairpin
 half
+hall
 hammer
 hand
 handbrake
@@ -589,6 +600,7 @@ harbor
 harbour
 hard
 harder
+hardware
 has
 hauled
 hauler
@@ -601,6 +613,7 @@ headland
 headlights
 hear
 heard
+heat
 heave
 heavy
 height
@@ -615,6 +628,7 @@ high
 highlands
 highway
 hill
+hillside
 him
 his
 hit
@@ -629,7 +643,9 @@ home
 hook
 hop
 horn
+hose
 hotel
+house
 hover
 how
 hull
@@ -645,6 +661,7 @@ included
 includes
 initial
 injured
+inlet
 inside
 instructor
 instruments
@@ -704,6 +721,7 @@ large
 last
 late
 launch
+laundry
 lava
 lawsuit
 lawyer
@@ -793,6 +811,7 @@ marines
 mark
 marked
 marker
+market
 marks
 marsh
 mast
@@ -870,6 +889,7 @@ none
 normal
 north
 northbound
+northern
 nose
 not
 notch
@@ -909,6 +929,7 @@ our
 out
 outboards
 outbound
+outfitters
 output
 outside
 over
@@ -927,6 +948,7 @@ para
 park
 parked
 partner
+parts
 party
 pass
 passes
@@ -938,6 +960,7 @@ patrol
 pause
 paused
 pavement
+pawn
 pay
 peak
 peaks
@@ -950,6 +973,7 @@ perfect
 perilous
 personal
 pet
+pharmacy
 phone
 photographer
 photographs
@@ -966,6 +990,7 @@ pin
 pine
 ping
 pitch
+pizza
 place
 places
 plain
@@ -1148,6 +1173,7 @@ say
 says
 scales
 scoop
+scooping
 score
 scores
 screen
@@ -1222,6 +1248,7 @@ skis
 skyline
 slide
 slip
+slope
 slow
 slower
 slowest
@@ -1263,6 +1290,7 @@ sponsor
 spoon
 sport
 spot
+spray
 spring
 springs
 sprint
@@ -1278,6 +1306,7 @@ stall
 stand
 standby
 standing
+stands
 star
 stars
 start
@@ -1325,6 +1354,7 @@ sunbreaks
 sunset
 supplied
 supplies
+supply
 survey
 swap
 sweep
@@ -1362,6 +1392,7 @@ tent
 test
 text
 than
+thank
 that
 the
 them
@@ -1447,6 +1478,7 @@ trio
 trips
 trout
 truck
+trust
 try
 tshawytscha
 tuck

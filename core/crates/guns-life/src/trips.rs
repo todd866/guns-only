@@ -317,7 +317,7 @@ mod tests {
                 approaches.clear();
                 for car in &cars { car.approaches(time,&mut approaches); }
                 for car in &mut cars {
-                    car.yield_to(&[],&[],&approaches,time,guns_core::DT);
+                    car.yield_to(&[],&[],&[],&approaches,time,guns_core::DT);
                     let v = &car.vehicles[0];
                     assert!(v.stood<30.,"way {way}, {time}");
                     waits+=usize::from(v.stood>0.);

@@ -42,16 +42,21 @@ impl Parked {
         let (a, b) = (chance(h), chance(hash((h & 0xffff) as i32, 3, 701)));
         let (ahead, right) = (V3::from_heading(heading, 0.0), V3::from_heading(heading + core::f64::consts::FRAC_PI_2, 0.0));
         let height = |p: V3| ground.height(p.x, p.z);
-        let pitch = (height(at + ahead * 1.35) - height(at - ahead * 1.35)).atan2(2.7);
-        let bank = (height(at - right * 0.8) - height(at + right * 0.8)).atan2(1.6);
+        let fl = height(at + ahead * 1.35 - right * 0.82);
+        let fr = height(at + ahead * 1.35 + right * 0.82);
+        let rl = height(at - ahead * 1.35 - right * 0.82);
+        let rr = height(at - ahead * 1.35 + right * 0.82);
+        let pitch = guns_core::math::atan2(0.5 * (fl + fr) - 0.5 * (rl + rr), 2.7);
+        let bank = guns_core::math::atan2(0.5 * (fl + rl) - 0.5 * (fr + rr), 1.64);
+        let at = V3 { y: 0.25 * (fl + fr + rl + rr), ..at };
         let sort = (((b * 7.0).fract() * 3.0) as u32).min(2);
         Parked { at: at.to_f32(), heading: heading as f32, pitch: pitch as f32, bank: bank as f32, tint: paint(a, b), sort: sort + if a > 0.30 { 4 } else { 0 } }
     }
 
-    pub(super) fn on_road(&mut self, pitch: f64, bank: f64) {
+    pub(super) fn on_road(&mut self, foot: f64, pitch: f64, bank: f64) {
+        self.at[1] = (foot - 0.05) as f32; // Road height already includes the paving lift.
         self.pitch = pitch as f32;
         self.bank = bank as f32;
-        self.at[1] -= 0.05; // Road height already includes the paving lift.
     }
 
     /// Mark a driveway car: always snowed on bonnet and roof in winter, in quiet colours.

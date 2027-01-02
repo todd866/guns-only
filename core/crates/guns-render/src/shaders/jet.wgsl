@@ -299,6 +299,26 @@ fn fighter_fill(paint: vec3f, hollow: f32, inboard: vec3f, known: bool, daylight
   return vec4f(through_snow(light, in.p), 1.0);
 }
 
+// A dusting of winter snow settled on the upper painted faces of a parked helicopter on the apron.
+// Never falls on glass (drawn in glass.wgsl), blades (PLAIN material), or in flight (air.z == 0).
+fn apron_snow_dusting(in: Lit, n: vec3f) -> f32 {
+  let parked = jets[in.jet].air.z;
+  let winter = saturate(frame.white.z);
+  if (parked <= 0.001 || winter <= 0.001 || in.material != SKIN) { return 0.0; }
+  let up_face = smoothstep(0.46, 0.88, dot(n, jets[in.jet].up.xyz));
+  if (up_face <= 0.001) { return 0.0; }
+  let world = jets[in.jet].world;
+  let at = mat3x3f(world[0].xyz, world[1].xyz, world[2].xyz) * (in.p - vec3f(world[0].w, world[1].w, world[2].w));
+  // Never dust interior cockpit bulkheads or sills inside the enclosed canopy glass!
+  if (abs(at.x) < 0.58 && at.y > -0.25 && at.y < 1.14 && at.z > 0.55 && at.z < 4.18) { return 0.0; }
+  let broad = roll(at * vec3f(1.8, 1.8, 1.5) + vec3f(37.0, 11.0, 19.0), 256);
+  let mid = roll(at * vec3f(6.5, 6.0, 5.5) + vec3f(13.0, 47.0, 71.0), 512);
+  let fine = roll(at * vec3f(18.0, 18.0, 16.0) + vec3f(91.0, 5.0, 29.0), 1024);
+  let drift = 0.50 * broad + 0.30 * mid + 0.20 * fine;
+  let cover = 0.16 + 0.84 * smoothstep(0.26, 0.82, drift);
+  return parked * winter * up_face * cover * 0.58;
+}
+
 fn painted(in: Lit) -> vec4f {
   let panel_pixel = max(fwidth(in.uv.x), fwidth(in.uv.y));
   var paint = textureSample(color_map, skin, in.uv);
@@ -316,6 +336,14 @@ fn painted(in: Lit) -> vec4f {
   let bump = detail.xy * 2.0 - 1.0;
   let across = cross(in.normal, in.tangent.xyz) * in.tangent.w;
   let n = normalize(in.tangent.xyz * bump.x + across * bump.y + facing * sqrt(max(1.0 - dot(bump, bump), 0.02)));
+  var frost = 0.0;
+  if (WHOSE == FROM_OUTSIDE) {
+    frost = apron_snow_dusting(in, n);
+    if (frost > 0.001) {
+      paint = mix(paint, vec4f(0.84, 0.88, 0.94, 0.88), frost);
+      detail.w *= 1.0 - frost;
+    }
+  }
   let rough = select(steady(clamp(paint.a, 0.06, 1.0), dpdx(facing), dpdy(facing)), 0.06, in.material == VISOR);
   let hollow = detail.z * in.sky;
   // In the fighter: mirrors above the eye, and below it the glass the projector looks up through.
@@ -484,6 +512,27 @@ fn painted(in: Lit) -> vec4f {
                          + vec3f(0.240, 0.024, 0.010) * warn_r);
         }
       }
+      // Short warm muzzle flash from the chin gun below and ahead, flickering with each round.
+      let muzzle_flash = jets[in.jet].exhaust.w;
+      if (muzzle_flash > 0.005) {
+        let world = jets[in.jet].world;
+        let m = mat3x3f(world[0].xyz, world[1].xyz, world[2].xyz);
+        let at = m * (in.p - vec3f(world[0].w, world[1].w, world[2].w));
+        let nb = normalize(m * n);
+        let vb = normalize(m * v);
+        let to_f = vec3f(0.0, 0.12, 3.85) - at;
+        let d2 = dot(to_f, to_f);
+        let dist = sqrt(max(d2, 0.04));
+        let l_dir = to_f / dist;
+        let ndl = saturate(dot(nb, l_dir) * 0.72 + 0.28);
+        let atten = muzzle_flash * (0.52 + 0.48 * hollow) / (0.30 + d2 * 0.16);
+        // By day the sky is far brighter than a flash below the nose; and ten flashes a second over the whole picture
+        // would hurt the eyes.
+        let flash_col = vec3f(3.0, 1.35, 0.34) * mix(0.22, 0.03, daylight);
+        let diff = (matt + vec3f(0.035)) * ndl;
+        let spec = shine(nb, vb, l_dir, rough, f0) * 0.85 * saturate(dot(nb, l_dir) + 0.20);
+        light += (diff + spec) * flash_col * atten;
+      }
     } else {
       light = max(light, fighter_fill(paint.rgb, hollow, inboard, known, daylight));
     }
@@ -599,9 +648,13 @@ fn painted(in: Lit) -> vec4f {
       }
     }
   }
-  // Trainer: three green landing gear circles and 12 caution annunciators on the main panel.
+  // Trainer: three green landing gear circles and 12 caution annunciators on the main panel. They are found by where they
+  // stand on its face, 1700 to the metre, so that its picture can be laid out afresh without putting them out.
   if (WHOSE == IN_JET && jets[in.jet].paint_light.w == 7.0 && in.material == PLAIN) {
-    let px = in.uv * 2048.0;
+    let w = jets[in.jet].world;
+    let at = mat3x3f(w[0].xyz, w[1].xyz, w[2].xyz) * (in.p - vec3f(w[0].w, w[1].w, w[2].w));
+    let on_face = abs(dot(at, vec3f(0.0, -0.13917, 0.99027)) - 0.6212) < 0.002;
+    let px = select(vec2f(0.0), vec2f(530.0 + 1700.0 * at.x, -374.85 - 1716.74 * at.y), on_face);
     if (px.x >= 62.0 && px.x <= 129.0 && px.y >= 374.0 && px.y <= 437.0) {
       let gear_on = jets[in.jet].systems.z > 0.5;
       let is_lens = paint.g > paint.r * 1.15;
@@ -637,7 +690,6 @@ fn painted(in: Lit) -> vec4f {
   }
   // Rescue helicopter: fire T-handles flanking the eyebrow bar stay dark until fire, and pedestal radios turn off when unpowered.
   if (is_heron && in.material == PLAIN) {
-    let px = in.uv * 2048.0;
     let eyebrow_mask = u32(jets[in.jet].systems.z + 0.5);
     let fire_on = ((eyebrow_mask >> 5u) & 1u) != 0u;
     let w = jets[in.jet].world;
@@ -653,8 +705,10 @@ fn painted(in: Lit) -> vec4f {
         light = mix(vec3f(luma), light, 0.18) * 0.14;
       }
     }
-    if (jets[in.jet].systems.y < 0.05 && px.x < 768.0 && px.y >= 512.0 && px.y < 1024.0
-        && (paint.r > 0.10 || paint.g > 0.10)) {
+    // The radios' plates: the flat top of the pedestal, and the part that slopes up to the panel.
+    let plate = select(-0.60 + (seat_p.z + 0.62) * 0.04266, -0.56 + (seat_p.z - 0.32) * 0.115, seat_p.z > 0.32);
+    if (jets[in.jet].systems.y < 0.05 && seat_p.x > -0.79 && seat_p.x < -0.43 && seat_p.z > -0.62 && seat_p.z < 0.58
+        && abs(seat_p.y - plate) < 0.0015 && (paint.r > 0.10 || paint.g > 0.10)) {
       light = vec3f(dot(light, vec3f(0.04, 0.04, 0.04)));
     }
   }
@@ -664,14 +718,15 @@ fn painted(in: Lit) -> vec4f {
     light = mix(light,vec3f(2.2,0.024,0.006)+specular,translucent);
   } else if (is_heron && (in.material == LIGHT_RED || in.material == LIGHT_GREEN || in.material == LIGHT_WHITE)) {
     let day_factor = smoothstep(-0.04, 0.14, frame.sun.y);
-    let px = in.uv * 2048.0;
-    // A lit lamp shines through its letters; the plate round them only glimmers. In the bar the letters alone have blue
-    // in them, on the panel they are the brightest paint.
-    let letters = select(smoothstep(0.055, 0.10, max(paint.r, max(paint.g, paint.b))), smoothstep(0.012, 0.04, paint.b), in.material == LIGHT_RED);
-    let shine = mix(0.04, 1.0, letters);
+    // Lamps are found by where they stand, so that the cockpit's picture can be laid out afresh without mixing them up.
+    let w = jets[in.jet].world;
+    let at = mat3x3f(w[0].xyz, w[1].xyz, w[2].xyz) * (in.p - vec3f(w[0].w, w[1].w, w[2].w));
+    // A lit lamp shines through its letters; the plate round them only glimmers. Of the paint, the letters alone have blue.
+    let shine = mix(0.04, 1.0, smoothstep(0.007, 0.024, paint.b));
     if (in.material == LIGHT_RED) {
-      // Eyebrow annunciator bar: 6 capsules (WARN, CAUT, ENG 1, ENG 2, RPM, FIRE) spanning x=1536..2048.
-      let idx = u32(clamp(floor((px.x - 1536.0) / 85.3333), 0.0, 5.0));
+      // Eyebrow annunciator bar: 6 capsules (WARN, CAUT, ENG 1, ENG 2, RPM, FIRE), one bar before each pilot.
+      let along = at.x + select(1.4466, 0.1866, at.x > -0.6);
+      let idx = u32(clamp(floor(along / 0.06888), 0.0, 5.0));
       let mask = u32(jets[in.jet].systems.z + 0.5);
       let on = ((mask >> idx) & 1u) != 0u;
       if (on) {
@@ -683,9 +738,9 @@ fn painted(in: Lit) -> vec4f {
         light = mix(vec3f(luma), light, 0.25) * 0.22;
       }
     } else if (in.material == LIGHT_GREEN) {
-      // Caution / Advisory Panel (CAP): 4 cols x 6 rows spanning x=1536..2048, y=0..320.
-      let col = u32(clamp(floor((px.x - 1536.0) / 128.0), 0.0, 3.0));
-      let row = u32(clamp(floor(px.y / 53.3333), 0.0, 5.0));
+      // Caution / Advisory Panel (CAP): 4 cols x 6 rows between the pilots.
+      let col = u32(clamp(floor((at.x + 0.9618) / 0.1159), 0.0, 3.0));
+      let row = u32(clamp(floor((0.18656 - at.y - at.z) / 0.023099), 0.0, 5.0));
       let idx = row * 4u + col;
       let mask = u32(jets[in.jet].systems.w + 0.5);
       let on = ((mask >> idx) & 1u) != 0u;

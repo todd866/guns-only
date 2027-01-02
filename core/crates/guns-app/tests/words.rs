@@ -90,6 +90,18 @@ fn every_word_of_the_pages_is_a_name_the_game_keeps_or_a_plain_word() {
             }
         }
     }
+    for &sign in guns_render::land::SHOP_SIGNS {
+        assert!(guns_app::words::is_shouted(sign), "shop sign must be capitals: {sign}");
+        for word in sign.split_whitespace() {
+            let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            if bare.is_empty() {
+                continue;
+            }
+            if !names.contains(bare) && !plain.contains(bare.to_lowercase().as_str()) {
+                unknown.insert(format!("{bare}   as in shop sign \"{sign}\""));
+            }
+        }
+    }
     assert!(seen > 3000, "{seen} lines");
     assert!(unknown.is_empty(), "{} words nobody kept:\n{}", unknown.len(), unknown.into_iter().take(80).collect::<Vec<_>>().join("\n"));
 }

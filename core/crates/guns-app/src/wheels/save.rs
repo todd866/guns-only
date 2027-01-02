@@ -15,12 +15,16 @@ pub struct DriveSave {
     pub event_times: [u32;4],
     pub plough: bool,
     pub plough_star: bool,
+    pub engine: bool,
+    pub fire_best: u32,
     pub sled_stars: [bool;2],
     /// Kept across trips in memory. A new launch starts with fresh snow.
     pub snow_cuts: Vec<[[u64;16];2]>,
     pub stamps: u16,
     pub roadside: [u32;8],
     pub jumps: [u32;4],
+    /// Drone race best finish `(best_place 1..=6, best_ticks at 120 Hz)`.
+    pub derby_best: Option<(u8, u32)>,
     pub manifest: super::supplies::Manifest,
     pub has_saved: bool,
     pub pacific: bool,
@@ -51,8 +55,8 @@ impl Default for DriveSave {
     fn default() -> DriveSave {
         DriveSave {
             best: [0; 4],
-            plough:false,plough_star:false,sled_stars:[false;2],snow_cuts:Vec::new(),
-            stamps:0,event_times:[0;4],roadside:[0;8],jumps:[0;4],
+            plough:false,plough_star:false,engine:false,fire_best:0,sled_stars:[false;2],snow_cuts:Vec::new(),
+            stamps:0,event_times:[0;4],roadside:[0;8],jumps:[0;4],derby_best:None,
             manifest: Default::default(),
             has_saved: false,
             pacific: false,
@@ -89,8 +93,8 @@ impl DriveSave {
     ) -> DriveSave {
         DriveSave {
             best: explore.best,
-            plough:false,plough_star:false,sled_stars:[false;2],snow_cuts:Vec::new(),
-            stamps:explore.events.stamps.bits, event_times:explore.events.times,roadside:explore.events.records,jumps:[0;4],
+            plough:false,plough_star:false,engine:false,fire_best:0,sled_stars:[false;2],snow_cuts:Vec::new(),
+            stamps:explore.events.stamps.bits, event_times:explore.events.times,roadside:explore.events.records,jumps:[0;4],derby_best:None,
             manifest: explore.manifest,
             has_saved: true,
             pacific: *explore.region == guns_render::guns_world::maps::PACIFIC,
@@ -185,6 +189,10 @@ impl DriveSave {
                 self.plough=true;
                 self.plough_star=words.next()==Some("star");
             }
+            "drive-engine" => {
+                self.engine = true;
+                self.fire_best = words.next().and_then(|w| w.parse::<u32>().ok()).unwrap_or(0).min(100);
+            }
             "drive-stamps" => { self.stamps = words.next()?.parse::<u16>().ok().filter(|&bits|bits<512)?; }
             "drive-events" => {
                 let mut values=[0u32;12];
@@ -196,6 +204,13 @@ impl DriveSave {
                 let mut values = [0u32; 4];
                 for v in &mut values { *v = words.next()?.parse().ok()?; }
                 self.jumps = values;
+            }
+            "drive-derby" => {
+                let place: u8 = words.next()?.parse().ok()?;
+                let ticks: u32 = words.next()?.parse().ok()?;
+                if (1..=6).contains(&place) && ticks > 0 && words.next().is_none() {
+                    self.derby_best = Some((place, ticks));
+                }
             }
             "drive-times" => {
                 self.best = [words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?.parse().ok()?,
@@ -243,6 +258,13 @@ impl DriveSave {
         let stars=u8::from(self.sled_stars[0])+2*u8::from(self.sled_stars[1]);
         if stars!=0 {out+=&format!("drive-sled {stars}\n");}
         if self.plough { out+=if self.plough_star { "drive-plough star\n" } else { "drive-plough\n" }; }
+        if self.engine || self.fire_best > 0 {
+            if self.fire_best > 0 {
+                out += &format!("drive-engine {}\n", self.fire_best.min(100));
+            } else {
+                out += "drive-engine\n";
+            }
+        }
         if self.stamps!=0 { out+=&format!("drive-stamps {}\n",self.stamps); }
         if self.event_times!=[0;4] || self.roadside!=[0;8] {
             out.push_str("drive-events");
@@ -253,6 +275,9 @@ impl DriveSave {
             out.push_str("drive-jumps");
             for v in self.jumps { out += &format!(" {v}"); }
             out.push('\n');
+        }
+        if let Some((place, ticks)) = self.derby_best {
+            out += &format!("drive-derby {place} {ticks}\n");
         }
         let [a, b, c, gravel] = self.best;
         out += &format!("drive-times {a} {b} {c} {gravel}\n");

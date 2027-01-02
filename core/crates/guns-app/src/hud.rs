@@ -67,6 +67,8 @@ pub struct Shown<'a> {
     pub foot: Option<(&'a crate::foot::Foot, crate::foot::page::View<'a>)>,
     /// The small drone.
     pub quad: Option<(&'a crate::quad::Practice, crate::quad::page::View<'a>)>,
+    /// Firefighting drones launched from a parked truck roof.
+    pub fire_drones: Option<(&'a crate::blaze::drones::Flock, crate::blaze::drones::page::View)>,
     /// The rally stage.
     pub rally: Option<(&'a crate::rally::Rally, Option<Glass>)>,
     /// A jet on tow, when it is that.
@@ -81,6 +83,7 @@ pub struct Shown<'a> {
     pub bush: Option<(&'a crate::bush::Bush, crate::bush::page::View<'a>)>,
     /// The pylon air race over Alaskan water.
     pub race: Option<(&'a crate::race::AirRace, crate::race::page::View<'a>)>,
+    pub air_fire: Option<(&'a crate::blaze::air::AirFire, &'a crate::blaze::Blaze, crate::blaze::air::page::View)>,
     /// What each of several people has to try.
     pub sofa: &'a crate::teach::sofa::Sofa,
     /// Whoever last did something in the menu: a place on the couch.
@@ -275,6 +278,11 @@ pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> O
         if s.menu.page == Page::Flying {
             crate::foot::page::draw(&mut o, foot, view);
         }
+    } else if let Some((flock, view)) = &s.fire_drones {
+        if s.menu.page == Page::Flying {
+            crate::blaze::drones::page::draw(&mut o, flock, view);
+            return o;
+        }
     } else if let Some((wheels, view)) = &s.wheels {
         if s.menu.page == Page::Flying {
             crate::wheels::page::draw(&mut o, wheels, view);
@@ -300,6 +308,16 @@ pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> O
         if s.menu.page == Page::Flying {
             crate::bush::page::draw(&mut o, bush, view);
         }
+    } else if let Some((air, blaze, view)) = &s.air_fire {
+        if s.menu.page == Page::Flying {
+            let panes = air.panes();
+            if panes.len() > 1 {
+                let rects = guns_render::panes::cut(display, panes.len());
+                crate::blaze::air::page::draw_panes(&mut o, air, blaze, &rects, display, view.feet);
+            } else {
+                crate::blaze::air::page::draw(&mut o, air, blaze, view);
+            }
+        }
     } else if let Some((race, view)) = &s.race {
         if s.menu.page == Page::Flying {
             if race.racers.len() > 1 {
@@ -316,8 +334,14 @@ pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> O
         if let Some(storm) = &helo.storm && s.menu.page == Page::Flying && s.crashed.is_none() {
             storm.draw(&mut o, s);
         }
-        if helo.storm.is_none() && helo.scene.is_none() && helo.crew.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, feet: false, small, middle: helo.hands.middle() }); }
-        if let Some(g) = s.glass.as_ref().filter(|_| helo.scene.is_none() && helo.storm.is_none()) {
+        let raid_engaged = helo.raid.as_ref().is_some_and(|r| r.engaged);
+        if helo.storm.is_none() && helo.scene.is_none() && helo.crew.is_none() && (!raid_engaged || inside) {
+            helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, feet: false, small, middle: helo.hands.middle() });
+        }
+        if let Some(raid) = helo.raid.as_ref().filter(|r| r.engaged) && s.menu.page == Page::Flying && s.crashed.is_none() {
+            crate::raid::page::draw(&mut o, raid, &s.frame.player, &s.camera, s.device, inside);
+        }
+        if let Some(g) = s.glass.as_ref().filter(|_| helo.scene.is_none() && helo.storm.is_none() && !raid_engaged) {
             glass::helicopter(&mut o, s, g, helo);
         }
     } else if seen && s.padlock.is_some() && !s.fight.0.phase.combat_view()
@@ -1711,6 +1735,7 @@ pub mod words {
             (true, true) => TILTED[1],
             (true, false) => TILTED[0],
             (_, true) if s.menu.crew => in_crew(s.device),
+            (_, true) if s.helo.is_some_and(|h| h.raid.as_ref().is_some_and(|r| r.engaged)) => in_raid(s.device),
             (_, true) if s.helo.is_some_and(|h| h.hands.eased) => in_tandem(s.device),
             (_, true) => in_helicopter(s.device),
             // With the jet's own stick in the hands the card is the one for flying it that way, whatever help is set.
@@ -1995,14 +2020,13 @@ pub mod words {
         }
     }
 
-    /// The attack helicopter: flown for the player on every device, so the sticks only say which way to go.
+    /// The attack helicopter in normal flight (no weapons): flown for the player on every device.
     pub fn in_tandem(device: Device) -> &'static [(&'static str, &'static str)] {
         match device {
             Device::Pad => &[
                 ("LEFT STICK", "GO THAT WAY. LET GO TO STOP"),
                 ("RIGHT STICK UP / DOWN", "UP / DOWN"),
                 ("RIGHT STICK LEFT / RIGHT", "TURN"),
-                ("HOLD RB: RIGHT STICK", "LOOK ROUND"),
                 ("R3", "COCKPIT OR CHASE VIEW"),
             ],
             Device::Remote => remote::card(Part::Tandem),
@@ -2010,14 +2034,44 @@ pub mod words {
                 ("SLIDE A THUMB", "GO THAT WAY"),
                 ("LIFT YOUR THUMB", "IT STOPS"),
                 ("+ / -", "UP / DOWN"),
-                ("SLIDE A SECOND THUMB", "TURN"),
-                ("TAP", "THE MENU"),
             ],
             _ => &[
                 ("ARROWS", "GO THAT WAY. LET GO TO STOP"),
                 ("W / S", "UP / DOWN"),
                 ("A / D", "TURN"),
-                ("SPACE", "KEEP THIS SPEED"),
+                ("I J K L", "LOOK ROUND"),
+                ("C", "COCKPIT OR CHASE VIEW"),
+            ],
+        }
+    }
+
+    /// The attack helicopter during the Turnagain Arm raid, adding the chin gun, rockets, and closer look.
+    pub fn in_raid(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[
+                ("LEFT STICK", "GO THAT WAY. LET GO TO STOP"),
+                ("RIGHT STICK UP / DOWN", "UP / DOWN"),
+                ("RIGHT STICK LEFT / RIGHT", "TURN"),
+                ("RT", "GUN"),
+                ("RB", "ROCKETS"),
+                ("LT", "LOOK CLOSER"),
+                ("R3", "COCKPIT OR CHASE VIEW"),
+            ],
+            Device::Remote => remote::card(Part::Raid),
+            Device::Touch => &[
+                ("SLIDE A THUMB", "GO THAT WAY"),
+                ("LIFT YOUR THUMB", "IT STOPS"),
+                ("HOLD", "GUN"),
+                ("TAP", "ROCKETS"),
+                ("SECOND FINGER", "DROP LOW"),
+            ],
+            _ => &[
+                ("ARROWS", "GO THAT WAY. LET GO TO STOP"),
+                ("W / S", "UP / DOWN"),
+                ("A / D", "TURN"),
+                ("SPACE", "GUN"),
+                ("X", "ROCKETS"),
+                ("Z", "LOOK CLOSER"),
                 ("I J K L", "LOOK ROUND"),
                 ("C", "COCKPIT OR CHASE VIEW"),
             ],
@@ -2285,10 +2339,12 @@ mod tests {
                                 back: None,
                                 bush: None,
                                 race: None,
+                                air_fire: None,
                                 nordo: None,
                                 wheels: None,
                                 foot: None,
                                 quad: None,
+                                fire_drones: None,
                                 rally: None,
                                 tow: None,
                                 sofa: &Default::default(),
@@ -2399,10 +2455,12 @@ mod tests {
                                 back: None,
                                 bush: None,
                                 race: None,
+                                air_fire: None,
                                 nordo: None,
                                 wheels: None,
                                 foot: None,
                                 quad: None,
+                                fire_drones: None,
                                 rally: None,
                                 tow: None,
                                 sofa: &Default::default(),

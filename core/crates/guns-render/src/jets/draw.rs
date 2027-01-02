@@ -12,7 +12,8 @@ impl Jets {
         if let Some(cab) = &self.cab {
             cab.render_dials(encoder);
         }
-        if !self.casters.is_empty() || self.seated().is_some() || self.seated_cab.is_some() {
+        let has_car_caster = self.car_body.is_some() && self.car_draws.iter().any(|d| d.caster_slot.is_some());
+        if !self.casters.is_empty() || self.seated().is_some() || self.seated_cab.is_some() || has_car_caster {
             let mut pass = self.sun_map.pass(encoder);
             pass.set_bind_group(0, frame, &[]);
             pass.set_bind_group(1, &self.caster_group, &[]);
@@ -22,6 +23,16 @@ impl Jets {
                 let shape = self.shape(draw);
                 shape.bind(&mut pass);
                 pass.draw_indexed(shape.model.solid.clone(), 0, draw.row..draw.row + 1);
+            }
+            if let Some(car_body) = &self.car_body {
+                for draw in &self.car_draws {
+                    if let Some(slot) = draw.caster_slot {
+                        self.sun_map.aim(&mut pass, slot);
+                        let shape = &car_body.levels[draw.level];
+                        shape.bind(&mut pass);
+                        pass.draw_indexed(shape.model.solid.clone(), 0, draw.row..draw.row + 1);
+                    }
+                }
             }
             if let Some((inside, cockpit)) = self.seated() {
                 self.sun_map.aim(&mut pass, 0);
@@ -87,6 +98,8 @@ impl Jets {
             self.draw_deck(pass, cockpit.under.as_ref().filter(|_| again).unwrap_or(&cockpit.solid));
         }
         if let Some(cab) = &self.cab { self.draw_cab(pass, &cab.cockpit.solid, |s| s.model.solid.clone()); }
+        self.draw_car_bodies(pass, &self.pipelines.lit.car_solid, |s| s.model.solid.clone());
+        self.draw_traffic(pass, &self.pipelines.lit.traffic_solid, |s| s.model.solid.clone());
         let (ships, aircraft): (Vec<Draw>, Vec<Draw>) = self.near.iter().cloned().partition(|d| self.hangar.aircraft[d.aircraft].kind == JetKind::Ship);
         self.draw_shapes(pass, &self.pipelines.lit.solid, &aircraft, |s| s.model.solid.clone());
         if !ships.is_empty() {
@@ -124,6 +137,45 @@ impl Jets {
             self.draw_cockpit(pass, &self.pipelines.lit.canopy, |s| s.model.glass.clone());
         }
         self.draw_cab(pass, &self.pipelines.lit.canopy, |s| s.model.glass.clone());
+        self.draw_car_bodies(pass, &self.pipelines.lit.car_tint, |s| s.model.glass.clone());
+        self.draw_car_bodies(pass, &self.pipelines.lit.car_glint, |s| s.model.glass.clone());
+        self.draw_traffic(pass, &self.pipelines.lit.traffic_glass, |s| s.model.glass.clone());
+    }
+
+    fn draw_traffic(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, range: impl Fn(&Shape) -> Range<u32>) {
+        let Some(tc) = &self.traffic_cars else { return };
+        if tc.batches.is_empty() {
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(1, &tc.group, &[]);
+        pass.set_bind_group(2, &tc.skin, &[]);
+        for batch in &tc.batches {
+            let shape = &tc.shapes[batch.kind][batch.lod];
+            let span = range(shape);
+            if !span.is_empty() && !batch.instances.is_empty() {
+                shape.bind(pass);
+                pass.draw_indexed(span, 0, batch.instances.clone());
+            }
+        }
+    }
+
+    fn draw_car_bodies(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, range: impl Fn(&Shape) -> Range<u32>) {
+        let Some(car_body) = &self.car_body else { return };
+        if self.car_draws.is_empty() {
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(1, &self.scene_group, &[]);
+        pass.set_bind_group(2, &car_body.skin, &[]);
+        for draw in &self.car_draws {
+            let shape = &car_body.levels[draw.level];
+            let span = range(shape);
+            if !span.is_empty() {
+                shape.bind(pass);
+                pass.draw_indexed(span, 0, draw.row..draw.row + 1);
+            }
+        }
     }
 
     fn draw_cab(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, range: impl Fn(&Shape) -> Range<u32>) {

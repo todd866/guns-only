@@ -33,6 +33,8 @@ pub enum Turning {
     Propeller,
     /// The two halves of its door: the window goes up under the wing, and the rest hangs down.
     Hatch(bool),
+    /// A tandem crew member's helmeted head, turning with the sight.
+    CrewHead,
 }
 
 impl Turning {
@@ -46,6 +48,7 @@ impl Turning {
             "tail_rotor" => Turning::Tail,
             "tailplane" => Turning::Tailplane,
             "optics" | "mount" => Turning::Optics,
+            "head_front" | "head_rear" => Turning::CrewHead,
             "leg_main_l" => Turning::Strut(0),
             "leg_main_r" => Turning::Strut(1),
             "leg_tail" => Turning::Strut(2),
@@ -87,6 +90,11 @@ impl Turning {
             // Anticlockwise from above is backwards about "up" in these axes.
             Turning::Hub => about(-r.turn[0] as f64),
             Turning::Optics => Affine::about(V3::UP, r.look[0] as f64).of(&Affine::about(V3::RIGHT, -r.look[1] as f64)),
+            Turning::CrewHead => {
+                let yaw = (r.look[0] as f64).clamp(-0.95, 0.95);
+                let pitch = (r.look[1] as f64).clamp(-0.45, 0.35);
+                Affine::about(V3::UP, yaw).of(&Affine::about(V3::RIGHT, -pitch))
+            }
             Turning::Strut(k) => {
                 let length = if k == 2 { 1.36 } else { 1.061 };
                 Affine { y: V3::UP * (1.0 - r.squash[k] as f64 / length), ..Affine::IDENTITY }
@@ -214,8 +222,8 @@ pub fn discs(jet: &JetFrame, world: &Affine) -> impl ExactSizeIterator<Item = Di
             y: row(world.direction(right), if tandem { 0.533 } else { 0.527 }),
             z: row(world.direction(axis), r.spin[0] as f64 * PICTURE),
             lie: [r.turn[0], r.cone, r.forward, r.left],
-            paint: [0.022, 0.023, 0.024, 0.945],
-            tip: [0.47, 0.30, 0.025, 0.972],
+            paint: if tandem { [0.045, 0.047, 0.05, 0.975] } else { [0.022, 0.023, 0.024, 0.945] },
+            tip: if tandem { [0.16, 0.165, 0.17, 0.992] } else { [0.47, 0.30, 0.025, 0.972] },
         });
     }
     if r.spin[1] >= 4.0 * BLUR {
@@ -225,11 +233,11 @@ pub fn discs(jet: &JetFrame, world: &Affine) -> impl ExactSizeIterator<Item = Di
         out.push(DiscUniforms {
             middle: if tandem { row(world.point(guns_core::v3(-0.42, 1.76, -8.7)), 1.4) } else { row(world.point(TAIL_HUB), 1.676) },
             x: row(world.direction(back), 0.22),
-            y: row(world.direction(up), 0.25),
+            y: row(world.direction(up), if tandem { 0.20 } else { 0.25 }),
             z: row(world.direction(axis), r.spin[1] as f64 * PICTURE),
             lie: [r.turn[1], 0.0, 0.0, 0.0],
-            paint: [0.024, 0.025, 0.026, 0.86],
-            tip: [0.26, 0.07, 0.04, 0.95],
+            paint: if tandem { [0.06, 0.062, 0.065, 0.965] } else { [0.024, 0.025, 0.026, 0.86] },
+            tip: if tandem { [0.23, 0.235, 0.24, 0.988] } else { [0.26, 0.07, 0.04, 0.95] },
         });
     }
     out.into_iter()

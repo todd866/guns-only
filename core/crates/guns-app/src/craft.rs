@@ -52,11 +52,43 @@ const SWIFT: [&str; 8] = [
 
 const CUB: [&str; 4] = ["models/cub.glb", "models/cub_detail.webp", "models/cub_color.webp", "models/cub_cockpit.glb"];
 
-const PICKUP: [&str; 4] = [
+const PICKUP: [&str; 36] = [
     "models/pickup_cab.glb",
     "models/pickup_cab_light.glb",
     "models/pickup_cab_color.webp",
     "models/pickup_cab_detail.webp",
+    "models/pickup_body_lod0.glb",
+    "models/pickup_body_tv.glb",
+    "models/pickup_body_lod1.glb",
+    "models/pickup_body_lod2.glb",
+    "models/pickup_body_color.webp",
+    "models/pickup_body_detail.webp",
+    "models/traffic_color.webp",
+    "models/traffic_detail.webp",
+    "models/traffic_saloon_lod0.glb",
+    "models/traffic_saloon_lod1.glb",
+    "models/traffic_saloon_lod2.glb",
+    "models/traffic_saloon_lod3.glb",
+    "models/traffic_estate_lod0.glb",
+    "models/traffic_estate_lod1.glb",
+    "models/traffic_estate_lod2.glb",
+    "models/traffic_estate_lod3.glb",
+    "models/traffic_suv_lod0.glb",
+    "models/traffic_suv_lod1.glb",
+    "models/traffic_suv_lod2.glb",
+    "models/traffic_suv_lod3.glb",
+    "models/traffic_work_pickup_lod0.glb",
+    "models/traffic_work_pickup_lod1.glb",
+    "models/traffic_work_pickup_lod2.glb",
+    "models/traffic_work_pickup_lod3.glb",
+    "models/traffic_van_lod0.glb",
+    "models/traffic_van_lod1.glb",
+    "models/traffic_van_lod2.glb",
+    "models/traffic_van_lod3.glb",
+    "models/traffic_bus_lod0.glb",
+    "models/traffic_bus_lod1.glb",
+    "models/traffic_bus_lod2.glb",
+    "models/traffic_bus_lod3.glb",
 ];
 
 impl Craft {
@@ -87,7 +119,7 @@ impl Craft {
             Craft::Swift => &[(4, 3), (6, 7)],
             Craft::Cub => &[(2, 1)],
             Craft::Gunship => &[(4, 3), (6, 7)],
-            Craft::Pickup => &[(2, 3)],
+            Craft::Pickup => &[(2, 3), (8, 9), (10, 11)],
         }
     }
 
@@ -175,9 +207,26 @@ impl CraftAssets {
                 let cockpit = CockpitFiles { model: inside, color, detail };
                 renderer.jets.load_cockpit_of(gpu, JetKind::Cub, &cockpit).map_err(|e| format!("the aeroplane's cockpit: {e}"))
             }
-            (Craft::Pickup, [full, light, color, detail]) => {
-                let model = if gpu.quality.detail > 0 { full } else { light };
-                renderer.jets.load_cab(gpu, &CockpitFiles { model, color, detail }).map_err(|e| format!("the pickup cab: {e}"))
+            (Craft::Pickup, files) if files.len() == PICKUP.len() => {
+                let model = if gpu.quality.detail > 0 { &files[0] } else { &files[1] };
+                renderer.jets.load_cab(gpu, &CockpitFiles { model, color: &files[2], detail: &files[3] }).map_err(|e| format!("the pickup cab: {e}"))?;
+                let close = if gpu.quality.detail > 0 { &files[4] } else { &files[5] };
+                renderer.jets.load_car_body(gpu, &guns_render::jets::CarBodyFiles {
+                    levels: [close, &files[6], &files[7]],
+                    color: &files[8],
+                    detail: &files[9],
+                }).map_err(|e| format!("the pickup body: {e}"))?;
+                let mut models = [[&[][..]; 4]; 6];
+                for (k, row) in models.iter_mut().enumerate() {
+                    for (l, slot) in row.iter_mut().enumerate() {
+                        *slot = &files[12 + k * 4 + l];
+                    }
+                }
+                renderer.jets.load_traffic(gpu, &guns_render::jets::TrafficFiles {
+                    models,
+                    color: &files[10],
+                    detail: &files[11],
+                }).map_err(|e| format!("the traffic vehicles: {e}"))
             }
             (of, files) => Err(format!("{} files for the {of:?}", files.len())),
         }

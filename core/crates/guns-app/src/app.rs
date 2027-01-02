@@ -47,7 +47,7 @@ use crate::scene::{Kind, Outcome, Scene};
 use crate::safety::PullUp;
 use crate::settings::{LOUDEST, Settings, Steer};
 use crate::struggle::Struggle;
-use crate::when::{Conditions, SEPTEMBER_4, weather_over};
+use crate::when::{AUGUST_14, Conditions, SEPTEMBER_4, weather_over};
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::pads::{self, Pads};
@@ -351,6 +351,16 @@ pub struct App {
     quad: Option<Box<Practice>>,
     /// What burns somewhere, whoever fights it and with what.
     pub blaze: Option<Box<crate::blaze::Blaze>>,
+    /// Preview flag to switch on the thermal heat pass over town or wildlife even without an active blaze.
+    pub thermal_preview: bool,
+    /// Aerial firefighting over the summer Alaskan hillside (helicopter + bucket and scooping aeroplane).
+    air_fire: Option<Box<crate::blaze::air::AirFire>>,
+    /// Remember once the player has learnt the water-drop control so the one-line hint is never shown again.
+    air_fire_drop_known: bool,
+    /// Persisted once the player has seen or used each one-time drone control hint.
+    drone_hints: crate::blaze::drones::SeenHints,
+    /// Whether charred-tree state has been sent to the landscape renderer.
+    burnt_shown: bool,
     /// While it is the game on foot in the hangar. The jet waits.
     #[cfg(not(target_arch = "wasm32"))]
     shootout: Option<Box<Shootout>>,
@@ -511,6 +521,20 @@ pub struct App {
     conditions: Conditions,
 }
 
+/// Every pickup in the picture wears the modelled body: those the driving knows all about, and any other whose
+/// plain shell is among the bodies, such as a racer on giant tyres or one in the filmed clip.
+fn show_trucks(jets: &mut guns_render::jets::Jets, life: &mut guns_render::life::Life, mut poses: Vec<guns_render::jets::CarBodyPose>,
+    bodies: &[guns_render::guns_life::Body], snow: bool, time: f64) {
+    for b in bodies.iter().filter(|b| b.shape == guns_render::guns_life::Shape::OwnTruck && (b.scale - 1.0).abs() < 0.01) {
+        if poses.iter().all(|p| (p.floor - b.at).length_sq() > 0.25) {
+            let occupied = b.vel.length_sq() > 0.01;
+            poses.push(guns_render::jets::CarBodyPose::bare(b.at, b.turn, b.tint, occupied, snow, time));
+        }
+    }
+    life.set_textured_trucks(poses.iter().map(|p| (p.floor, p.bare)).collect());
+    for p in poses { jets.add_car_body(p); }
+}
+
 fn on_the_way(map: &Map) -> &'static str {
     if map.northern { "ALASKA IS ON ITS WAY" } else { "THE VALLEY IS ON ITS WAY" }
 }
@@ -663,6 +687,11 @@ impl App {
             foot: None,
             quad: None,
             blaze: None,
+            thermal_preview: false,
+            air_fire: None,
+            air_fire_drop_known: false,
+            drone_hints: crate::blaze::drones::SeenHints::default(),
+            burnt_shown: false,
             #[cfg(not(target_arch = "wasm32"))]
             shootout: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1107,6 +1136,9 @@ impl App {
         if self.race.is_some() {
             return Buttons::Speed;
         }
+        if let Some(air) = &self.air_fire {
+            return if air.panes().first().copied() == Some(crate::blaze::air::CRAFT_SCOOPER) { Buttons::Speed } else { Buttons::Height };
+        }
         if let Some(bush) = &self.bush {
             // While the watch is what matters, a tap is all there is.
             return if (bush::Stage::Wheel..=bush::Stage::Away).contains(&bush.stage) && bush.stage != bush::Stage::Decide { Buttons::Speed } else { Buttons::None };
@@ -1338,7 +1370,7 @@ impl App {
         if self.shootout.is_some() || self.space_is_coop() {
             return true;
         }
-        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.is_shared() || self.pair.is_some() || self.race.is_some() || self.rally.is_some() || self.wheels.as_deref().is_some_and(Wheels::is_open_world) || self.bound.is_some_and(Go::takes_two)
+        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.is_shared() || self.pair.is_some() || self.race.is_some() || self.air_fire.is_some() || self.rally.is_some() || self.wheels.as_deref().is_some_and(Wheels::is_open_world) || self.bound.is_some_and(Go::takes_two)
     }
     /// One picture for two people, beside the jet, which waits.
     fn is_shared(&self) -> bool {
@@ -1350,10 +1382,13 @@ impl App {
         if self.shootout.is_some() || self.in_space() {
             return true;
         }
-        self.is_shared() || self.wheels.is_some() || self.foot.is_some() || self.quad.is_some() || self.rally.is_some() || self.bush.is_some() || self.race.is_some() || self.pair.is_some()
+        self.is_shared() || self.wheels.is_some() || self.foot.is_some() || self.quad.is_some() || self.rally.is_some() || self.bush.is_some() || self.race.is_some() || self.air_fire.is_some() || self.pair.is_some()
     }
     fn nothing_beside(&mut self) {
         (self.back, self.nordo, self.bush, self.race, self.pair, self.wheels, self.foot, self.quad, self.tow) = (None, None, None, None, None, None, None, None, None);
+        if self.air_fire.take().is_some() {
+            self.blaze = None;
+        }
         self.rally = None;
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1382,7 +1417,7 @@ impl App {
             if let News::Joined(seat) = news {
                 self.play(Cue::Choose);
                 if *seat == 1 && let Some(rally) = &mut self.rally { rally.join(self.land.as_ref()); }
-                let waits = self.is_shared() || self.pair.is_some() || self.race.is_some() || self.rally.is_some() || self.wheels.as_deref().is_some_and(Wheels::is_open_world) || self.bound.is_some_and(Go::takes_two);
+                let waits = self.is_shared() || self.pair.is_some() || self.race.is_some() || self.air_fire.is_some() || self.rally.is_some() || self.wheels.as_deref().is_some_and(Wheels::is_open_world) || self.bound.is_some_and(Go::takes_two);
                 #[cfg(not(target_arch = "wasm32"))]
                 let waits = waits || self.shootout.is_some() || self.space_is_coop();
                 match &mut self.helo {
@@ -1445,6 +1480,9 @@ impl App {
         if let Some(race) = &mut self.race {
             race.meet(people, self.land.as_ref());
         }
+        if let Some(air) = &mut self.air_fire {
+            air.meet(people);
+        }
         if let Some(wheels) = &mut self.wheels {
             wheels.meet(people, self.land.as_ref());
             wheels.set_pads([pads[0], pads[1]]);
@@ -1458,7 +1496,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         { self.menu.rover_pair = self.moon.as_ref().is_some_and(|trip| trip.panes() == 2); }
         if self.menu.page == Page::Paused && old != self.menu.several { self.menu.item = 0; }
-        let crewed = self.tandem_pair().is_some() || self.helo.as_ref().is_some_and(|h| h.crew.is_some()) || self.is_shared() || self.pair.is_some() || self.race.is_some() || self.rally.as_ref().is_some_and(|r| r.rival.is_some()) || self.wheels.as_ref().is_some_and(|w| w.panes() > 1) || self.space_is_coop();
+        let crewed = self.tandem_pair().is_some() || self.helo.as_ref().is_some_and(|h| h.crew.is_some()) || self.is_shared() || self.pair.is_some() || self.race.is_some() || self.air_fire.is_some() || self.rally.as_ref().is_some_and(|r| r.rival.is_some()) || self.wheels.as_ref().is_some_and(|w| w.panes() > 1) || self.space_is_coop();
         let anybody = party.hands.iter().any(Option::is_some);
         let mut first = match party.hands[0] {
             Some(input) => input,
@@ -1648,10 +1686,43 @@ impl App {
                 let mut who = false;
                 let next = if let Some(helo) = &mut self.helo {
                     let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
-                    helo.step(&land);
+                    let advance = if let Some(raid) = &mut helo.raid {
+                        raid.reduced_motion = matches!(self.settings.look, Some(crate::gaze::Into::Off | crate::gaze::Into::Some));
+                        raid.advance_slow_mo()
+                    } else {
+                        true
+                    };
+                    if advance {
+                        helo.step(&land);
+                    }
                     // The stabilisation, as the cross on a controller last switched it.
                     if let Some(help) = helo.switched() {
                         (self.settings.helicopter, self.unsaved) = (help, true);
+                    }
+                    if let Some(raid) = &mut helo.raid {
+                        for cue in raid.take_cues() {
+                            self.sound.play(cue);
+                        }
+                        if raid.hands.known != self.career.raid_lessons {
+                            self.career.raid_lessons = raid.hands.known;
+                            self.unsaved = true;
+                        }
+                        if let Some(rec) = raid.completed.take() {
+                            if self.career.record_raid(rec.seed, rec.score) {
+                                self.sound.play(Cue::NewBest);
+                            }
+                            self.unsaved = true;
+                        }
+                        if let Some(stage) = raid.solo_stage
+                            && let Some(secs) = raid.solo_done
+                            && raid.solo_new_best
+                        {
+                            raid.solo_new_best = false;
+                            if self.career.record_raid_part(stage as usize, secs) {
+                                self.sound.play(Cue::NewBest);
+                            }
+                            self.unsaved = true;
+                        }
                     }
                     helo.frame(&land)
                 } else if let Some(pair) = &mut self.pair {
@@ -1671,6 +1742,13 @@ impl App {
                     let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
                     race.step(&land);
                     race.frame()
+                } else if let Some(air) = &mut self.air_fire {
+                    let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
+                    if let Some(blaze) = &mut self.blaze {
+                        air.step(blaze, &land);
+                    }
+                    let first = air.panes().first().copied().unwrap_or(crate::blaze::air::CRAFT_HELO);
+                    air.frame(first)
                 } else if let Some(nordo) = &mut self.nordo {
                     nordo.tick();
                     nordo.frame()
@@ -1694,8 +1772,28 @@ impl App {
                 } else if let Some(wheels) = &mut self.wheels {
                     let others = self.life.as_ref().map(|l| wheels.moving_obstacles(l, self.now.time)).unwrap_or_default();
                     let pos_all: Vec<V3> = wheels.positions().into_iter().chain(self.props.barred(wheels.car.pos, 900.0)).collect();
-                    (who, wheels.hooted) = (true, self.life.as_mut().and_then(|l| l.give_way(&pos_all, guns_core::DT)));
+                    let sirens = wheels.siren_positions();
+                    (who, wheels.hooted) = (true, self.life.as_mut().and_then(|l| l.give_way_siren(&pos_all, &sirens, guns_core::DT)));
                     wheels.tick(self.land.as_ref(), self.country.as_deref(), &others);
+                    crate::blaze::engine::step(wheels, &mut self.blaze, self.land.as_ref(), self.settings.easy);
+                    // In summer near the hillside, drivers on the road see the smoke rising above the trees.
+                    if self.blaze.is_none()
+                        && wheels.is_open_world()
+                        && self.land.map().northern
+                        && wheels.conditions(self.land.as_ref()).is_some_and(|c| c.winter < 0.2)
+                    {
+                        let r = crate::blaze::hillside::ROAD_AT;
+                        if (wheels.car.pos - v3(r[0], 0.0, r[1])).flat().length() < 4_500.0 {
+                            self.blaze = Some(Box::new(crate::blaze::Blaze::begin_with_country(
+                                crate::blaze::Site::Hillside,
+                                7,
+                                self.land.as_ref(),
+                                self.country.as_deref(),
+                                crate::blaze::hillside::air(),
+                                guns_render::guns_life::fire::Tuning::default(),
+                            )));
+                        }
+                    }
                     wheels.frame()
                 } else if let Some(frame) = self.hall_step(step.blend) {
                     frame
@@ -1765,7 +1863,7 @@ impl App {
                     Some(play) => self.sound.tick_helo(&self.now, &play.flight.helo),
                     None if self.is_shared() => {}
                     None if let Some(bush) = &self.bush => self.sound.tick_bush(&self.now, bush),
-                    None if self.race.is_some() => {}
+                    None if self.race.is_some() || self.air_fire.is_some() => {}
                     None => self.sound.tick(&self.now),
                 }
             }
@@ -1775,6 +1873,16 @@ impl App {
                 (self.chase, self.gaze, self.cut) = (Chase::default(), Gaze::default(), true);
             }
             self.hear_a_fight(heard.take());
+            if let Some(helo) = &mut self.helo && let Some(raid) = &mut helo.raid && raid.wants_car {
+                raid.wants_car = false;
+                let pos = helo.flight.helo.pos;
+                if let Some(site) = dogfight::site::nearest(self.land.as_ref(), self.country.as_deref(), pos) {
+                    let wheels = Wheels::rescue(self.land.as_ref(), &self.drive_save, site, pos);
+                    self.helo = None;
+                    self.drive(wheels);
+                    self.unsaved = true;
+                }
+            }
             if let Some(out) = &self.fight.out && out.at_ground && let Some(site) = out.site.clone() {
                 let wheels = Wheels::rescue(self.land.as_ref(), &self.drive_save, site, out.position());
                 self.fight.stand_down();
@@ -1811,12 +1919,27 @@ impl App {
                     self.unsaved |= self.career.quicker(Go::AirRace, b);
                 }
             }
+            if let Some(air) = &mut self.air_fire {
+                air.follow(step.blend, step.elapsed);
+                self.cut |= air.take_cut();
+                if air.drop_known {
+                    self.air_fire_drop_known = true;
+                }
+            }
             if let Some(back) = &mut self.back {
                 back.follow(step.elapsed);
             }
             if let Some(tow) = &mut self.tow {
                 tow.wheels.inside = self.settings.about == View::Cockpit;
                 tow.follow(step.blend, step.elapsed);
+            }
+            if let Some(blaze) = &mut self.blaze && let Some(flock) = &mut blaze.drones {
+                if let Some(wheels) = &self.wheels {
+                    let roof = v3(wheels.car.pos.x, self.land.height(wheels.car.pos.x, wheels.car.pos.z) + 1.85, wheels.car.pos.z) + wheels.car.att.rotate(v3(0.0, 0.0, -0.15));
+                    flock.anchor(roof, wheels.car.att.forward().flat().heading());
+                }
+                flock.follow(step.blend, step.elapsed);
+                self.cut |= flock.take_cut();
             }
             if let Some(quad) = &mut self.quad {
                 quad.inside = self.settings.about == View::Cockpit;
@@ -1883,6 +2006,13 @@ impl App {
             if let Some([tick,green]) = self.wheels.as_mut().map(|w| w.strip_cues()) {
                 if tick { self.play(Cue::Back); }
                 if green { self.play(Cue::GatePassed); }
+            }
+            if let Some([tick,green]) = self.wheels.as_mut().map(|w| w.derby_cues()) {
+                if tick { self.play(Cue::Back); }
+                if green { self.play(Cue::GatePassed); }
+            }
+            if let Some(thump) = self.wheels.as_mut().map(|w| w.derby_thump()).filter(|&t| t > 0.0) {
+                self.sound.thump(thump);
             }
             for heard in stage_heard {
                 match heard {
@@ -2647,6 +2777,7 @@ impl App {
             }
             None if let Some(bush) = &self.bush => self.sound.listen_bush(self.seen_at, &self.shown, bush, ear, playing, &self.settings),
             None if let Some(race) = &self.race => self.sound.listen_race(self.seen_at, &self.shown, race, ear, playing, &self.settings),
+            None if let Some(air) = &self.air_fire => self.sound.listen_air_fire(self.seen_at, air, ear, playing, &self.settings),
             None if self.nordo.is_some() => self.sound.listen_beside(self.seen_at, &self.shown, playing, &self.settings),
             None if self.back.is_some() => self.sound.listen_back(self.seen_at, &self.shown, playing, &self.settings),
             None => {
@@ -2847,6 +2978,13 @@ impl App {
             self.fly_race(race);
             return true;
         }
+        if go == Go::HillFire {
+            (self.run, self.waiting, self.runway) = (None, None, None);
+            self.school.dismiss();
+            self.craft = craft;
+            self.fly_hillfire(self.settings.easy);
+            return true;
+        }
         if go == Go::NoRadio {
             (self.run, self.waiting, self.runway) = (None, None, None);
             self.school.dismiss();
@@ -2907,6 +3045,15 @@ impl App {
             }
             return true;
         }
+        if go == Go::Derby {
+            (self.run, self.waiting, self.runway) = (None, None, None);
+            self.school.dismiss();
+            self.settings.view = View::Chase;
+            let saved = self.drive_save.has_saved.then_some(&self.drive_save);
+            let wheels = Wheels::derby_drive(self.land.as_ref(), saved, self.couch.has(1));
+            self.drive(wheels);
+            return true;
+        }
         if go == Go::Drive {
             (self.run, self.waiting, self.runway) = (None, None, None);
             self.school.dismiss();
@@ -2938,16 +3085,27 @@ impl App {
                 self.excursion = self.wheels.take();
                 self.menu.return_to = self.return_world().map(Wheels::return_label);
             }
-            self.fly_helicopter(match go.scene() {
+            let play = match go.scene() {
                 Some(kind) => HeloPlay::scene(kind, None, 0.0, help, self.land.as_ref()),
                 None if go == Go::Storm => HeloPlay::storm(sortie, help, self.land.as_ref()),
                 None if go == Go::Crew => HeloPlay::crew(help, self.land.as_ref()),
+                None if go == Go::Turnagain => {
+                    self.career.raid_runs = self.career.raid_runs.wrapping_add(1);
+                    self.unsaved = true;
+                    HeloPlay::raid(sortie, self.career.raid_runs, self.settings.easy, self.career.raid_lessons, true, help, self.land.as_ref())
+                }
+                None if go == Go::TandemRamp && self.land.map().northern => {
+                    let mut play = HeloPlay::raid(sortie, self.career.raid_runs.wrapping_add(1), self.settings.easy, self.career.raid_lessons, false, help, self.land.as_ref());
+                    play.pilot = boarding.unwrap_or(0);
+                    play
+                }
                 None => {
                     let mut play = HeloPlay::new(sortie, help, self.land.as_ref());
                     play.pilot = boarding.unwrap_or(0);
                     play
                 }
-            });
+            };
+            self.fly_helicopter(play);
             return true;
         }
         self.craft = craft;
@@ -3009,6 +3167,8 @@ impl App {
             .map_or(0.0, |w| w.sky.road_weather(w.car.pos).1 as f32);
         renderer.land.season = self.light_now().season(renderer.land.season);
         renderer.land.clearing(self.wheels.as_deref().and_then(Wheels::settlement));
+        let kept: Vec<_> = self.wheels.as_deref().and_then(|w| w.fire_station.kept()).into_iter().collect();
+        renderer.land.keep_clear(&kept);
         renderer.land.leave_out(self.props.missing());
         renderer.land.taken.clear();
         if let Some(w) = &self.wheels { renderer.land.taken.extend_from_slice(w.taken()); }
@@ -3031,6 +3191,8 @@ impl App {
     /// Hand the renderer what lives in view of a display of this size.
     pub fn show_life(&mut self, display: (u32, u32), renderer: &mut Renderer) {
         renderer.jets.set_cab(None);
+        renderer.jets.clear_car_bodies();
+        renderer.life.set_textured_trucks(Vec::new());
         self.prepare_life();
         let camera = self.camera().0;
         if self.at_sea() {
@@ -3070,6 +3232,17 @@ impl App {
         if let Some(race) = &self.race {
             renderer.life.show_also(race.bodies(0, self.land.as_ref()), race.puffs(0, camera.eye, self.land.as_ref()));
         }
+        if let Some(air) = &mut self.air_fire && let Some(blaze) = &self.blaze {
+            if let Some(burnt) = air.take_burnt_update(blaze) {
+                renderer.land.set_burnt(Some(burnt));
+                self.burnt_shown = true;
+            }
+            let first = air.panes().first().copied().unwrap_or(crate::blaze::air::CRAFT_HELO);
+            renderer.life.show_also(air.bodies(first, blaze, self.land.as_ref()), air.puffs(camera.eye, self.land.as_ref()));
+        } else if self.burnt_shown {
+            renderer.land.set_burnt(None);
+            self.burnt_shown = false;
+        }
         if let Some(rally) = &self.rally {
             renderer.life.show_also(rally.bodies(), rally.puffs(camera.eye, self.land.as_ref()));
             if rally.inside {
@@ -3086,6 +3259,10 @@ impl App {
                 foot.truck.cab_pose(0, !foot.drives, 985.0, 0.0, self.conditions.white > 0.0)
             } else { None };
             renderer.jets.set_cab(cab);
+            if renderer.jets.has_car_body() {
+                let poses = foot.truck.car_body_poses(0, !foot.drives, 0.0, self.conditions.white > 0.0);
+                show_trucks(&mut renderer.jets, &mut renderer.life, poses, &[], false, 0.0);
+            }
             renderer.life.show_also(foot.bodies_with_cab(cab.is_some()), foot.puffs(camera.eye, self.land.as_ref()));
         }
         if let Some(wheels) = &self.wheels {
@@ -3103,6 +3280,10 @@ impl App {
             renderer.jets.set_cab(cab);
             let mut bodies = wheels.bodies_for_cab(0, cab.is_some());
             bodies.extend(wheels.corridor_bodies(camera.eye, self.land.as_ref()));
+            if renderer.jets.has_car_body() {
+                let poses = wheels.car_body_poses(0, wheels.is_walking(), rain, snow);
+                show_trucks(&mut renderer.jets, &mut renderer.life, poses, &bodies, snow, wheels.time);
+            }
             renderer.life.cutaway=wheels.cutaway();
             renderer.life.vessel_wake(wheels.wake());
             renderer.life.vessel_wake(wheels.barge_wake());
@@ -3113,9 +3294,21 @@ impl App {
         if let Some(blaze) = &self.blaze {
             let land = self.land.as_ref();
             renderer.life.show_fire(&blaze.fire, &blaze.spray, camera.eye, |e, n| land.height(e, n));
+            if let Some(flock) = &blaze.drones {
+                renderer.life.show_also(flock.bodies(1.0), []);
+            }
+            let thermal_on = self.thermal_preview || blaze.drones.as_ref().is_some_and(|f| f.flying && f.thermal);
+            let smoke_blind = blaze.drones.as_ref().filter(|f| f.flying && !f.thermal).map_or(0.0, |f| f.smoke_blind);
+            let spots = if thermal_on { crate::blaze::drones::thermal_spots(blaze, camera.eye) } else { Vec::new() };
+            renderer.set_thermal(thermal_on, smoke_blind, &spots);
+        } else {
+            renderer.set_thermal(self.thermal_preview, 0.0, &[]);
         }
         if let Some(h) = &self.helo && let Some(storm) = &h.storm {
             renderer.life.show_also(storm.bodies(&h.flight), []);
+        }
+        if let Some(h) = &self.helo && let Some(raid) = &h.raid && raid.engaged {
+            renderer.life.show_also(raid.bodies(), raid.puffs(camera.eye, self.land.as_ref()));
         }
         self.dress(renderer);
     }
@@ -3194,6 +3387,9 @@ impl App {
         if let Some(race) = &mut self.race {
             race.rest();
         }
+        if let Some(air) = &mut self.air_fire {
+            air.rest();
+        }
         if let Some(nordo) = &mut self.nordo {
             nordo.rest();
         }
@@ -3271,7 +3467,15 @@ impl App {
                     self.return_to_world(raw);
                     return rest;
                 }
-                for order in helo.read(input, dt) {
+                let orders = if let Some(raid) = &mut helo.raid {
+                    raid.easy = self.settings.easy;
+                    let gunner = self.party[1 - helo.pilot].as_ref();
+                    let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
+                    helo.read_raid(input, gunner, &land, dt)
+                } else {
+                    helo.read(input, dt)
+                };
+                for order in orders {
                     self.order(order, raw);
                 }
                 rest
@@ -3292,6 +3496,30 @@ impl App {
                 let orders = if self.glass.is_some() && crate::wheels::menu_tapped(input, self.shape as f32 * HEIGHT, self.glass) { vec![Order::Pause] }
                     else { self.race.as_mut().expect("it is there").read(&all, self.land.as_ref(), dt) };
                 for order in orders {
+                    self.order(order, raw);
+                }
+                rest
+            }
+            Page::Flying if self.air_fire.is_some() => {
+                let mut all = self.party;
+                if all[0].is_some() || self.couch.people() == 0 {
+                    all[0] = Some(*input);
+                }
+                let orders = if self.glass.is_some() && crate::wheels::menu_tapped(input, self.shape as f32 * HEIGHT, self.glass) { vec![(0, Order::Pause)] }
+                    else { self.air_fire.as_mut().expect("it is there").read(&all, self.land.as_ref(), dt) };
+                let (again, leave) = self.air_fire.as_mut().map_or((false, false), |a| {
+                    (std::mem::take(&mut a.wants_again), std::mem::take(&mut a.wants_leave))
+                });
+                if again {
+                    self.restart();
+                    return rest;
+                }
+                if leave {
+                    self.front_door(raw);
+                    return rest;
+                }
+                for (who, order) in orders {
+                    self.chooser = who;
                     self.order(order, raw);
                 }
                 rest
@@ -3389,6 +3617,51 @@ impl App {
             }
             Page::Flying if self.wheels.is_some() => {
                 let (wide, glass) = (self.wide(), self.glass);
+                // If flying firefighting drones off the parked truck, route input to the flock while the truck waits.
+                if self.blaze.as_ref().and_then(|b| b.drones.as_ref()).is_some_and(|f| f.flying) {
+                    if let Some(wheels) = &mut self.wheels {
+                        wheels.rest();
+                    }
+                    let mut orders = Vec::new();
+                    if let Some(blaze) = &mut self.blaze && let Some(mut flock) = blaze.drones.take() {
+                        orders = flock.read(input, blaze, wide, dt);
+                        self.drone_hints.drop |= flock.hints.drop;
+                        self.drone_hints.heat |= flock.hints.heat;
+                        self.drone_hints.hose |= flock.hints.hose;
+                        self.drone_hints.back |= flock.hints.back;
+                        blaze.drones = Some(flock);
+                    }
+                    for order in orders {
+                        self.order(order, raw);
+                    }
+                    return rest;
+                }
+                if let Some(wheels) = &mut self.wheels && let Some(blaze) = &mut self.blaze
+                    && crate::blaze::drones::Flock::can_launch(wheels.car.pos, wheels.car.vel.length(), blaze)
+                {
+                    let roof_h = if wheels.which == crate::wheels::Which::FireEngine { 3.00 } else { 1.85 };
+                    let roof = v3(wheels.car.pos.x, self.land.height(wheels.car.pos.x, wheels.car.pos.z) + roof_h, wheels.car.pos.z) + wheels.car.att.rotate(v3(0.0, 0.0, -0.15));
+                    let heading = wheels.car.att.forward().flat().heading();
+                    if let Some(flock) = &mut blaze.drones {
+                        flock.anchor(roof, heading);
+                    }
+                    if crate::blaze::drones::wants_launch(input, self.device) {
+                        wheels.rest();
+                        match &mut blaze.drones {
+                            Some(flock) => flock.take_control(),
+                            None => {
+                                let mut flock = crate::blaze::drones::Flock::launch(roof, heading);
+                                flock.hints.drop |= self.drone_hints.drop;
+                                flock.hints.heat |= self.drone_hints.heat;
+                                flock.hints.hose |= self.drone_hints.hose;
+                                flock.hints.back |= self.drone_hints.back;
+                                blaze.drones = Some(flock);
+                            }
+                        }
+                        self.cut = true;
+                        return rest;
+                    }
+                }
                 let mut all = self.party;
                 if all[0].is_some() || self.couch.people() == 0 {
                     all[0] = Some(*input);
@@ -3459,6 +3732,8 @@ impl App {
                 let skiing = wheels.winter.is_some();
                 let flying = [0,1].map(|seat| wheels.jet_for(seat).is_some());
                 if let Some(snow)=&mut wheels.winter {self.unsaved |= snow.sync(&mut self.wallets);}
+                wheels.explore.raid_unlocked = self.career.raid_best.is_some();
+                wheels.explore.raid_part_best = self.career.raid_part_best;
                 let orders = wheels.read_all(&all, wide, glass, self.land.as_ref(), dt);
                 // One pilot can return while the other player is still driving or flying.
                 for (seat,was_flying) in flying.into_iter().enumerate() {
@@ -3468,6 +3743,29 @@ impl App {
                 }
                 if skiing && wheels.winter.is_none() { self.couch.handoff(&self.party); }
                 if changed { self.play(Cue::Move); }
+                if let Some(w) = &mut self.wheels
+                    && let Some(part) = w.explore.launch_raid_part.take()
+                    && let Some(stage) = crate::raid::Stage::from_index(part)
+                {
+                    if self.trip_origin.is_none() && self.kart_origin.is_none() { self.drive_save = w.snapshot(); }
+                    self.excursion = self.wheels.take();
+                    self.menu.return_to = self.return_world().map(Wheels::return_label);
+                    self.career.raid_runs = self.career.raid_runs.wrapping_add(1);
+                    self.unsaved = true;
+                    let best = self.career.raid_part_best[part];
+                    let play = HeloPlay::raid_part(
+                        stage,
+                        self.career.raid_runs,
+                        self.settings.easy,
+                        self.career.raid_lessons,
+                        best,
+                        self.settings.helicopter,
+                        self.land.as_ref(),
+                    );
+                    self.play(Cue::Choose);
+                    self.fly_helicopter(play);
+                    return rest;
+                }
                 if let Some(w) = &self.wheels && w.explore.launch_rally {
                     if self.trip_origin.is_none() && self.kart_origin.is_none() { self.drive_save = w.snapshot(); }
                     self.unsaved = true;
@@ -3776,6 +4074,9 @@ impl App {
         if self.race.is_some() {
             return (8, if d == Device::Remote { remote::card(remote::Part::Race) } else { hud::words::controls(d, self.settings.easy) }, Role::All);
         }
+        if self.air_fire.is_some() {
+            return (21, hud::words::in_tandem(d), Role::All);
+        }
         if self.pair.is_some() {
             return (9, if d == Device::Remote { remote::card(remote::Part::Pair) } else { hud::words::controls(d, self.settings.easy) }, Role::All);
         }
@@ -3783,6 +4084,9 @@ impl App {
             if let Some(crew) = &helo.crew {
                 let role = if crew.winch == Some(0) && crew.pilot != Some(0) { Role::Hoist } else { Role::Flying };
                 return (10, hud::words::in_crew(d), role);
+            }
+            if helo.raid.as_ref().is_some_and(|r| r.engaged) {
+                return (21, hud::words::in_raid(d), Role::All);
             }
             return if helo.hands.eased { (20, hud::words::in_tandem(d), Role::All) } else { (11, hud::words::in_helicopter(d), Role::All) };
         }
@@ -4412,6 +4716,8 @@ impl App {
             }
             Choice::Map if self.menu.driving => {
                 if let Some(w) = &mut self.wheels {
+                    w.explore.raid_unlocked = self.career.raid_best.is_some();
+                    w.explore.raid_part_best = self.career.raid_part_best;
                     w.open_map(self.land.as_ref());
                 }
                 self.go(Page::Flying, raw);
@@ -5684,6 +5990,9 @@ impl App {
             race.again(self.land.as_ref());
             return self.fly_race(*race);
         }
+        if self.air_fire.is_some() {
+            return self.fly_hillfire(self.settings.easy);
+        }
         if let Some(back) = self.back.take() {
             return self.back_up(back.again());
         }
@@ -5845,6 +6154,8 @@ impl App {
         // Wherever it begins, and on whichever map, what is known at the wheel is known.
         wheels.lessons = wheels::lessons::Lessons::saved(wheels.lessons.done | self.drive_save.lessons);
         wheels.second_knows |= self.drive_save.second_lessons;
+        wheels.explore.raid_unlocked = self.career.raid_best.is_some();
+        wheels.explore.raid_part_best = self.career.raid_part_best;
         let second = wheels.second_knows;
         if let Some(c) = wheels.companion_mut() { c.lessons = wheels::lessons::Lessons::saved(c.lessons.done | second); }
         self.now = wheels.frame();
@@ -5919,6 +6230,37 @@ impl App {
         let mut race = AirRace::new(self.land.as_ref(), self.career.quickest(Go::AirRace), self.race_ghost.clone());
         race.set_panes(pictures, self.land.as_ref());
         self.fly_race(race);
+    }
+    /// Begin fighting the summer Alaskan hillside fire from the air (helicopter + bucket and scooping aeroplane).
+    pub fn fly_hillfire(&mut self, easy: bool) {
+        use crate::blaze::{Blaze, Site, air::{AirFire, CRAFT_HELO}, hillside};
+        let tuning = if easy { hillside::easy_tuning() } else { guns_render::guns_life::fire::Tuning::default() };
+        let water_land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
+        let blaze = Blaze::begin_with_country(Site::Hillside, 7, &water_land, self.country.as_deref(), hillside::air(), tuning);
+        let mut air = AirFire::new(&water_land, easy, self.air_fire_drop_known);
+        air.meet(std::array::from_fn(|i| i == 0 || self.couch.has(i)));
+        let first = air.panes().first().copied().unwrap_or(CRAFT_HELO);
+        self.craft = Craft::Heron;
+        self.now = air.frame(first);
+        self.helo = None;
+        self.nothing_beside();
+        self.blaze = Some(Box::new(blaze));
+        self.air_fire = Some(Box::new(air));
+        self.first_moment();
+        self.conditions = Conditions::north(self.land.map(), AUGUST_14, 15.5, weather_over(self.land.map()));
+    }
+    pub fn air_fire(&self) -> Option<&crate::blaze::air::AirFire> {
+        self.air_fire.as_deref()
+    }
+    pub fn air_fire_mut(&mut self) -> Option<&mut crate::blaze::air::AirFire> {
+        self.air_fire.as_deref_mut()
+    }
+    /// Launch 1- or 2-player hillside fire directly (for split-screen tests and `guns hillfire`).
+    pub fn start_hillfire_panes(&mut self, panes: usize, easy: bool) {
+        self.fly_hillfire(easy);
+        if let Some(air) = &mut self.air_fire {
+            air.set_panes(panes);
+        }
     }
     /// Match the thaw-slide camera survey without consulting a player's saved trip.
     pub fn start_pass(&mut self, raw: &DeviceInput) -> Result<(), String> {
@@ -6119,6 +6461,11 @@ impl App {
             self.cut = true;
             return;
         }
+        if let Some(air) = &mut self.air_fire {
+            air.change_view(self.chooser);
+            self.cut = true;
+            return;
+        }
         let grounded = self.rally.is_some() || self.tow.is_some() || self.quad.is_some() || self.foot.is_some() || self.wheels.is_some();
         let view = if grounded { &mut self.settings.about } else { &mut self.settings.view };
         *view = if *view == View::Cockpit { View::Chase } else { View::Cockpit };
@@ -6222,6 +6569,7 @@ impl App {
             None if let Some(wheels) = &self.wheels => wheels.rumble(),
             None if let Some(bush) = &self.bush => [bush.rough() as f32 * 0.8, bush.rough() as f32],
             None if let Some(race) = &self.race => race.rumble(0),
+            None if let Some(air) = &self.air_fire => air.rumble(0),
             None if self.is_shared() => self.back.as_ref().and_then(|b| b.bump).map_or([0.0; 2], |t| [(1.0 - 2.0 * t).max(0.0) as f32; 2]),
             None if self.thump > 0.0 => [self.thump.min(1.0) as f32; 2],
             None => {
@@ -6241,6 +6589,7 @@ impl App {
         let rumble = pair.map_or(rumble, |p| p.rumble(0));
         let others = pair.map_or(others, |p| std::array::from_fn(|i| p.rumble(i + 1)));
         let others = self.race.as_ref().filter(|_| flying).map_or(others, |r| std::array::from_fn(|i| r.rumble(i + 1)));
+        let others = self.air_fire.as_ref().filter(|_| flying).map_or(others, |a| std::array::from_fn(|i| a.rumble(i + 1)));
         let mut others = others;
         if flying && let Some(other) = self.rally.as_ref().and_then(|r| r.rival.as_ref()) {
             others[0] = other.rumble();
@@ -6319,6 +6668,10 @@ impl App {
             let inside = race.first().inside;
             return (race.camera(0, self.land.as_ref()), if inside { Seat::Cockpit } else { Seat::Outside });
         }
+        if let Some(air) = &self.air_fire {
+            let first = air.panes().first().copied().unwrap_or(crate::blaze::air::CRAFT_HELO);
+            return air.camera(first, self.land.as_ref());
+        }
         if let Some(back) = &self.back {
             return (back.camera(&self.shown.player), Seat::Outside);
         }
@@ -6333,6 +6686,9 @@ impl App {
         }
         if let Some(foot) = &self.foot {
             return (foot.camera(self.land.as_ref()), Seat::Outside);
+        }
+        if let Some(flock) = self.blaze.as_deref().and_then(|b| b.drones.as_ref()).filter(|f| f.flying) {
+            return (flock.camera(), Seat::Outside);
         }
         if let Some(wheels) = &self.wheels {
             return (wheels.camera(self.land.as_ref()), Seat::Outside);
@@ -6351,8 +6707,24 @@ impl App {
             (Some(helo), _) if helo.crew.is_some() || view == View::Chase => {
                 (helo.chase.camera(&self.shown.player, helo.hands.look, &|at| helo.floor(self.land.as_ref(), at)), Seat::Outside)
             }
-            (Some(helo), _) if helo.front => helo_view::tandem(&self.shown.player, helo.hands.look, true),
-            (Some(helo), _) => helo_view::cockpit(&self.shown.player, helo.hands.look),
+            (Some(helo), _) if helo.front => {
+                let (mut cam, seat) = helo_view::tandem(&self.shown.player, helo.hands.look, true);
+                if let Some(raid) = helo.raid.as_ref().filter(|r| r.engaged) {
+                    let (sp, sr) = raid.camera_shake();
+                    cam.att = cam.att * guns_core::Quat::from_heading_pitch_bank(0.0, sp, sr);
+                    if raid.intent.zoom { cam.fov_y = deg(26.0); }
+                }
+                (cam, seat)
+            }
+            (Some(helo), _) => {
+                let (mut cam, seat) = helo_view::cockpit(&self.shown.player, helo.hands.look);
+                if let Some(raid) = helo.raid.as_ref().filter(|r| r.engaged) {
+                    let (sp, sr) = raid.camera_shake();
+                    cam.att = cam.att * guns_core::Quat::from_heading_pitch_bank(0.0, sp, sr);
+                    if raid.intent.zoom { cam.fov_y = deg(26.0); }
+                }
+                (cam, seat)
+            }
             (None, _) if let Some(pair) = &self.pair => pair.camera(pair.panes()[0], self.shape),
             (None, _) => {
                 let (look, eyes, _) = self.pilot_eyes(view);
@@ -6520,6 +6892,9 @@ impl App {
         if let Some(race) = &self.race {
             return race.panes().len();
         }
+        if let Some(air) = &self.air_fire {
+            return air.panes().len();
+        }
         if self.rally.as_ref().is_some_and(|r| r.rival.is_some()) {
             return 2;
         }
@@ -6558,12 +6933,29 @@ impl App {
             return self.hall_draw(renderer, display, output);
         }
         self.prepare_life();
-        if let Some(helo) = self.tandem_pair() {
-            let panes = guns_render::panes::cut(display,2);
+        if self.tandem_pair().is_some() {
+            let panes = guns_render::panes::cut(display, 2);
             renderer.split(&panes);
             self.dress(renderer);
-            let views = [0,1].map(|i| self.scene_from(helo.tandem_view(&self.shown.player, i)));
-            renderer.draw_panes(&views,output,|_,_| {});
+            let conditions = self.light_now();
+            let (light, weather, seconds) = (conditions.light(), conditions.weather, self.seconds);
+            let (shown, helo, land, life) = (&self.shown, self.helo.as_ref().expect("checked"), self.land.as_ref(), &mut self.life);
+            let views = [0, 1].map(|i| {
+                let (camera, seat) = helo.tandem_view(&shown.player, i);
+                Drawn { camera, seat, light, weather, time: seconds, exposure: 1.0, frame: shown }
+            });
+            let raid = helo.raid.as_ref().filter(|r| r.engaged);
+            renderer.draw_panes(&views, output, |r, i| {
+                let ([_, _, w, h], camera) = (panes[i], views[i].camera);
+                if let Some(life) = life {
+                    r.life.show(life.picture(&Sight::new(camera.eye, camera.att, camera.fov_y, f64::from(w) / f64::from(h.max(1))), shown.time));
+                } else {
+                    r.life.show(&Picture::default());
+                }
+                if let Some(raid) = raid {
+                    r.life.show_also(raid.bodies(), raid.puffs(camera.eye, land));
+                }
+            });
             return;
         }
         if let Some(first) = self.rally.as_deref() && let Some(second) = first.rival.as_deref() {
@@ -6598,6 +6990,41 @@ impl App {
                 let eye_gap = (other.own.wheels.car.pos-camera.eye).length();
                 let opacity = fade * guns_core::math::smoothstep(eye_gap,4.,10.);
                 if opacity > 0. { r.life.show_rival(other.own.wheels.exterior(),opacity as f32); }
+            });
+            return;
+        }
+        if self.air_fire.is_some() && self.blaze.is_some() {
+            if let Some(air) = &mut self.air_fire && let Some(blaze) = &self.blaze && let Some(burnt) = air.take_burnt_update(blaze) {
+                renderer.land.set_burnt(Some(burnt));
+                self.burnt_shown = true;
+            }
+            let panes = guns_render::panes::cut(display, self.panes());
+            renderer.split(&panes);
+            self.dress(renderer);
+            let conditions = self.light_now();
+            let land = self.land.as_ref();
+            let air = self.air_fire.as_deref().expect("checked");
+            let blaze = self.blaze.as_deref().expect("checked");
+            let crafts = air.panes();
+            let frames: Vec<Frame> = crafts.iter().map(|&c| air.frame(c)).collect();
+            let scenes: Vec<Drawn> = crafts
+                .iter()
+                .zip(&frames)
+                .map(|(&c, frame)| {
+                    let (camera, seat) = air.camera(c, land);
+                    Drawn { camera, seat, light: conditions.light(), weather: conditions.weather, time: self.seconds, exposure: 1.0, frame }
+                })
+                .collect();
+            let (life, time) = (&mut self.life, self.shown.time);
+            renderer.draw_panes(&scenes, output, |r, i| {
+                let ([_, _, w, h], camera) = (panes[i], scenes[i].camera);
+                if let Some(life) = life {
+                    r.life.show(life.picture(&Sight::new(camera.eye, camera.att, camera.fov_y, f64::from(w) / f64::from(h.max(1))), time));
+                } else {
+                    r.life.show(&Picture::default());
+                }
+                r.life.show_also(air.bodies(crafts[i], blaze, land), air.puffs(camera.eye, land));
+                r.life.show_fire(&blaze.fire, &blaze.spray, camera.eye, |e, n| land.height(e, n));
             });
             return;
         }
@@ -6672,6 +7099,8 @@ impl App {
             let road_water = renderer.life.road_water;
             renderer.draw_panes(&scenes, output, |r, i| {
                 r.jets.set_cab(None);
+                r.jets.clear_car_bodies();
+                r.life.set_textured_trucks(Vec::new());
                 r.land.season = local[i].season(season);
                 let mut rain = 0.0;
                 if wheels.is_open_world() {
@@ -6691,6 +7120,10 @@ impl App {
                 r.jets.set_cab(cab);
                 let (mut bodies, partner) = wheels.split_cars_cab(i, camera.eye, cab.is_some());
                 bodies.extend(wheels.corridor_bodies(camera.eye, land));
+                if r.jets.has_car_body() {
+                    let poses = wheels.car_body_poses(i, i == 0 && wheels.is_walking(), rain, snow);
+                    show_trucks(&mut r.jets, &mut r.life, poses, &bodies, snow, wheels.time);
+                }
                 r.life.cutaway=i==0 && wheels.cutaway();
                 r.life.vessel_wake(wheels.wake());
                 r.life.vessel_wake(wheels.barge_wake());
@@ -6701,6 +7134,8 @@ impl App {
                 wheels.road_view(&mut r.life, i, camera, local[i]);
             });
             renderer.jets.set_cab(None);
+            renderer.jets.clear_car_bodies();
+            renderer.life.set_textured_trucks(Vec::new());
             renderer.land.season = season;
             renderer.life.road_water = road_water;
             return;
@@ -6728,10 +7163,18 @@ impl App {
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {
         if self.menu.page == Page::Flying && let Some(helo) = self.tandem_pair() {
             let mut o = Overlay::new(display);
-            let panes = guns_render::panes::cut((o.width as u32, HEIGHT as u32),2);
-            for (i,pane) in panes.into_iter().enumerate() {
-                let (camera,_) = helo.tandem_view(&self.shown.player,i);
-                helo_view::helmet_in(&mut o,&self.shown.player,&camera,pane.map(|v| v as f32));
+            let panes = guns_render::panes::cut((o.width as u32, HEIGHT as u32), 2);
+            for (i, pane) in panes.into_iter().enumerate() {
+                let (camera, seat) = helo.tandem_view(&self.shown.player, i);
+                let inside = matches!(seat, guns_render::Seat::Cockpit);
+                let rect = pane.map(|v| v as f32);
+                let mark = o.mark();
+                helo_view::helmet_in(&mut o, &self.shown.player, &camera, rect);
+                o.shade_since(mark, [0.02, 0.08, 0.04, 0.72]);
+                if let Some(raid) = helo.raid.as_ref().filter(|r| r.engaged) {
+                    let dev = self.party[i].map_or(self.device, |d| Device::from_u32(d.device));
+                    crate::raid::page::draw_in(&mut o, raid, &self.shown.player, &camera, rect, dev, inside, i != helo.pilot, true);
+                }
             }
             return o;
         }
@@ -6806,10 +7249,14 @@ impl App {
                 .filter(|_| !self.fight.is_over()),
                 bush: self.bush.as_deref().map(|bush| (bush, bush::page::View { camera: &camera, land: self.land.as_ref(), glass: self.glass, inside: bush.inside(), coach: self.settings.help })),
                 race: self.race.as_deref().map(|race| (race, race::page::View { camera: &camera, land: self.land.as_ref(), glass: self.glass })),
+                air_fire: self.air_fire.as_deref().and_then(|air| {
+                    Some((air, self.blaze.as_deref()?, crate::blaze::air::page::View { feet: !self.settings.comfort.metric, glass: self.glass }))
+                }),
                 back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, sofa: &self.sofa, time: self.seconds, floor: self.shown.player.pos.y - back::body::STANDS })),
                 nordo: self.nordo.as_deref(),
                 tow: self.tow.as_deref().map(|t| (t, tow::page::View { camera: &camera, glass: self.glass, sofa: &self.sofa, time: self.seconds, land: self.land.as_ref() })),
                 quad: self.quad.as_deref().map(|q| (q, quad::page::View { camera: &camera, glass: self.glass })),
+                fire_drones: self.blaze.as_deref().and_then(|b| b.drones.as_ref().filter(|f| f.flying).map(|f| (f, crate::blaze::drones::page::View { glass: self.glass, burning: crate::blaze::journey::still_burning(b) }))),
                 rally: self.rally.as_deref().map(|r| (r, self.glass)),
                 foot: self.foot.as_deref().map(|f| (f, foot::page::View { camera: &camera, glass: self.glass, floor: self.land.height(f.ahead()[0], f.ahead()[1]) })),
                 wheels: self.wheels.as_deref().map(|w| (w, wheels::page::View { land: self.land.as_ref(), glass: self.glass, sofa: &self.sofa, time: self.seconds })),
@@ -6855,11 +7302,24 @@ impl App {
         if let (Page::Front, Some(f)) = (self.menu.page, &self.front) {
             front::draw(&mut o, f, self.glass, self.device);
         }
-        if self.menu.page == Page::Flying && !self.wheels.as_deref().is_some_and(Wheels::is_open_world) {
+        let thermal = self.thermal_preview
+            || self.blaze.as_deref().and_then(|b| b.drones.as_ref()).is_some_and(|f| f.flying && f.thermal);
+        if self.thermal_preview && !self.blaze.as_deref().and_then(|b| b.drones.as_ref()).is_some_and(|f| f.flying) {
+            let mut clean = guns_render::overlay::Overlay::new(display);
+            let mid = [0.5 * clean.width, 0.5 * HEIGHT];
+            for (w, c) in [(4.0, [0.02, 0.02, 0.03, 0.65]), (2.0, [0.96, 0.97, 0.98, 0.88])] {
+                clean.line([mid[0] - 13.0, mid[1]], [mid[0] - 4.0, mid[1]], w, c);
+                clean.line([mid[0] + 4.0, mid[1]], [mid[0] + 13.0, mid[1]], w, c);
+                clean.line([mid[0], mid[1] - 13.0], [mid[0], mid[1] - 4.0], w, c);
+                clean.line([mid[0], mid[1] + 4.0], [mid[0], mid[1] + 13.0], w, c);
+            }
+            return clean;
+        }
+        if self.menu.page == Page::Flying && !thermal && !self.wheels.as_deref().is_some_and(Wheels::is_open_world) {
             let driving = self.wheels.is_some() || self.rally.is_some();
             radio::page::draw(&mut o, &self.radio, self.glass, self.device, self.settings.captions, driving);
         }
-        if self.device == Device::Remote && (self.menu.page != Page::Flying || !self.fight.phase.combat_view()) {
+        if self.device == Device::Remote && !thermal && (self.menu.page != Page::Flying || !self.fight.phase.combat_view()) {
             o.where_clear(|o| remote_art::turn(o, self.settings.comfort.ring, self.held));
         }
         o
@@ -6897,6 +7357,8 @@ impl App {
             "tow"
         } else if self.race.is_some() {
             "race"
+        } else if self.air_fire.is_some() {
+            "hillfire"
         } else if self.in_space() {
             #[cfg(not(target_arch = "wasm32"))]
             let gold = self.space().is_some_and(|s| s.is_gold_run());

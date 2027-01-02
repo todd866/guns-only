@@ -3,6 +3,10 @@
 // 2 near the eye, 1 out to 9 km, 0 beyond. Each tier leaves out what would be too small to see, and
 // its own detail has faded away by the distance at which the next takes over (patches.rs).
 override TIER: i32 = 2;
+// Leaves out what only some places have: the tide and its ice, glaciers, mountains' snow and rock, ski runs, landing bars,
+// a trail and a car park. Code that never runs still takes its share of the card's registers, and a tenth of a street's
+// time. Only for patches that hold none of it: see `plain` in patches.rs.
+override PLAIN: bool = false;
 // Which country it is: see north.wgsl.
 override NORTHERN: bool = false;
 
@@ -191,7 +195,8 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
       let tuft = rounds(vec2f(place.y, -place.x) / 19.0 + 0.3);
       let streak = soft(vec2f(place.x * 0.6 + place.y * 0.8, place.y * 0.6 - place.x * 0.8) / 57.0);
       let rough = soft(vec2f(place.y * 0.9 + place.x * 0.44, place.x * 0.9 - place.y * 0.44) / 21.0);
-      let furrow = half(sin(across * (6.2832 / 3.4))) * farmed * between(1.4, 0.5, wide) * near;
+      // Gone before they are five dots apart: closer together they make a net of dots.
+      let furrow = half(sin(across * (6.2832 / 3.4))) * farmed * between(0.68, 0.34, wide) * near;
       albedo *= mix(1.0, 0.72 + 0.50 * streak.g, near * between(3.0, 0.8, wide));
       albedo *= mix(1.0, 0.66 + 0.48 * rough.r + 0.16 * tussock.r * mid_scale, grain)
         * mix(1.0, 0.76 + 0.42 * tuft.r, grain * between(0.5, 0.15, wide) * mid_scale);
@@ -434,7 +439,7 @@ fn ski_lot(p: vec2f, wide: f32, snow: vec3f) -> vec3f {
     if (PACIFIC) { there.r *= 0.70; }
     shade = 1.0 - there.r * inside * (1.0 - canopy_share * 0.6 * smoothstep(120.0, 500.0, away));
   }
-  if (NORTHERN && all(abs(place+vec2f(44120.,19540.))<vec2f(175.,181.)) && wide<3.) {
+  if (!PLAIN && NORTHERN && all(abs(place+vec2f(44120.,19540.))<vec2f(175.,181.)) && wide<3.) {
     let q = trail_offset(place);
     let trail = bluff_track(place,wide,albedo,q);
     let fade = 1.-smoothstep(0.6,3.,wide);
@@ -442,7 +447,7 @@ fn ski_lot(p: vec2f, wide: f32, snow: vec3f) -> vec3f {
     dirt_bump += q/max(length(q),0.01)*trail.a*fade;
   }
   let lot = place-vec2f(2054.,-39128.);
-  if (NORTHERN && all(abs(lot+vec2f(0.,15.))<vec2f(25.,31.)) && wide<1.6) {
+  if (!PLAIN && NORTHERN && all(abs(lot+vec2f(0.,15.))<vec2f(25.,31.)) && wide<1.6) {
     albedo = ski_lot(lot,wide,albedo);
   }
   albedo = mix(albedo, paved.rgb, paved.a);
@@ -510,7 +515,7 @@ fn ski_lot(p: vec2f, wide: f32, snow: vec3f) -> vec3f {
     let scum = 0.55 * f32(made.scum) * (sun * lit * max(frame.sun.y, 0.0) + sky_light(vec3f(0.0, 1.0, 0.0)));
     color = mix(color, scum + body * (1.0 - glancing) + sky * glancing * mix(0.55, 1.0, o.sky) + sun * lit * glint, water);
   }
-  color += albedo * headlamps(in.p);
+  color += albedo * (headlamps(in.p) + brake_spill(in.p));
   color = misty(color, in.p, place, in.height, o, sun, lit);
   return vec4f(through_air(color, in.p), 1.0);
 }

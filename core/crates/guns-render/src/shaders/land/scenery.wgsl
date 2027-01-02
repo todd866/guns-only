@@ -46,13 +46,17 @@ const YUCCA = 14u;
 const FROND = 15u;
 const PALM_BARK = 16u;
 const IMPOSTOR = 25u;
+// Keep in step with broadleaf.rs.
+const LEAF_TWIG = 26u;
+const LEAF_IMPOSTOR = 27u;
+const LEAF_BARK = 28u;
 
 // Where each square of trees and group of buildings lies from the eye.
 @group(1) @binding(12) var<uniform> origins: array<vec4f, 1024>;
-// Baked bough and 8-view distant tree atlases (tools/workshop/trees/).
-@group(1) @binding(15) var tree_color: texture_2d<f32>;
-@group(1) @binding(16) var tree_detail: texture_2d<f32>;
-@group(1) @binding(17) var tree_snow: texture_2d<f32>;
+// Baked conifer (layer 0) and broadleaf (layer 1) twig/bough & impostor atlases (tools/workshop/trees/).
+@group(1) @binding(15) var tree_color: texture_2d_array<f32>;
+@group(1) @binding(16) var tree_detail: texture_2d_array<f32>;
+@group(1) @binding(17) var tree_snow: texture_2d_array<f32>;
 
 // Keep in step with plants.rs, and BAND with crowd.rs.
 const DENSE = 0.3;
@@ -113,7 +117,7 @@ const BAND = 0.15;
   let away = length(foot);
   let ends = select(land.trees.z, land.trees.y, away <= land.trees.y);
   var changed = saturate((away / ends - 1.0 + BAND) / BAND);
-  if (CUT_LEAVES && made_of != BOUGH && made_of != IMPOSTOR) {
+  if (CUT_LEAVES && made_of != BOUGH && made_of != IMPOSTOR && made_of != LEAF_TWIG && made_of != LEAF_IMPOSTOR && made_of != LEAF_BARK) {
     // Close the gaps before the earlier of the two cutoffs. Measure to
     // the same foot as the CPU so even the nearest projecting tip agrees.
     let cutoff = min(LEAFY, land.trees.y * (1.0 - BAND));
@@ -133,7 +137,7 @@ const BAND = 0.15;
   }
   // Bare in winter: see `gold` in plants.rs.
   if (winter_at(place_of(foot)) > 0.0 && made_of == LEAVES && max(tint.r, max(tint.g, tint.b)) < 0.01) { return V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec4f(0.0), vec4f(0.0), 0u, 0.0, vec2f(0.0), 0u); }
-  let leafy = made_of == LEAVES || made_of == BOUGH || made_of == CORE || made_of == IMPOSTOR;
+  let leafy = made_of == LEAVES || made_of == BOUGH || made_of == CORE || made_of == IMPOSTOR || made_of == LEAF_TWIG || made_of == LEAF_IMPOSTOR;
   let height = foot.y + frame.eye.y + corner.y * size;
   foot.y -= fallen(foot.xz);
   let turned = vec3f(corner.x * turn.y + corner.z * turn.x, corner.y, corner.z * turn.y - corner.x * turn.x);
@@ -158,7 +162,7 @@ const BAND = 0.15;
   if (made_of == LODGE_GLASS) {
     own = vec3f((color.r*255.-128.)/32.,color.g*255.,0.);
   }
-  if (made_of >= LODGE_GLASS && made_of != IMPOSTOR) {
+  if (made_of >= LODGE_GLASS && made_of != IMPOSTOR && made_of != LEAF_TWIG && made_of != LEAF_IMPOSTOR && made_of != LEAF_BARK) {
     surface = vec2f(dot(corner.xz,vec2f(normal.z,-normal.x)),corner.y);
   }
   if (PACIFIC && made_of == REDWOOD) {
@@ -184,10 +188,21 @@ const BAND = 0.15;
     // The pictures are of needles in deep shade, which suits a wood under snow and frost. Without them a spruce sends
     // back about as much light as `NEEDLES` in plants.rs says.
     if (!PACIFIC) { own *= mix(vec3f(4.2, 3.2, 7.0), vec3f(1.0), winter_at(place_of(foot))); }
+  } else if (made_of == LEAF_TWIG || made_of == LEAF_IMPOSTOR) {
+    // Broadleaf sheets carry only unlit lightness & masks; the planted stand tint supplies the seasonal colour.
+    own = tint.rgb * tint.rgb;
+  } else if (made_of == LEAF_BARK) {
+    // Broadleaf bark carries its own grey-brown / white-birch palette in the fragment shader, independent of leaf tint.
+    own = vec3f(1.0);
+    // Multiply arc-length UV by instance scale so bark furrow pitch stays constant in world metres.
+    surface = vec2f(color_.g, color_.b * size);
   } else if (leafy || (PACIFIC && made_of == FROND)) {
     // Leaves store only how light each one is; the tree brings the colour.
     own = own.r * 4.0 * tint.rgb * tint.rgb;
   }
+  // Charred standing trunks pass a tiny non-zero charcoal tint (normal bare/dead trees pass 0).
+  let char_mark = max(tint.r, max(tint.g, tint.b));
+  if (!leafy && char_mark > 0.004 && char_mark < 0.045) { own *= vec3f(0.04, 0.036, 0.034); }
   if (PACIFIC && (made_of == BOUGH || made_of == CORE || made_of == IMPOSTOR)) { own *= vec3f(1.25, 1.45, 1.15); }
   // Ground-contact ambient occlusion at the bottom of trunks, roots and low bush skirts so they settle into the soil.
   if (code != 127u) {
@@ -195,6 +210,8 @@ const BAND = 0.15;
     if (leafy) {
       color.a *= mix(0.42, 1.0, smoothstep(0.0, 0.72, up_m));
       own *= mix(0.70, 1.0, smoothstep(0.0, 0.42, up_m));
+    } else if (made_of == LEAF_BARK) {
+      color.a *= mix(0.58, 1.0, smoothstep(0.0, 0.95, up_m));
     } else {
       color.a *= mix(0.32, 1.0, smoothstep(0.0, 1.4, up_m));
       own *= mix(0.65, 1.0, smoothstep(0.0, 0.55, up_m));
@@ -204,19 +221,21 @@ const BAND = 0.15;
   // Pack per-tree snow/colour seed in high bits so neighbouring trees shed snow differently.
   let seed = u32((turn.x + 1.0) * 127.0) & 255u;
   let packed = u32(color_.r * 255.0 + 0.5);
-  let which = select(packed, packed | (seed << 8u), made_of == BOUGH || made_of == IMPOSTOR);
+  let is_baked = made_of == BOUGH || made_of == IMPOSTOR || made_of == LEAF_TWIG || made_of == LEAF_IMPOSTOR || made_of == LEAF_BARK;
+  let which = select(packed, packed | (seed << 8u), is_baked);
   return V(frame.view_proj * vec4f(p, 1.0), p, n, vec4f(own, color.a), vec4f(open_sun_light(p) * lit, lit), made_of, changed, surface, which);
 }
 
 struct Twig {
   // Effective coverage (bare needles or bridging snow), snow fraction, baked AO, translucency,
-  // base linear albedo, and world-space perturbed normal.
+  // base linear albedo, world-space perturbed normal, and whole-crown sun-side factor (1.0 for conifers).
   cover: f32,
   snow: f32,
   ao: f32,
   trans: f32,
   albedo: vec3f,
   normal: vec3f,
+  crown_lit: f32,
 }
 
 // Sample one of the six Blender-baked spruce boughs and its 3D snow cushion.
@@ -231,9 +250,9 @@ fn sample_bough(in: V) -> Twig {
   let gx = clamp(dpdx(in.bough) * vec2f(0.25, -0.25), vec2f(-0.015), vec2f(0.015));
   let gy = clamp(dpdy(in.bough) * vec2f(0.25, -0.25), vec2f(-0.015), vec2f(0.015));
 
-  let c_tex = textureSampleGrad(tree_color, spread, uv, gx, gy);
-  let d_tex = textureSampleGrad(tree_detail, spread, uv, gx, gy);
-  let s_tex = textureSampleGrad(tree_snow, spread, uv, gx, gy);
+  let c_tex = textureSampleGrad(tree_color, spread, uv, 0u, gx, gy);
+  let d_tex = textureSampleGrad(tree_detail, spread, uv, 0u, gx, gy);
+  let s_tex = textureSampleGrad(tree_snow, spread, uv, 0u, gx, gy);
 
   let v = normalize(in.p);
   let crown_n = normalize(in.n);
@@ -287,7 +306,7 @@ fn sample_bough(in: V) -> Twig {
   }
   let cover = max(c_tex.a, snow_mask * 0.96) * edge_soft;
   let ao = mix(0.36, 1.0, d_tex.b) * mix(1.0, 0.65, under);
-  return Twig(cover, snow_mask, ao, d_tex.a, albedo, n);
+  return Twig(cover, snow_mask, ao, d_tex.a, albedo, n, 1.0);
 }
 
 // Sample one of the eight azimuth views of a distant white or black spruce impostor.
@@ -312,9 +331,9 @@ fn sample_impostor(in: V) -> Twig {
   // woods never bleed across adjacent rows or vanish into tiny merged mips.
   let gx = clamp(dpdx(in.bough) * vec2f(select(0.125, -0.125, use_back), -0.25), vec2f(-0.015), vec2f(0.015));
   let gy = clamp(dpdy(in.bough) * vec2f(select(0.125, -0.125, use_back), -0.25), vec2f(-0.015), vec2f(0.015));
-  let c_tex = textureSampleGrad(tree_color, spread, uv, gx, gy);
-  let d_tex = textureSampleGrad(tree_detail, spread, uv, gx, gy);
-  let s_tex = textureSampleGrad(tree_snow, spread, uv, gx, gy);
+  let c_tex = textureSampleGrad(tree_color, spread, uv, 0u, gx, gy);
+  let d_tex = textureSampleGrad(tree_detail, spread, uv, 0u, gx, gy);
+  let s_tex = textureSampleGrad(tree_snow, spread, uv, 0u, gx, gy);
 
   // Fade out cards viewed nearly edge-on so crossed quads never leave a dark vertical seam.
   let edge_fade = smoothstep(0.07, 0.28, abs(facing));
@@ -337,7 +356,273 @@ fn sample_impostor(in: V) -> Twig {
   let albedo = c_tex.rgb * in.color.rgb;
   let cover = max(c_tex.a, snow_mask * 0.90) * edge_fade;
   let ao = mix(0.46, 1.0, d_tex.b);
-  return Twig(cover, snow_mask, ao, d_tex.a, albedo, n);
+  return Twig(cover, snow_mask, ao, d_tex.a, albedo, n, 1.0);
+}
+
+// Compute within-crown autumn/summer leaf colour, woody twig colour, and winter bare/rime state for a broadleaf sample.
+fn shade_broadleaf_attrs(
+  base_tint: vec3f,
+  luma_sqrt: f32,
+  wood_mask: f32,
+  turn_bias: f32,
+  full_cov: f32,
+  w_tex: vec4f,
+  n: vec3f,
+  crown_lit: f32,
+  winter: f32,
+  tree_var: f32,
+  turn_zone: f32,
+  card_warm: f32,
+  marcescent: bool,
+  pale_bark: bool,
+  ao_in: f32,
+  trans_in: f32,
+) -> Twig {
+  let luma = luma_sqrt * luma_sqrt;
+  let autumn = land.season.y;
+  // Within one crown, top/outer cards and per-card variation differ slightly in lightness and how far they have turned,
+  // while keeping green left in the shaded interior and preserving each stand's own hue!
+  let sun_side = saturate(dot(n, frame.sun.xyz) * 0.5 + 0.5);
+  let further = saturate(0.36 * turn_zone + 0.36 * turn_bias + 0.16 * sun_side + (card_warm - 0.5) * 0.22);
+  let is_green = smoothstep(0.014, -0.010, base_tint.r - base_tint.g);
+  let is_russet = smoothstep(0.055, 0.095, base_tint.r - base_tint.g);
+  // Shaded inside retains subtle olive-green undertone; outer turned tips move toward straw/dull yellow (or muted rust).
+  let inner_col = mix(base_tint * vec3f(0.68, 0.80, 0.78), vec3f(0.032, 0.052, 0.025), 0.22 * (1.0 - is_russet));
+  let tip_target = mix(
+    mix(base_tint * vec3f(1.16, 1.13, 0.90), vec3f(0.118, 0.112, 0.038), is_green * 0.28),
+    base_tint * vec3f(1.18, 0.98, 0.84),
+    is_russet * 0.45,
+  );
+  let autumn_col = mix(inner_col, tip_target, further);
+  // Real June summer leaves: darker, greyer, bluer — NEVER neon yellow-green (sunlit glow comes only from translucency!).
+  let summer_col = mix(
+    base_tint * vec3f(0.64, 0.76, 0.88),
+    base_tint * vec3f(0.95, 1.05, 0.96),
+    further,
+  );
+  let leaf_col = mix(summer_col, autumn_col, autumn);
+
+  // Strong leaf-to-leaf bright/dark contrast (speckling of individual leaves) + subtle per-card lightness difference.
+  let card_mul = mix(0.91, 1.09, card_warm);
+  let leaf_spec = (0.28 + 1.48 * luma) * card_mul;
+  // Woody twigs match our grey-brown (or pale white birch) bark strips.
+  let bark_col = select(vec3f(0.135, 0.114, 0.094), vec3f(0.44, 0.42, 0.39), pale_bark);
+  var albedo = mix(leaf_col * leaf_spec, bark_col * (0.48 + 0.82 * luma), smoothstep(0.25, 0.75, wood_mask));
+  var cover = full_cov;
+  var snow_mask = 0.0;
+  var trans = trans_in * (1.0 - smoothstep(0.25, 0.75, wood_mask));
+  var ao = ao_in;
+
+  if (winter > 0.02) {
+    let leaf_drop = saturate((winter - select(0.06, 0.22, marcescent)) * 2.2);
+    let sparse_cov = mix(full_cov, w_tex.g, saturate(leaf_drop * 1.6));
+    let bare_cov = mix(sparse_cov, w_tex.r, saturate((leaf_drop - select(0.28, 0.62, marcescent)) * 1.8));
+    let twig_haze = select(vec3f(0.140, 0.122, 0.126), vec3f(0.24, 0.22, 0.21), pale_bark);
+    let dry_leaf = vec3f(0.112, 0.072, 0.036) * (0.60 + 0.75 * luma);
+    let is_twig = smoothstep(0.15, 0.55, w_tex.r / max(bare_cov, 0.05));
+    let bare_col = mix(dry_leaf, twig_haze * (0.78 + 0.50 * tree_var), is_twig);
+    albedo = mix(albedo, bare_col, leaf_drop);
+
+    let frost_load = saturate((winter - 0.20) * 1.55 * (0.78 + 0.44 * tree_var));
+    let rime_keep = smoothstep(0.76 - frost_load * 0.90, 0.96 - frost_load * 0.52, w_tex.a);
+    snow_mask = saturate(w_tex.b * frost_load * rime_keep * 1.25);
+    cover = max(bare_cov, snow_mask * 0.92);
+    trans *= (1.0 - leaf_drop * 0.90);
+    ao = mix(ao, max(ao, 0.72), leaf_drop * 0.55);
+  }
+  return Twig(cover, snow_mask, ao, trans, albedo, n, crown_lit);
+}
+
+// Sample one of the six Blender-baked broadleaf twigs (4 side + 2 from above) from Layer 1.
+fn sample_leaf_twig(in: V) -> Twig {
+  let tile = in.which & 7u;
+  let turn_zone = f32((in.which >> 3u) & 3u) / 3.0;
+  let marcescent = ((in.which >> 5u) & 1u) != 0u;
+  let pale_bark = ((in.which >> 6u) & 1u) != 0u;
+  let card_warm = f32((in.which >> 7u) & 1u);
+  let tree_var = f32((in.which >> 8u) & 255u) / 255.0;
+
+  let col = f32(tile & 3u);
+  let row = f32((tile >> 2u) & 1u);
+  let buv = clamp(in.bough, vec2f(0.015), vec2f(0.985));
+  let uv = vec2f((col + buv.x) * 0.25, (row + (1.0 - buv.y)) * 0.25);
+  let gx = clamp(dpdx(in.bough) * vec2f(0.25, -0.25), vec2f(-0.015), vec2f(0.015));
+  let gy = clamp(dpdy(in.bough) * vec2f(0.25, -0.25), vec2f(-0.015), vec2f(0.015));
+
+  let c_tex = textureSampleGrad(tree_color, spread, uv, 1u, gx, gy);
+  let d_tex = textureSampleGrad(tree_detail, spread, uv, 1u, gx, gy);
+  let w_tex = textureSampleGrad(tree_snow, spread, uv, 1u, gx, gy);
+
+  let v = normalize(in.p);
+  let crown_n = normalize(in.n);
+  let dp1 = dpdx(in.p);
+  let dp2 = dpdy(in.p);
+  let duv1 = dpdx(in.bough);
+  let duv2 = dpdy(in.bough);
+  var geom_n = cross(dp1, dp2);
+  let gl = length(geom_n);
+  geom_n = select(crown_n, geom_n / max(gl, 1e-6), gl > 1e-6);
+  if (dot(geom_n, crown_n) < 0.0) { geom_n = -geom_n; }
+
+  // Softly fade grazing cards so oblique cards never draw sharp streaks or winter brown bars.
+  let edge_soft = smoothstep(0.09, 0.26, abs(dot(geom_n, v)));
+
+  let t_raw = dp1 * duv2.y - dp2 * duv1.y;
+  let b_raw = dp2 * duv1.x - dp1 * duv2.x;
+  let t_len = length(t_raw);
+  let b_len = length(b_raw);
+  let tang = select(normalize(cross(vec3f(0.0, 1.0, 0.0), crown_n) + vec3f(1e-4, 0.0, 0.0)), t_raw / max(t_len, 1e-6), t_len > 1e-5);
+  let bitang = select(cross(crown_n, tang), b_raw / max(b_len, 1e-6), b_len > 1e-5);
+
+  let dnx = d_tex.r * 2.0 - 1.0;
+  let dny = d_tex.g * 2.0 - 1.0;
+  let dnz = sqrt(max(0.0, 1.0 - dnx * dnx - dny * dny));
+  let twig_n = normalize(tang * dnx + bitang * dny + geom_n * dnz);
+  // Broad lit-vs-shaded crown shape comes from crown_n (passed via crown_lit), while individual leaves
+  // carry strong 3D normal variation so thousands of sunlit and shaded flecks sparkle across the crown!
+  let crown_lit = smoothstep(-0.38, 0.56, dot(crown_n, frame.sun.xyz));
+  let n = normalize(mix(crown_n, twig_n, 0.52));
+
+  let winter = winter_at(place_of(in.p));
+  let ao = mix(0.32, 1.0, d_tex.b);
+  var res = shade_broadleaf_attrs(
+    in.color.rgb, c_tex.r, c_tex.g, c_tex.b, c_tex.a, w_tex, n, crown_lit,
+    winter, tree_var, turn_zone, card_warm, marcescent, pale_bark, ao, d_tex.a,
+  );
+  res.cover *= edge_soft;
+  return res;
+}
+
+// Sample one of the 8 side views or overhead views of a distant broadleaf tree (Layer 1).
+fn sample_leaf_impostor(in: V) -> Twig {
+  let species = in.which & 3u;
+  let view_idx = (in.which >> 2u) & 7u;
+  let overhead = ((in.which >> 5u) & 1u) != 0u;
+  let marcescent = ((in.which >> 6u) & 1u) != 0u;
+  let pale_bark = ((in.which >> 7u) & 1u) != 0u;
+  let tree_var = f32((in.which >> 8u) & 255u) / 255.0;
+
+  let v = normalize(in.p);
+  let card_n = normalize(in.n);
+  let facing = dot(card_n, -v);
+  let use_back = !overhead && (facing < 0.0);
+  let view_k = select(view_idx, (view_idx + 4u) & 7u, use_back);
+  let u = clamp(select(in.bough.x, 1.0 - in.bough.x, use_back), 0.025, 0.975);
+  let iv = clamp(in.bough.y, 0.025, 0.975);
+
+  let side_col = f32(view_k);
+  let side_row = f32(4u + species);
+  // Birch (species=2) and bush (species=3) always use overhead view 0 because (5,3) and (7,3) store bark strips!
+  let top_v = select(view_idx & 1u, 0u, species >= 2u);
+  let top_col = f32(4u + (species & 1u) * 2u + top_v);
+  let top_row = f32(2u + (species >> 1u));
+  let cell_col = select(side_col, top_col, overhead);
+  let cell_row = select(side_row, top_row, overhead);
+
+  let uv = vec2f((cell_col + u) * 0.125, (cell_row + (1.0 - iv)) * 0.125);
+  let gx = clamp(dpdx(in.bough) * vec2f(select(0.125, -0.125, use_back), -0.125), vec2f(-0.014), vec2f(0.014));
+  let gy = clamp(dpdy(in.bough) * vec2f(select(0.125, -0.125, use_back), -0.125), vec2f(-0.014), vec2f(0.014));
+
+  let c_tex = textureSampleGrad(tree_color, spread, uv, 1u, gx, gy);
+  let d_tex = textureSampleGrad(tree_detail, spread, uv, 1u, gx, gy);
+  let w_tex = textureSampleGrad(tree_snow, spread, uv, 1u, gx, gy);
+
+  let edge_fade = select(
+    smoothstep(0.12, 0.34, abs(facing)),
+    smoothstep(0.08, 0.30, abs(facing)),
+    overhead,
+  );
+
+  let n_face = select(card_n, -card_n, use_back);
+  let side_right = normalize(vec3f(n_face.z, 0.0, -n_face.x) + vec3f(1e-5, 0.0, 0.0));
+  let card_right = select(side_right, normalize(cross(vec3f(0.0, 0.0, 1.0), n_face) + vec3f(1e-4, 0.0, 0.0)), overhead);
+  let card_up = select(vec3f(0.0, 1.0, 0.0), normalize(cross(n_face, card_right)), overhead);
+
+  let nx = d_tex.r * 2.0 - 1.0;
+  let ny = d_tex.g * 2.0 - 1.0;
+  let nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
+  let n = normalize(card_right * nx + card_up * ny + n_face * nz);
+  let crown_lit = smoothstep(-0.35, 0.58, dot(n, frame.sun.xyz));
+
+  let winter = winter_at(place_of(in.p));
+  let turn_zone = select(saturate(iv * 1.1), 0.85, overhead);
+  let ao = mix(0.36, 1.0, d_tex.b);
+  var res = shade_broadleaf_attrs(
+    in.color.rgb, c_tex.r, c_tex.g, c_tex.b, c_tex.a, w_tex, n, crown_lit,
+    winter, tree_var, turn_zone, 0.5, marcescent, pale_bark, ao, d_tex.a,
+  );
+  res.cover *= edge_fade;
+  return res;
+}
+
+// Sample seamless furrowed (cell 5,3) or white paper birch (cell 7,3) bark from Layer 1.
+fn sample_leaf_bark(in: V) -> Twig {
+  let is_birch = (in.which & 1u) != 0u;
+  let base_dark = f32((in.which >> 1u) & 15u) / 15.0;
+  let is_oak = ((in.which >> 5u) & 1u) != 0u;
+  let scale_band = (in.which >> 6u) & 3u;
+  let tree_var = f32((in.which >> 8u) & 255u) / 255.0;
+
+  let u_reps = select(select(2.0, 1.0, scale_band >= 1u), select(1.4, 1.0, scale_band >= 1u), is_birch);
+  let v_scale = select(select(9.2, 13.5, scale_band >= 1u), select(8.5, 11.5, scale_band >= 1u), is_birch);
+  let u_cont = in.bough.x * u_reps + tree_var * 2.0;
+  let v_cont = in.bough.y * v_scale + tree_var * 3.1;
+
+  // Inner 224/256 = 0.875 period with 16 px wrap border on all 4 sides -> seam-free hardware bilinear & mipping!
+  let cell_col = select(5.0, 7.0, is_birch);
+  let cell_row = 3.0;
+  let lu = 0.0625 + fract(u_cont) * 0.875;
+  let lv = 0.0625 + fract(v_cont) * 0.875;
+  let uv = vec2f((cell_col + lu) * 0.125, (cell_row + (1.0 - lv)) * 0.125);
+  let gscale = 0.875 * 0.125;
+  let gx = clamp(dpdx(vec2f(u_cont, -v_cont)) * gscale, vec2f(-0.011), vec2f(0.011));
+  let gy = clamp(dpdy(vec2f(u_cont, -v_cont)) * gscale, vec2f(-0.011), vec2f(0.011));
+
+  let c_tex = textureSampleGrad(tree_color, spread, uv, 1u, gx, gy);
+  let d_tex = textureSampleGrad(tree_detail, spread, uv, 1u, gx, gy);
+  let w_tex = textureSampleGrad(tree_snow, spread, uv, 1u, gx, gy);
+
+  let base_n = normalize(in.n);
+  let tang = normalize(vec3f(base_n.z, 0.0, -base_n.x) + vec3f(1e-4, 0.0, 0.0));
+  let bitang = normalize(cross(base_n, tang));
+  let dnx = d_tex.r * 2.0 - 1.0;
+  let dny = d_tex.g * 2.0 - 1.0;
+  let relief = select(0.95, 0.65, is_birch);
+  let bark_n = normalize(base_n + tang * (dnx * relief) + bitang * (dny * relief * 0.8));
+
+  let luma = c_tex.r * c_tex.r;
+  let furrow = c_tex.g;
+  let patch_v = c_tex.b;
+
+  // Smoothly interpolated height along the main trunk (metres) so the dark fissured birch base feathers
+  // organically into white papery bark instead of snapping flat per triangle!
+  let trunk_m = in.bough.y * 22.0;
+  let foot_grad = select(0.0, 1.0 - smoothstep(0.15, select(1.4, 2.9, is_birch), trunk_m), scale_band == 0u);
+  let foot_dark = max(foot_grad, base_dark * 0.25);
+
+  var albedo: vec3f;
+  if (is_birch) {
+    // Crisp chalk-white papery birch bark with dark horizontal lenticel dashes & rough bands,
+    // feathering organically into dark fissured charcoal-brown bark at the trunk foot.
+    let paper = mix(vec3f(0.66, 0.64, 0.59), vec3f(0.54, 0.47, 0.39), patch_v * 0.36);
+    let band = vec3f(0.068, 0.058, 0.052);
+    albedo = mix(paper, band, furrow) * (0.38 + 0.74 * luma);
+    let foot = vec3f(0.082, 0.072, 0.064) * (0.58 + 0.58 * luma);
+    let foot_mix = smoothstep(0.18, 0.85, foot_dark + (furrow * 0.36 + patch_v * 0.28 - 0.24));
+    albedo = mix(albedo, foot, foot_mix);
+  } else {
+    // Deeply furrowed grey-brown cottonwood & oak bark: rich weathered grey-brown ridges and dark shadow crevices.
+    let ridge = select(vec3f(0.172, 0.148, 0.122), vec3f(0.136, 0.112, 0.090), is_oak)
+      * mix(vec3f(0.90, 0.93, 0.96), vec3f(1.08, 1.02, 0.94), patch_v);
+    let fissure = vec3f(0.036, 0.030, 0.024);
+    albedo = mix(ridge, fissure, furrow) * (0.42 + 0.86 * luma) * (1.0 - 0.24 * foot_dark);
+  }
+
+  let winter = winter_at(place_of(in.p));
+  let limb_frost = select(0.75, 1.0, scale_band >= 1u);
+  let snow_mask = winter * saturate(w_tex.b * smoothstep(0.05, 0.72, bark_n.y + 0.34) * limb_frost);
+  let ao = mix(0.32, 1.0, d_tex.b);
+  return Twig(1.0, snow_mask, ao, 0.0, albedo, bark_n, 1.0);
 }
 
 // The front layer carries the guests. Pendant lamps hang farther back.
@@ -457,22 +742,45 @@ fn lit_scenery(in: V, twig: Twig, pixel: f32) -> vec4f {
     albedo *= (0.51 + 0.81*groove) * (0.63 + 0.76*coarse.r);
     albedo *= mix(vec3f(0.84,0.96,1.08),vec3f(1.16,1.02,0.88),coarse.g);
     color = shown(albedo,n,v,sun,0.0,in.color.a) + albedo*sky_light(vec3f(0.,1.,0.))*0.24*in.color.a;
-  } else if (CUTOUT && (in.made_of == BOUGH || in.made_of == IMPOSTOR)) {
+  } else if (CUTOUT && in.made_of == LEAF_BARK) {
     n = twig.normal;
-    // A cold wood is never black: there is frost on every needle, and light goes from bough to bough and comes up off
-    // the snow into the side that is turned from the sun. (judgement: a shaded spruce is about a third as light as a lit one)
+    albedo = mix(twig.albedo, SNOW * 0.94, twig.snow * 0.90);
+    let ao_use = mix(twig.ao, max(twig.ao, 0.85), twig.snow);
+    let bark_sky = in.color.a * mix(0.48, 1.0, ao_use);
+    let bark_sun = mix(0.32, 1.0, in.color.a) * mix(0.42, 1.0, ao_use);
+    color = shown(albedo, n, v, sun * bark_sun, 0.0, bark_sky) + albedo * sky_light(vec3f(0.0, 1.0, 0.0)) * 0.14 * bark_sky;
+  } else if (CUTOUT && (in.made_of == BOUGH || in.made_of == IMPOSTOR || in.made_of == LEAF_TWIG || in.made_of == LEAF_IMPOSTOR)) {
+    n = twig.normal;
+    let is_broadleaf = in.made_of == LEAF_TWIG || in.made_of == LEAF_IMPOSTOR;
     let cold = winter_at(place);
-    let needles = mix(twig.albedo, vec3f(0.30, 0.34, 0.36), 0.10 * cold);
-    albedo = mix(needles, SNOW * 0.95, twig.snow * 0.96);
-    // Avoid double-crushing direct sunlight with baked bough AO; lift snow pillows so winter cushions gleam against dark needles.
+    let foliage = select(
+      mix(twig.albedo, vec3f(0.30, 0.34, 0.36), 0.10 * cold),
+      twig.albedo,
+      is_broadleaf,
+    );
+    albedo = mix(foliage, SNOW * 0.95, twig.snow * 0.94);
     let ao_use = mix(twig.ao, max(twig.ao, 0.84), twig.snow);
-    let sky_open = in.color.a * mix(0.46, 1.0, ao_use);
-    let sun_open = mix(0.42, 1.0, saturate(in.color.a * 0.65 + ao_use * 0.55));
-    // Warm green light coming through thin outer needle edges against the sun.
-    let forward_sun = pow(max(dot(v, frame.sun.xyz), 0.0), 3.6) * 0.68 + max(-dot(n, frame.sun.xyz), 0.0) * 0.32;
-    let backlit = twig.albedo * vec3f(1.45, 1.35, 0.42) * sun * forward_sun * twig.trans * (1.0 - twig.snow * 0.85) * in.color.a * 0.88;
-    let within = needles * sky_light(vec3f(0.0, 1.0, 0.0)) * (0.35 + 0.45 * cold) * (1.0 - twig.snow) * in.color.a;
-    color = shown(albedo, n, v, sun * sun_open, 0.36, sky_open) + backlit + within;
+    if (is_broadleaf) {
+      // Whole-crown volumetric depth & height darkening: deepest inside and underneath the crown,
+      // bright sunlit flecks on the outer sunlit shell, cool sky-lit dull shade when turned away from the sun.
+      let depth = smoothstep(0.05, 0.95, in.color.a);
+      let sky_open = mix(0.22, 1.0, depth) * mix(0.42, 1.0, ao_use);
+      let sun_open = mix(0.10, 1.0, depth * mix(0.38, 1.0, ao_use)) * mix(0.24, 1.0, twig.crown_lit);
+      // Leaves between the eye and the sun glow warmly (and summer June leaves shift warmer ONLY where sunlit through);
+      // leaves turned away from the sun receive no artificial backlight and go naturally dull.
+      let between_eye_sun = pow(saturate(dot(v, frame.sun.xyz)), 2.8);
+      let back_tint = mix(vec3f(1.38, 1.68, 0.40), vec3f(1.62, 1.34, 0.42), land.season.y);
+      let backlit = foliage * back_tint * sun * between_eye_sun * twig.trans * (1.0 - twig.snow * 0.85) * smoothstep(0.18, 0.94, in.color.a) * 1.50;
+      let within = albedo * sky_light(vec3f(0.0, 1.0, 0.0)) * (0.26 + 0.38 * cold) * sky_open;
+      color = shown(albedo, n, v, sun * sun_open, 0.38, sky_open) + backlit + within;
+    } else {
+      let sky_open = in.color.a * mix(0.46, 1.0, ao_use);
+      let sun_open = mix(0.42, 1.0, saturate(in.color.a * 0.65 + ao_use * 0.55));
+      let forward_sun = pow(max(dot(v, frame.sun.xyz), 0.0), 3.4) * 0.72 + max(-dot(n, frame.sun.xyz), 0.0) * 0.28;
+      let backlit = foliage * vec3f(1.45, 1.35, 0.42) * sun * forward_sun * twig.trans * (1.0 - twig.snow * 0.85) * in.color.a * 0.88;
+      let within = albedo * sky_light(vec3f(0.0, 1.0, 0.0)) * (0.35 + 0.45 * cold) * in.color.a;
+      color = shown(albedo, n, v, sun * sun_open, 0.36, sky_open) + backlit + within;
+    }
   } else if (CUTOUT && in.made_of == CORE) {
     // The small boughs near the trunk, seen between the others in the shade.
     let cold = winter_at(place);
@@ -506,7 +814,7 @@ fn lit_scenery(in: V, twig: Twig, pixel: f32) -> vec4f {
       color += sky_mirror(reflect(v, n), sharp) * glancing * in.color.a + sun * pow(h, 2.0 / (sharp * sharp)) * glancing;
     }
   }
-  if (PACIFIC && (in.made_of == BOUGH || in.made_of == CORE || in.made_of == LEAVES || in.made_of == IMPOSTOR)) {
+  if (PACIFIC && (in.made_of == BOUGH || in.made_of == CORE || in.made_of == LEAVES || in.made_of == IMPOSTOR || in.made_of == LEAF_TWIG || in.made_of == LEAF_IMPOSTOR)) {
     let light = sky_light(vec3f(0.0, 1.0, 0.0));
     color += albedo * light * (0.75 + 0.5 * in.color.a);
   }
@@ -519,7 +827,10 @@ fn lit_scenery(in: V, twig: Twig, pixel: f32) -> vec4f {
 fn eval_twig(in: V) -> Twig {
   if (CUTOUT && in.made_of == BOUGH) { return sample_bough(in); }
   if (CUTOUT && in.made_of == IMPOSTOR) { return sample_impostor(in); }
-  return Twig(1.0, 0.0, 1.0, 0.0, vec3f(0.0), vec3f(0.0, 1.0, 0.0));
+  if (CUTOUT && in.made_of == LEAF_TWIG) { return sample_leaf_twig(in); }
+  if (CUTOUT && in.made_of == LEAF_IMPOSTOR) { return sample_leaf_impostor(in); }
+  if (CUTOUT && in.made_of == LEAF_BARK) { return sample_leaf_bark(in); }
+  return Twig(1.0, 0.0, 1.0, 0.0, vec3f(0.0), vec3f(0.0, 1.0, 0.0), 1.0);
 }
 
 fn seen(in: V, pixel: f32) -> vec4f {
@@ -577,9 +888,9 @@ override A2C: bool = false;
     if (cov < select(0.45, 0.06, A2C)) { discard; }
     return vec4f(color.rgb, select(1.0, cov, A2C));
   }
-  if (CUTOUT && (in.made_of == BOUGH || in.made_of == IMPOSTOR)) {
+  if (CUTOUT && (in.made_of == BOUGH || in.made_of == IMPOSTOR || in.made_of == LEAF_TWIG || in.made_of == LEAF_IMPOSTOR)) {
     let twig = eval_twig(in);
-    let thin = select(1.0, mix(0.62, 1.0, smoothstep(1.5, 5.5, away)), in.made_of == BOUGH);
+    let thin = select(1.0, mix(0.62, 1.0, smoothstep(1.5, 5.5, away)), in.made_of == BOUGH || in.made_of == LEAF_TWIG);
     let raw_cov = twig.cover * thin;
     if (raw_cov < select(0.42, 0.11, A2C)) { discard; }
     let cov = saturate((raw_cov - 0.11) / 0.84);
@@ -625,7 +936,8 @@ struct Some {
 @fragment fn fs_changing(in: V) -> Some {
   let pixel = max(max(length(dpdx(in.p)),length(dpdy(in.p))),0.01);
   let twig = eval_twig(in);
-  let cov = select(1.0, saturate((twig.cover - 0.11) / 0.84), in.made_of == BOUGH || in.made_of == IMPOSTOR);
+  let is_cut = in.made_of == BOUGH || in.made_of == IMPOSTOR || in.made_of == LEAF_TWIG || in.made_of == LEAF_IMPOSTOR;
+  let cov = select(1.0, saturate((twig.cover - 0.11) / 0.84), is_cut);
   let start = fract(52.9829189 * fract(dot(in.clip.xy, vec2f(0.06711056, 0.00583715))));
   let cov_start = fract(start + 0.37 * f32(in.which & 7u));
   var mask = 0u;

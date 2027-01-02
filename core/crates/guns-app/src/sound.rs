@@ -265,6 +265,12 @@ impl Sound {
         self.heard.wear(Wearing::Headset);
     }
 
+    /// A low thump using the existing touchdown impact cue (for derby knocks and umbrella pops).
+    pub fn thump(&mut self, firmness: f32) {
+        self.heard.firmness = firmness.clamp(0.2, 2.0);
+        self.play(Cue::Touchdown);
+    }
+
     /// In or behind something with four wheels.
     pub fn listen_drive(&mut self, seconds: f64, wheels: &crate::wheels::Wheels, playing: bool, settings: &Settings) {
         if let Some(snow)=&wheels.winter {
@@ -280,6 +286,7 @@ impl Sound {
         let own=if wheels.whiteout(0) {0.}else{sled(wheels.which,&wheels.car)};
         let other=wheels.companion().map_or(0.,|c|if wheels.whiteout(1) {0.}else{sled(c.which,&c.car)});
         let (cut,thanks)=wheels.plough_sound();
+        let (fire_siren, fire_bell, fire_water, fire_roar) = wheels.fire_sound();
         let loaded=|value:f64| {
             let base=value as f32;
             if cut>0. && wheels.which==crate::wheels::Which::Plough {
@@ -294,16 +301,22 @@ impl Sound {
             rolling: wheels.car.vel.length() as f32,
             alive: 1.0,
             stopped: 1.0,
-            snow_crowd: if (0..wheels.panes()).any(|i| wheels.strip_time(i).is_some()) { 0.75 } else { 0. },
+            snow_crowd: if (0..wheels.panes()).any(|i| wheels.strip_time(i).is_some()) { 0.75 } else { wheels.derby_crowd_cheer() },
             nearby_hit_l,nearby_hit_r,
             snow_sled: own.max(other),
-            revs: if own>0. || wheels.whiteout(0) {0.} else {wheels.motor.revs as f32},
-            work: loaded(wheels.motor.work),
-            diesel: if matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Plough) { 1.0 } else { 0.0 },
+            whirr: wheels.derby_whirr(),
+            uneven: if wheels.derby_whirr() > 0.05 { 0.25 } else { 0.0 },
+            revs: if own>0. || wheels.whiteout(0) {0.} else {wheels.motor.revs as f32 * wheels.derby_loudness()},
+            work: loaded(wheels.motor.work) * wheels.derby_loudness(),
+            diesel: if matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Plough | crate::wheels::Which::FireEngine) { 1.0 } else { 0.0 },
             shut: if wheels.inside && !matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Buggy | crate::wheels::Which::Flux | crate::wheels::Which::Odyssey | crate::wheels::Which::Kart) { 1.0 } else { 0.0 },
             skid: (wheels.car.wheels.iter().map(|w| w.slips).fold(0.0, f64::max) - 1.6).clamp(0.0, 5.0) as f32 / 5.0,
             loose: wheels.loose.iter().sum::<f64>() as f32 * 0.25,
             horn: if wheels.hoots { 1.0 } else if thanks { 0.46 } else { wheels.hooted.map_or(0.0, |far| (8.0 / far.max(8.0)) as f32 * 0.7) },
+            fire_siren,
+            fire_bell,
+            fire_water,
+            fire_roar,
             motor_load: loaded(wheels.motor.load),
             motor_gear: wheels.motor.gear() as f32,
             motor_kind: match wheels.which {
@@ -405,6 +418,58 @@ impl Sound {
             ..Default::default()
         };
         self.heard.wear(if ear.is_some() { Wearing::Nothing } else { Wearing::Headset });
+    }
+
+    /// Sound for aerial firefighting: either the helicopter's rotor and turbine or the scooping aeroplane's
+    /// twin turboprops and hull-on-water growl.
+    pub fn listen_air_fire(&mut self, seconds: f64, air: &crate::blaze::air::AirFire, ear: Option<V3>, playing: bool, settings: &Settings) {
+        let craft = air.panes().first().copied().unwrap_or(crate::blaze::air::CRAFT_HELO);
+        if craft == crate::blaze::air::CRAFT_HELO {
+            let h = &air.helo.helo;
+            let outside = air.helo.view != crate::blaze::air::HeloView::Cockpit;
+            self.heard = Heard {
+                clock: (seconds % 4_096.0) as f32,
+                playing: if playing { 1.0 } else { 0.0 },
+                volume: settings.gain(),
+                outside: if outside { 1.0 } else { 0.0 },
+                ahead: ear.map_or(0.0, |e| (e - h.pos).unit_or(V3::UP).dot(h.att.forward()) as f32),
+                q: (0.5 * h.air().density * h.velocity_in_air.length_sq()) as f32,
+                alive: if h.broken.is_none() { 1.0 } else { 0.0 },
+                craft: 1.0,
+                rotor: h.rotor_speed() as f32,
+                torque: h.torque() as f32,
+                winch: if air.helo.bucket.dumping { 0.6 } else { 0.0 },
+                near: self.heard.near,
+                counts: self.heard.counts,
+                firmness: self.heard.firmness,
+                ..Default::default()
+            };
+            self.heard.wear(if outside { Wearing::Nothing } else { Wearing::Headset });
+        } else {
+            let s = &air.scooper.scooper;
+            // There is no seat in it: it is always heard from outside.
+            let outside = true;
+            self.heard = Heard {
+                clock: (seconds % 4_096.0) as f32,
+                playing: if playing { 1.0 } else { 0.0 },
+                volume: settings.gain(),
+                outside: if outside { 1.0 } else { 0.0 },
+                ahead: ear.map_or(0.0, |e| (e - s.pos).unit_or(V3::UP).dot(s.att.forward()) as f32),
+                q: (0.5 * s.air().density * s.velocity_in_air.length_sq()) as f32,
+                // Hull planing on water + intake scoops create a deep growl on the step.
+                rolling: if s.on_step { (s.tas() * (0.6 + 0.6 * s.spray)) as f32 } else { 0.0 },
+                alive: if s.broken.is_none() { 1.0 } else { 0.0 },
+                craft: 2.0,
+                rotor: (s.spin / 127.0).clamp(0.0, 1.3) as f32,
+                torque: s.throttle as f32,
+                stall: (0.5 * (s.stalled[0] + s.stalled[1])) as f32,
+                near: self.heard.near,
+                counts: self.heard.counts,
+                firmness: self.heard.firmness,
+                ..Default::default()
+            };
+            self.heard.wear(if outside { Wearing::Nothing } else { Wearing::Headset });
+        }
     }
 
     /// The racing Cub's engine, propeller and air rush, using the existing propeller synth.

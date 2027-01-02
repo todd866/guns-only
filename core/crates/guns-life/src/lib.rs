@@ -34,6 +34,6 @@ pub use asks::{Ask, Home};
 pub use country::{Country, Cover};
 pub use folk::Temper;
 pub use life::{Happening, Life, What};
-pub use picture::{Body, Picture, Puff, Shape, Sight, Wake};
+pub use picture::{Body, Picture, Puff, Shape, Sight, TrafficMotion, Wake};
 pub use sky::Sky;
 pub use townsfolk::spectator;

@@ -3,7 +3,7 @@
 
 @group(1) @binding(14) var<uniform> squares: array<vec4f, 1024>;
 
-const HOUSE = 0u; const BARN = 5u; const TRAILER = 7u;
+const HOUSE = 0u; const BLOCK = 1u; const BARN = 5u; const TRAILER = 7u; const SHOP_BOARDED = 49u;
 // Lines along the roof and from one side of it to the other, less one. Keep in step with roofs.rs.
 const ALONG = 11u; const ACROSS = 12u;
 
@@ -75,9 +75,11 @@ fn line(k: u32, last: u32, half: f32) -> f32 {
     }
     case BARN: { rise = min(half.y * 0.75, tall * 0.5); }
     case TRAILER: { rise = 0.35; }
+    case BLOCK, SHOP_BOARDED: { rise = 0.0; }
     default: {}
   }
-  let over = select(0.0, 0.45, bkind == HOUSE || bkind == BARN);
+  let flat_shop = bkind == BLOCK || bkind == SHOP_BOARDED;
+  let over = select(select(0.0, 0.14, flat_shop), 0.45, bkind == HOUSE || bkind == BARN);
   // Trim the garage snow overhang to 0 on the end that meets the main house wall.
   let over_neg = select(over, 0.0, kind.y >= 128u && kind.y < 160u);
   let over_pos = select(over, 0.0, kind.y >= 160u && kind.y < 192u);

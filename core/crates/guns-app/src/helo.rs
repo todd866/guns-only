@@ -500,6 +500,7 @@ impl HeloFlight {
             snow_in: smoothstep(self.front, 1.0, 9.0) as f32,
             sas: self.steadying().1,
             hoist_armed: self.pickup.is_some() || !self.winch.stowed(),
+            flash: 0.0,
         }
     }
 }

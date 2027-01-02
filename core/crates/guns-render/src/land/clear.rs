@@ -130,6 +130,20 @@ impl Clear {
         for b in guns_world::bars::BARS.iter().filter(|_| *map == guns_world::maps::ALASKA) {
             c.strip(b.point(-100.0, 0.0), b.point(b.length + 100.0, 0.0), 30.0);
         }
+        if *map == guns_world::maps::ALASKA {
+            let derby_center = guns_world::derby::SITE.world([4.0, 60.0]);
+            if (derby_center[0] - middle[0]).abs() < SQUARE * 0.5 + 170.0
+                && (derby_center[1] - middle[1]).abs() < SQUARE * 0.5 + 170.0
+            {
+                let (samples, _, _) = guns_world::derby::loop_samples(guns_world::derby::SITE);
+                let m = samples.len();
+                for i in 0..m {
+                    c.strip(samples[i].at, samples[(i + 1) % m].at, samples[i].half_width + 0.6);
+                }
+                let (df, dt, dh) = guns_world::derby::driveway(guns_world::derby::SITE);
+                c.strip(df, dt, dh + 0.6);
+            }
+        }
         for p in map.pads {
             c.mark([p.at.x, p.at.z], p.radius + 12.0, |q| (q[0] - p.at.x).hypot(q[1] - p.at.z) < p.radius + 12.0);
         }

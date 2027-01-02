@@ -1,0 +1,58 @@
+# High-roof commercial delivery van — original proportions, no real maker shape or badge.
+# All dimensions in millimetres, car-floor axes (+X right, +Y up, +Z forward, Y = 0 tyre contact,
+# Z = 0 midpoint between front and rear axles).
+
+[meta]
+name = "van"
+kind = "van"
+description = "High-roof commercial delivery van with sliding door and twin rear barn doors (5.68 m x 2.02 m x 2.42 m)"
+plate_slot = 4
+length_mm = 5680
+width_mm = 2020
+height_mm = 2420
+wheelbase_mm = 3600
+front_overhang_mm = 960
+rear_overhang_mm = 1120
+track_mm = 1720
+tyre_radius_mm = 365
+tyre_width_mm = 235
+rim_radius_mm = 210
+rim_spokes = 5
+
+[body]
+rocker_y_mm = 300
+waist_y_mm = 1220
+shoulder_y_mm = 1110
+roof_edge_y_mm = 2295
+roof_crown_y_mm = 2420
+hood_front_y_mm = 980
+hood_rear_y_mm = 1240
+trunk_y_mm = 1220
+nose_z_mm = 2760
+hood_rear_z_mm = 2020
+windscreen_top_z_mm = 1320
+roof_rear_z_mm = -2820
+trunk_front_z_mm = -2890
+tail_z_mm = -2920
+# Short steep nose, closed high-roof cargo body, right sliding door, twin rear barn doors with windows
+windscreen_lean_deg = 38
+rear_glass_lean_deg = 4
+tumblehome_mm = 125
+barrel_mm = 22
+shoulder_bevel_mm = 50
+arch_clearance_mm = 68
+arch_flare_mm = 24
+cladding_y_mm = 510
+panel_van = true
+door_seams_z_mm = [-920, 480, 1780]
+handle_y_mm = 1040
+handle_z_mm = [-780, 640]
+bumper_style = "rugged"
+grille_style = "van"
+exhaust_x_mm = 560
+exhaust_y_mm = 285
+driver_x_mm = -460
+driver_y_mm = 980
+driver_z_mm = 1120
+snow_roof_mm = 160
+snow_hood_mm = 100

@@ -19,6 +19,7 @@ use crate::pod::Pod;
 use crate::radio::Radio;
 use crate::reflection::Reflect;
 use crate::room::Room;
+use crate::siren::FireSound;
 use crate::strike::Strikes;
 use crate::tone::Tones;
 
@@ -160,6 +161,7 @@ pub struct Synth {
     many: Many,
     anthem: Anthem,
     motor: Motor,
+    fire: FireSound,
     dial: Dial,
     quad: Quad,
     pod: Pod,
@@ -228,6 +230,7 @@ impl Synth {
             many: Many::new(rate),
             anthem: Anthem::new(rate),
             motor: Motor::new(rate),
+            fire: FireSound::new(rate),
             dial: Dial::new(rate),
             quad: Quad::new(rate),
             pod: Pod::new(),
@@ -498,6 +501,9 @@ impl Synth {
         }
         if !self.motor.is_silent(h) {
             mix_all(&mut world, &self.motor.play(h, &hiss, rate));
+        }
+        if !self.fire.is_silent(h) {
+            mix_all(&mut world, &self.fire.play(h, &hiss, rate));
         }
         if let Some(set) = self.dial.play(h.dial, h.shut, rate) {
             mix_all(&mut world, &[set; 2]);

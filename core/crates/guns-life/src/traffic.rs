@@ -4,7 +4,7 @@ use crate::chance::{between, chance, hash, pick, wander};
 use crate::country::Country;
 use crate::dust::{self, Plume};
 use crate::fields::{self, Cell, Field};
-use crate::picture::{Body, Moment, Picture, Shape, Wake};
+use crate::picture::{Body, Moment, Picture, Shape, TrafficMotion, Wake};
 use crate::route::{Manner, Route, Spot, Surface, evenly, length};
 use crate::trips::Train;
 use guns_core::{Quat, V3};
@@ -23,6 +23,10 @@ pub struct Vehicle {
     pub stood: f64,
     /// The driver is slowing or holding the car behind an obstruction.
     pub braking: bool,
+    /// Smoothed suspension nose-dip under braking, radians (`+` nose down).
+    pub dip: f32,
+    /// How far pulled over onto the right shoulder for an emergency siren (0..1).
+    pub pulled_over: f64,
 }
 
 /// Somebody in the way of others: how long he has stood, and places along him from front to back.
@@ -91,7 +95,7 @@ impl Vehicle {
             Shape::FloatPlane => one(&[[0.70, 0.16, 0.02], [0.70, 0.69, 0.64], [0.55, 0.40, 0.03]]),
             _ => one(&PAINTS),
         };
-        Vehicle { shape, tint, ahead, seed, pace: 1.0, stood: 0.0, braking: false, tows: (shape == Shape::Tractor && pick(seed, 0, 2) < 0.6).then_some(Shape::Trailer) }
+        Vehicle { shape, tint, ahead, seed, pace: 1.0, stood: 0.0, braking: false, dip: 0.0, pulled_over: 0.0, tows: (shape == Shape::Tractor && pick(seed, 0, 2) < 0.6).then_some(Shape::Trailer) }
     }
 }
 
@@ -153,13 +157,26 @@ impl Road {
     /// Whoever comes up behind somebody who drives about brakes, waits, and hoots. The one behind him waits too. Returns the
     /// nearest that is hooting now, metres. `held` are those who stand or go slowly already, on any road.
     pub fn give_way(&mut self, to: &[V3], held: &[Held], time: f64, dt: f64) -> Option<f64> {
-        self.yield_to(to,held,&[],time,dt)
+        self.yield_to(to, &[], held, &[], time, dt)
     }
 
-    pub(crate) fn yield_to(&mut self, to: &[V3], held: &[Held], traffic: &[Approach], time: f64, dt: f64) -> Option<f64> {
+    /// Same as [`Road::give_way`], with emergency siren positions that pull traffic onto the shoulder from 180 m.
+    pub fn give_way_siren(&mut self, to: &[V3], sirens: &[V3], held: &[Held], time: f64, dt: f64) -> Option<f64> {
+        self.yield_to(to, sirens, held, &[], time, dt)
+    }
+
+    pub(crate) fn yield_to(&mut self, to: &[V3], sirens: &[V3], held: &[Held], traffic: &[Approach], time: f64, dt: f64) -> Option<f64> {
         const SEES: f64 = 90.0;
+        const SIREN_SEES: f64 = 180.0;
         let mut loudest: Option<f64> = None;
-        if self.train.is_some() || self.route.narrow.is_empty() && to.iter().all(|to| (self.route.centre - *to).length() > self.route.reach + SEES) && self.vehicles.iter().all(|v| v.pace == 1.0) {
+        let any_pulled = self.vehicles.iter().any(|v| v.pulled_over > 0.0);
+        if self.train.is_some()
+            || self.route.narrow.is_empty()
+                && to.iter().all(|to| (self.route.centre - *to).length() > self.route.reach + SEES)
+                && sirens.iter().all(|s| (self.route.centre - *s).length() > self.route.reach + SIREN_SEES)
+                && self.vehicles.iter().all(|v| v.pace == 1.0)
+                && !any_pulled
+        {
             return None;
         }
         let spots: Vec<Spot> = self.vehicles.iter().map(|v| self.route.at_time(time + v.ahead)).collect();
@@ -181,6 +198,17 @@ impl Road {
                 }
             }
             let mut near = f64::MAX;
+            let mut yielding_siren = false;
+            for s in sirens {
+                let d = *s - here.at;
+                let dist = d.flat().length();
+                let aside = d.reject(way).flat().length();
+                // Traffic pulls over and stops much further ahead (180 m) when a siren approaches on its road.
+                if dist < SIREN_SEES && aside < 14.0 {
+                    yielding_siren = true;
+                    free = free.min(0.0);
+                }
+            }
             for to in to {
                 let d = *to - here.at;
                 let (ahead, aside) = (d.dot(way), d.reject(way).flat().length());
@@ -204,15 +232,26 @@ impl Road {
             let now = speed * v.pace;
             // As fast as it could still stop from.
             let may = (2.0 * 3.5 * (free - 1.5).max(0.0)).sqrt();
-            let want = (may / speed.max(0.5)).min(1.0);
+            let want = if yielding_siren { 0.0 } else { (may / speed.max(0.5)).min(1.0) };
             let change = if want < v.pace { 7.0 } else { 1.8 } * dt / speed.max(2.0);
-            v.braking = want < v.pace || (want == 0.0 && speed > 1.0);
-            v.pace = if want < v.pace { (v.pace - change).max(want) } else { (v.pace + change).min(want) };
+            let slowing = want < v.pace;
+            v.braking = slowing || (want == 0.0 && speed > 1.0) || yielding_siren;
+            let target_dip = if slowing && now > 0.4 { 0.032_f32 } else { 0.0_f32 };
+            let alpha = (dt * 6.5).min(1.0) as f32;
+            v.dip += (target_dip - v.dip) * alpha;
+            v.pace = if slowing { (v.pace - change).max(want) } else { (v.pace + change).min(want) };
+            let target_pull = if yielding_siren { 1.0 } else { 0.0 };
+            let pull_rate = if yielding_siren { 0.75 } else { 0.45 } * dt;
+            v.pulled_over = if target_pull > v.pulled_over {
+                (v.pulled_over + pull_rate).min(target_pull)
+            } else {
+                (v.pulled_over - pull_rate).max(target_pull)
+            };
             v.ahead -= (1.0 - v.pace) * dt;
             v.stood = if now < 0.5 && speed > 1.0 { v.stood + dt } else if v.pace > 0.5 { 0.0 } else { v.stood };
             let own = 1.5 * pick(v.seed, 0, 21);
             let waited = v.stood - PATIENCE - own;
-            if waited > 0.0 && waited % AGAIN < HOOT && free < 12.0 {
+            if !yielding_siren && waited > 0.0 && waited % AGAIN < HOOT && free < 12.0 {
                 loudest = Some(loudest.map_or(near, |l: f64| l.min(near)));
             }
         }
@@ -263,19 +302,63 @@ impl Road {
             let near = away < 700.0;
             let scale = self.route.presence(here.along) as f32;
             let (base, _) = build(v.shape);
-            let (at, turn, back) = on_wheels(&self.route, &here, base, near, land, v.seed);
+            let (mut at, turn, back) = on_wheels(&self.route, &here, base, near, land, v.seed);
+            if v.pulled_over > 0.0 {
+                at += turn.right() * (2.35 * v.pulled_over);
+            }
             // Not everyone has put their lamps on yet.
             let lit = if v.shape.has_lamps() && pick(v.seed, 0, 3) as f32 <= lamps { 1.0 } else { 0.0 };
             let flies = v.shape == Shape::FloatPlane && here.at.y - land.height(here.at.x, here.at.z) > 0.6;
+            let road_vehicle = matches!(v.shape, Shape::Car | Shape::Pickup | Shape::Lorry | Shape::Bus);
+            let tyre_r = match v.shape {
+                Shape::Car => 0.33,
+                Shape::Pickup => 0.385,
+                Shape::Lorry => 0.365,
+                Shape::Bus => 0.50,
+                _ => 0.33,
+            };
             // Distance along the route keeps spokes in phase through speed
             // changes and when another camera starts watching the car.
-            let roll = if v.shape == Shape::Car { (here.along / 0.33).rem_euclid(std::f64::consts::TAU) as f32 } else { 0.0 };
-            let driver = f32::from(u8::from(v.shape == Shape::Car));
-            let stop = if flies { 1.0 } else if v.braking && v.shape == Shape::Car { -1.0 } else { 0.0 };
+            let roll = if road_vehicle { (here.along / tyre_r).rem_euclid(std::f64::consts::TAU) as f32 } else { 0.0 };
+            let driver = f32::from(u8::from(road_vehicle));
+            let stop = if flies { 1.0 } else if v.braking && road_vehicle { -1.0 } else { 0.0 };
             let body = Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [roll, driver, stop, lit], vel: here.vel * v.pace };
             if !visible {
                 out.reflected.push(body);
                 continue;
+            }
+            if road_vehicle && near {
+                let wrap_pi = |mut a: f64| {
+                    a %= core::f64::consts::TAU;
+                    if a > core::f64::consts::PI { a -= core::f64::consts::TAU; }
+                    if a < -core::f64::consts::PI { a += core::f64::consts::TAU; }
+                    a
+                };
+                let h_now = here.vel.heading();
+                let h_fwd = self.route.at_distance(here.along + 2.8).vel.heading();
+                let h_back = self.route.at_distance(here.along - 2.8).vel.heading();
+                let curv = wrap_pi(h_fwd - h_back) / 5.6;
+                let steer = guns_core::math::atan2(base * curv, 1.0).clamp(-0.52, 0.52) as f32;
+                let ahead_near = self.route.at_distance(here.along + 16.0);
+                let ahead_far = self.route.at_distance(here.along + 38.0);
+                let d_near = wrap_pi(ahead_near.vel.heading() - h_now);
+                let d_far = wrap_pi(ahead_far.vel.heading() - h_now);
+                let turn_ahead = if d_near.abs() > d_far.abs() { d_near } else { d_far };
+                let indicator = if turn_ahead.abs() > 0.36 { turn_ahead.signum() as f32 } else { 0.0 };
+                let speed_now = (here.vel * v.pace).length();
+                let speed_ahead = self.route.at_distance(here.along + 6.5).vel.length();
+                let corner_brake = speed_now > 3.5 && speed_ahead < speed_now - 1.4;
+                let pitch_dip = v.dip.max(if corner_brake { 0.020 } else { 0.0 });
+                let body_index = out.bodies.len();
+                out.traffic_motion.push(TrafficMotion {
+                    body_index,
+                    seed: v.seed,
+                    along: here.along,
+                    steer,
+                    pitch_dip,
+                    indicator,
+                    braking: v.braking || corner_brake,
+                });
             }
             out.add(body);
             if self.route.surface == Surface::Water {
@@ -487,5 +570,44 @@ mod tests {
         let moving=picture(&road,time+dt);
         assert_eq!(moving.pose[2],0.);
         assert!(moving.vel.length()>0.);
+    }
+
+    #[test]
+    fn traffic_motion_steers_signals_turns_and_dips_under_braking() {
+        // L-shaped route with a sharp 90-degree right turn at z = 250 m.
+        let route = Route::there_and_back(&[[0.0, 0.0], [0.0, 250.0], [250.0, 250.0]], &Manner::road(Surface::Paved, 14.0), &Prairie);
+        let mut road = Road { route: Arc::new(route), vehicles: vec![Vehicle::new(Shape::Pickup, 0.0, 42)], train: None };
+        let capture = |road: &Road, time: f64| {
+            let mut out = Picture::roomy();
+            let at = road.route.at_time(time).at;
+            let sight = Sight::all_round(at);
+            road.show(0, &Moment { time, sight: &sight, land: &Prairie, lamps: 0.0 }, &mut out, &mut Vec::new());
+            assert_eq!(out.traffic_motion.len(), 1);
+            out.traffic_motion[0]
+        };
+        // Approaching the 90-degree right turn (~25 m before corner): right indicator lights up!
+        let mut saw_indicator = false;
+        let mut saw_steer = false;
+        for step in 0..400 {
+            let t = 12.0 + f64::from(step) * 0.1;
+            let m = capture(&road, t);
+            if m.indicator > 0.5 { saw_indicator = true; }
+            if m.steer > 0.08 { saw_steer = true; }
+        }
+        assert!(saw_indicator, "expected right turn indicator before 90-deg corner");
+        assert!(saw_steer, "expected front wheel steering through 90-deg corner");
+
+        // Braking behind an obstacle produces positive nose dip and braking flag.
+        let mut time = 5.0;
+        let obstacle = road.route.at_time(time + 1.8).at;
+        let dt = 1.0 / 120.0;
+        let mut max_dip = 0.0_f32;
+        for _ in 0..240 {
+            road.give_way(&[obstacle], &[], time, dt);
+            time += dt;
+            let m = capture(&road, time);
+            if m.braking { max_dip = max_dip.max(m.pitch_dip); }
+        }
+        assert!(max_dip > 0.015, "expected braking nose dip > 0.015 rad, got {max_dip}");
     }
 }

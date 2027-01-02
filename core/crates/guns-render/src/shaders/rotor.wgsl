@@ -47,32 +47,36 @@ const QUARTER = 1.5707963;
   // How far this place is ahead of the first blade, and half the angle a blade takes up here.
   let ahead = atan2(in.at.y, in.at.x) - d.lie.x;
   let half_blade = 0.5 * d.y.w / r;
-  // One picture's worth of turning, and never less than the blade itself.
-  // Whoever sits under it sees no blades at speed, only thinner light: an eye adds up more than one picture.
+  // Half a picture's worth of turning, as a film camera's shutter takes it, and never less than the blade itself:
+  // at flight speed four soft streaks. One sees that it turns, and sees through it.
+  // Whoever sits under it sees no blades, only thinner light: an eye adds up more than one picture.
   let under = smoothstep(9.0, 6.0, length(d.middle.xyz));
-  let swept = mix(max(d.z.w, 0.02), 0.94 * QUARTER, under * smoothstep(0.10, 0.30, d.z.w));
+  let fast = smoothstep(0.10, 0.35, d.z.w);
+  let swept = mix(max(d.z.w * mix(1.0, 0.5, fast), 0.02), 0.94 * QUARTER, under * fast);
   var there = 0.0;
   let first = ahead - QUARTER * floor(ahead / QUARTER);
   for (var k = -3; k <= 1; k++) {
     let off = first + f32(k) * QUARTER;
     there += max(min(off + half_blade, 0.0) - max(off - half_blade, -swept), 0.0);
   }
-  let share = saturate(there / swept) * smoothstep(d.middle.w, d.middle.w - max(2.0 * soft, 0.03), r);
+  let tip_fade = smoothstep(d.middle.w, d.middle.w - max(2.0 * soft, 0.05), r);
+  let thin = mix(1.0, 0.90, fast);
+  let share = saturate(there / swept) * tip_fade * thin;
   if (share < 0.002) { discard; }
 
   let v = normalize(-in.p);
   let above = dot(d.z.xyz, v) > 0.0;
   let n = select(-d.z.xyz, d.z.xyz, above);
   let along = r / d.middle.w;
-  let edge = soft / d.middle.w;
+  let edge = max(soft / d.middle.w, 0.006);
   let band = smoothstep(d.paint.w - edge, d.paint.w + edge, along) * (1.0 - smoothstep(d.tip.w - edge, d.tip.w + edge, along));
   let paint = mix(d.paint.rgb, d.tip.rgb, band);
   let facing = saturate(dot(n, frame.sun.xyz));
   var light = paint * (in.sun * facing + sky_light(n));
-  // Semi-matt blades send back a broad gleam.
+  // A little of the sky on it, and no more edge-on: shining, it has the colour of the water behind it and is gone.
   let h = normalize(v + frame.sun.xyz);
-  light += in.sun * 0.03 * pow(saturate(dot(n, h)), 40.0) + sky_light(reflect(-v, n)) * (0.02 + 0.10 * pow(1.0 - saturate(dot(n, v)), 5.0));
-  // Edge on, the light has to pass more of it.
-  let seen = 1.0 - pow(1.0 - share, 1.0 / max(abs(dot(n, v)), 0.25));
+  light += in.sun * 0.06 * pow(saturate(dot(n, h)), 24.0) + sky_light(reflect(-v, n)) * 0.06;
+  // Edge-on one looks through more of it, and sees the blades' edges: a dark line, and still not a solid bar.
+  let seen = 1.0 - pow(1.0 - share, 1.0 / max(abs(dot(n, v)), 0.22));
   return vec4f(through_near_air(light, in.p), 1.0) * seen;
 }

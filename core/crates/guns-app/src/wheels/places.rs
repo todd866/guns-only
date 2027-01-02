@@ -14,6 +14,7 @@ struct Place {
     icon: Icon,
     at: Point,
     rally: Option<&'static str>,
+    raid_part: Option<usize>,
     best: Option<f64>,
 }
 
@@ -117,6 +118,21 @@ fn gap(a: Pixel, b: Pixel) -> f32 {
 }
 
 impl Places {
+    #[cfg(test)]
+    pub(crate) fn sign_count(&self) -> usize {
+        self.signs.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn select_raid_part(&mut self, part: usize) -> bool {
+        if let Some(i) = self.signs.iter().position(|s| s.raid_part == Some(part)) {
+            self.lit = i;
+            true
+        } else {
+            false
+        }
+    }
+
     fn layout(&self, wide: f32, cars: &[Pixel]) -> Vec<Pixel> {
         let mut points = Vec::new();
         let cols = ((wide * 0.9 / 114.) as usize).max(3);
@@ -177,16 +193,20 @@ impl Wheels {
         }
         let mut signs = Vec::new();
         for (id,at,best) in self.stage_starts() {
-            signs.push(Place { name: id.replace('-', " ").to_uppercase(), icon: Icon::Flag, at, rally: Some(id), best });
+            signs.push(Place { name: id.replace('-', " ").to_uppercase(), icon: Icon::Flag, at, rally: Some(id), raid_part: None, best });
         }
         if self.strip.present() {
             signs.push(Place { name: crate::words::STRIP.into(), icon: Icon::Lights, at: super::strip::lane(0,0.).0,
-                rally: None, best: self.stages.records.quickest(super::strip::RECORD).map(|t| f64::from(t)*guns_core::DT) });
+                rally: None, raid_part: None, best: self.stages.records.quickest(super::strip::RECORD).map(|t| f64::from(t)*guns_core::DT) });
         }
         if let Some(at) = self.kart_line() {
-            signs.push(Place { name: crate::words::KARTS.into(), icon: Icon::Kart, at, rally: None, best: self.stages.records.quickest(super::karting::RECORD).map(|t| f64::from(t)*guns_core::DT) });
+            signs.push(Place { name: crate::words::KARTS.into(), icon: Icon::Kart, at, rally: None, raid_part: None, best: self.stages.records.quickest(super::karting::RECORD).map(|t| f64::from(t)*guns_core::DT) });
         }
-        let mut add = |name: &str, icon, at| signs.push(Place { name: name.into(), icon, at, rally: None, best: None });
+        if let Some(at) = self.derby_line() {
+            let best = self.derby.as_ref().and_then(|d| d.best).map(|(_, ticks)| f64::from(ticks) * guns_core::DT);
+            signs.push(Place { name: crate::words::DERBY.into(), icon: Icon::Quad, at, rally: None, raid_part: None, best });
+        }
+        let mut add = |name: &str, icon, at| signs.push(Place { name: name.into(), icon, at, rally: None, raid_part: None, best: None });
         if self.strip.present() { add(crate::words::SLED,Icon::Snowmobile,super::bowl::ROAD); }
         if self.strip.present() { add(crate::words::ROUGH,Icon::Rocks,super::rough::LINE[0]); }
         if self.strip.present() && self.sky.snowy() { add(crate::words::PLOUGH,Icon::Plough,[-36709.,-24668.5]); }
@@ -197,6 +217,18 @@ impl Wheels {
         if let Some(strip) = land.runway() {
             let p = strip.point(0.,0.);
             add("AIRFIELD",Icon::Jet,[p.x,p.z]);
+        }
+        if self.explore.raid_unlocked {
+            for (i, stage) in crate::raid::Stage::ALL_PARTS.iter().enumerate() {
+                signs.push(Place {
+                    name: stage.map_name().into(),
+                    icon: Icon::Helicopter,
+                    at: stage.map_at(),
+                    rally: None,
+                    raid_part: Some(i),
+                    best: self.explore.raid_part_best[i],
+                });
+            }
         }
         signs.retain(|p| (-48000. ..=24000.).contains(&p.at[0]) && (-62000. ..=60000.).contains(&p.at[1]));
         let near = |p: &Place| distance(self.here(),p.at);
@@ -217,12 +249,18 @@ impl Wheels {
     }
 
     fn travel(&mut self, place: &Place, seat: usize, now: bool, land: &dyn Land) {
+        if let Some(part) = place.raid_part {
+            self.explore.launch_raid_part = Some(part);
+            self.cancel_planner(MapView::Mini);
+            return;
+        }
         let Some(built) = land.built() else { return };
         let roads = &built.roads;
         let target = place.at;
         let strip = place.name == crate::words::STRIP;
         let kart = place.name == crate::words::KARTS;
-        let plan = |from| if kart { super::karting::guide(roads,from) } else if strip { super::strip::guide(roads,from) } else { Navigation::plan(roads,from,target) };
+        let derby = place.name == crate::words::DERBY;
+        let plan = |from| if kart { super::karting::guide(roads,from) } else if derby { self.derby.as_ref().and_then(|d| d.course.guide(roads, from)) } else if strip { super::strip::guide(roads,from) } else { Navigation::plan(roads,from,target) };
         let from = if now && seat == 1 {
             let Some(c) = self.companion() else { return };
             [c.car.pos.x,c.car.pos.z]
@@ -387,7 +425,9 @@ pub(super) fn draw(o: &mut Overlay, w: &Wheels, page: &Places) {
     let keys = match w.device {
         Device::Remote => ["RING","PLAY"], Device::Pad => ["A","X"], Device::Touch => ["",""], _ => ["ENTER","SPACE"],
     };
-    for (i,title) in ["DRIVE THERE","GO NOW"].iter().enumerate() {
+    let titles = if p.raid_part.is_some() { ["FLY","FLY"] } else { ["DRIVE THERE","GO NOW"] };
+    let count = if p.raid_part.is_some() { 1 } else { 2 };
+    for (i,title) in titles[..count].iter().enumerate() {
         let [x,y,r,b] = foot(wide,i);
         if w.device == Device::Touch { sheet::touch(o,[x+4.,y+4.,r-4.,b-4.]); }
         let dx = if keys[i].is_empty() { 0. } else { sheet::cap(o,[x+14.,941.],1.2,keys[i],false)+10. };
@@ -477,7 +517,7 @@ mod tests {
         w.open_map(&*LAND);
         let page = w.explore.places.as_ref().unwrap();
         assert_eq!(page.signs.iter().filter(|p| p.rally.is_some()).count(),6);
-        assert!((11..=17).contains(&page.signs.len()));
+        assert!((11..=18).contains(&page.signs.len()));
         for wide in [1440.,1920.,2337.] {
             for sign in &page.signs {
                 let cars = [w.here(),sign.at].map(|at| page.view.within(wide,at,44.));

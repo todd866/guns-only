@@ -110,7 +110,7 @@ impl Part {
                 if day { Line::One(One::Run) } else { Line::Fly(Go::Storm) },
             ],
             Part::Space => vec![Line::Fly(Go::Lunar),Line::Fly(Go::Mars),Line::Fly(Go::Venus),Line::Fly(Go::Astronaut)],
-            Part::Ground => vec![Line::Fly(Go::Rally), Line::Fly(Go::Drive), Line::Fly(Go::Tow), Line::Fly(Go::Drone), Line::Fly(Go::Errand), Line::Fly(Go::Day)],
+            Part::Ground => vec![Line::Fly(Go::Rally), Line::Fly(Go::Drive), Line::Fly(Go::Derby), Line::Fly(Go::Tow), Line::Fly(Go::Drone), Line::Fly(Go::Errand), Line::Fly(Go::Day)],
         }
     }
 }
@@ -227,6 +227,7 @@ impl Group {
                 Line::Fly(Go::Dogfight),
                 Line::Into(Part::About),
                 Line::One(One::Sortie),
+                Line::Fly(Go::HillFire),
                 Line::Into(Part::Helicopter),
                 Line::Into(Part::Ground),
                 Line::Karts,
@@ -236,6 +237,7 @@ impl Group {
                 Line::Fly(Go::Dogfight),
                 Line::Into(Part::About),
                 Line::One(One::Sortie),
+                Line::Fly(Go::HillFire),
                 Line::Fly(Go::Space),
                 Line::Into(Part::Helicopter),
                 Line::Into(Part::Ground),

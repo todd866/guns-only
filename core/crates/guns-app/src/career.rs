@@ -70,11 +70,35 @@ pub struct Career {
     tried: Vec<Go>,
     /// The modes whose controls have been shown: see `diagram::Tracker`. One for each kind of controller.
     pub knows: [u32; 4],
+    /// Best Turnagain Arm attack helicopter raid: (seed, score).
+    pub raid_best: Option<(u64, u32)>,
+    /// Fastest clear time (seconds) for each individual Turnagain Arm raid part replayed from the map.
+    pub raid_part_best: [Option<f64>; 4],
+    /// Learned one-time control hints for the attack helicopter raid.
+    pub raid_lessons: u8,
+    /// Number of attack helicopter raids begun, used to pick the next deterministic seed.
+    pub raid_runs: u64,
 }
 
 impl Default for Career {
     fn default() -> Career {
-        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), quickest: Vec::new(), runs: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new(), knows: [0; 4] }
+        Career {
+            callsign: UNNAMED.into(),
+            regard: [0; PEOPLE.len()],
+            bests: Vec::new(),
+            quickest: Vec::new(),
+            runs: Vec::new(),
+            mistakes: Vec::new(),
+            album: Vec::new(),
+            words: Words::default(),
+            light: list::MISSIONS[0].id,
+            tried: Vec::new(),
+            knows: [0; 4],
+            raid_best: None,
+            raid_part_best: [None; 4],
+            raid_lessons: 0,
+            raid_runs: 0,
+        }
     }
 }
 
@@ -141,6 +165,22 @@ impl Career {
             "knows" => self.knows = [words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?.parse().ok()?,
                 // Nobody was told the keys before.
                 words.next().and_then(|w| w.parse().ok()).unwrap_or(0)],
+            "raid-best" => {
+                let seed = words.next()?.parse::<u64>().ok()?;
+                let score = words.next()?.parse::<u32>().ok().filter(|&s| s <= 100)?;
+                self.record_raid(seed, score);
+            }
+            "raid-part" => {
+                let idx = words.next()?.parse::<usize>().ok().filter(|&i| i < 4)?;
+                let secs = words.next()?.parse::<f64>().ok().filter(|s| (0.5..=3_600.0).contains(s))?;
+                self.record_raid_part(idx, secs);
+            }
+            "raid-lessons" => {
+                self.raid_lessons = words.next()?.parse::<u8>().ok()? & 0x0f;
+            }
+            "raid-runs" => {
+                self.raid_runs = words.next()?.parse::<u64>().ok()?;
+            }
             "mistake" => {
                 let (what, times) = (words.next()?, words.next()?.parse().ok()?);
                 if is_plain(what) && self.mistakes.len() < MOST_LINES && !self.mistakes.iter().any(|(w, _)| w == what) {
@@ -185,6 +225,20 @@ impl Career {
         }
         if self.knows != [0; 4] {
             out += &format!("knows {} {} {} {}\n", self.knows[0], self.knows[1], self.knows[2], self.knows[3]);
+        }
+        if let Some((seed, score)) = self.raid_best {
+            out += &format!("raid-best {seed} {score}\n");
+        }
+        for (i, secs) in self.raid_part_best.iter().enumerate() {
+            if let Some(secs) = secs {
+                out += &format!("raid-part {i} {secs:.2}\n");
+            }
+        }
+        if self.raid_lessons != 0 {
+            out += &format!("raid-lessons {}\n", self.raid_lessons);
+        }
+        if self.raid_runs != 0 {
+            out += &format!("raid-runs {}\n", self.raid_runs);
         }
         for (what, times) in &self.mistakes {
             out += &format!("mistake {what} {times}\n");
@@ -244,6 +298,30 @@ impl Career {
         let name = list::find(self.light).map_or("", |m| m.light[0]);
         let shut = list::lights(&list::MISSIONS[0]).find(|m| !self.is_open(m));
         shut.map_or_else(|| format!("LIGHT: {name}"), |m| format!("LIGHT: {name}. BRONZE BRINGS {}", m.light[0]))
+    }
+
+    /// Record a completed Turnagain Arm raid result with its seed. True when it is a new best.
+    pub fn record_raid(&mut self, seed: u64, score: u32) -> bool {
+        if self.raid_best.is_none_or(|(_, best)| score > best) {
+            self.raid_best = Some((seed, score));
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Record a fastest time (seconds) for one of the four Turnagain Arm raid parts played alone from the map.
+    pub fn record_raid_part(&mut self, part: usize, secs: f64) -> bool {
+        if part < self.raid_part_best.len()
+            && secs.is_finite()
+            && secs > 0.0
+            && self.raid_part_best[part].is_none_or(|best| secs < best)
+        {
+            self.raid_part_best[part] = Some(secs);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn best(&self, mission: &str, hands: usize) -> Option<f64> {

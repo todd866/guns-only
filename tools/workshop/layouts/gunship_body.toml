@@ -1,0 +1,129 @@
+# Heavy Two-Seat Tandem Attack Helicopter — Exterior Body Layout
+#
+# All dimensions are in millimetres in aircraft body axes:
+#   +X right, +Y up, +Z forward
+#   Ground contact at rest (with static gear squash 150 mm main / 130 mm tail): Y = -1780 mm.
+#   Uncompressed wheel bottoms: main Y = -1931 mm, tail Y = -1910 mm.
+#
+# Matches exact pivots & locators used by:
+#   - core/crates/guns-flight/src/helo/data.rs (GUNSHIP)
+#   - core/crates/guns-render/src/jets/rotors.rs (HUB, tail_hub, Turning)
+#   - core/crates/guns-app/src/raid/arms.rs (TURRET_AT, PODS_AT)
+#   - tools/art/gunship_cockpit.py (loc_eye = (0, 790, 1470), front eye = (0, 370, 2980))
+#
+# Measured heavy-class tandem attack helicopter proportions (for silhouette accuracy):
+#   Overall fuselage length:  14980 mm  (+5430 nose optics tip .. -9550 fin trailing edge)
+#   Main rotor diameter:      14630 mm  (radius 7315.2 mm, 4 blades, chord 533 mm)
+#   Height to rotor head top:  3900 mm  (ground -1780 mm .. hub cap/swash top +2120 mm)
+#   Height to radome top:      4430 mm  (ground -1780 mm .. radome crown +2650 mm)
+#   Stub wing span:            5660 mm  (-2830 .. +2830 mm incl. wingtip nav-light pods)
+#   Main track:                2702 mm  (-1351 .. +1351 mm)
+#   Wheelbase:                 8819 mm  (main +1485 .. tail -7334 mm)
+#   Tail rotor diameter:       2800 mm  (radius 1400 mm, 4-blade narrow-X scissor 0/55 deg)
+#   Stabilator span:           3440 mm  (-1720 .. +1720 mm)
+#   Static blade droop:         500 mm  (tip 500 mm below root at rest)
+#   Panel shut gaps:              2 mm  (recessed dark seams & bevelled hatch edges)
+
+[meta]
+name = "gunship_body"
+description = "Heavy two-seat tandem attack helicopter exterior (15.0 m fuselage, 14.63 m rotor)"
+fuselage_length_mm = 14980
+rotor_diameter_mm = 14630
+rotor_head_height_mm = 3900
+radome_height_mm = 4430
+wing_span_mm = 5660
+main_track_mm = 2702
+wheelbase_mm = 8819
+main_tyre_radius_mm = 320
+main_tyre_width_mm = 224
+tail_tyre_radius_mm = 190
+tail_tyre_width_mm = 136
+tail_rotor_radius_mm = 1400
+blade_chord_mm = 533
+blade_droop_mm = 500
+blade_twist_deg = 8.0
+blade_tip_sweep_deg = 20.0
+paint_olive_hex = "#3b4235"
+antiglare_mist_hex = "#484e4c"
+
+[budgets]
+lod0_tris = 45000
+lod1_tris = 9000
+lod2_tris = 2200
+max_total_kb = 940
+
+[stations_mm]
+# Fuselage longitudinal stations (Z, +forward)
+optics_front_z = 5430
+nose_collar_z = 4420
+front_glare_z = 4340
+front_windscreen_bot_z = 4280
+front_windscreen_top_z = 3380
+cockpit_step_z = 2520
+rear_windscreen_top_z = 1920
+cockpit_rear_z = 520
+mast_z = 373
+wing_le_root_z = 240
+wing_te_root_z = -1240
+nacelle_intake_z = 680
+nacelle_exhaust_z = -2820
+boom_start_z = -2550
+tailwheel_z = -7334
+fin_le_base_z = -7420
+stabilator_pivot_z = -8100
+tail_rotor_z = -8700
+fin_te_tip_z = -9480
+
+# Key vertical stations (Y, +up)
+ground_rest_y = -1780
+belly_keel_y = -980
+cheek_bot_y = -840
+cheek_top_y = -210
+cockpit_sill_y = -160
+front_canopy_top_y = 755
+rear_canopy_top_y = 1205
+spine_top_y = 1040
+nacelle_center_y = 430
+wing_root_y = -250
+boom_center_y = -180
+stabilator_y = -80
+rotor_hub_y = 1697
+rotor_head_top_y = 2120
+radome_center_y = 2410
+tail_rotor_y = 1760
+fin_tip_y = 2070
+
+# Key lateral half-widths (|X|)
+fuselage_nose_hw = 440
+fuselage_cockpit_hw = 590
+fuselage_mid_hw = 660
+cheek_outer_x = 1015
+nacelle_center_x = 1020
+nacelle_hw = 450
+pylon_inner_x = 1430
+pylon_outer_x = 2240
+wing_tip_x = 2760
+
+[pivots_mm]
+# Exact animated node pivots in body axes (+X right, +Y up, +Z forward)
+body = [0, 0, 0]
+tailplane = [0, -80, -8100]
+optics = [0, -320, 4520]
+mount = [0, -920, 2820]
+leg_main_l = [-1351, -550, 1485]
+wheel_main_l = [-1351, -1611, 1485]
+leg_main_r = [1351, -550, 1485]
+wheel_main_r = [1351, -1611, 1485]
+leg_tail = [0, -360, -7334]
+wheel_tail = [0, -1720, -7334]
+mast = [0, 0, 0]
+rotor = [0, 1697, 373]
+tail_rotor = [-420, 1760, -8700]
+head_front = [0, 380, 2960]
+head_rear = [0, 800, 1440]
+
+[locators_mm]
+loc_eye = [0, 790, 1470]
+loc_light_red = [-2830, -310, 100]
+loc_light_green = [2830, -310, 100]
+loc_light_white = [0, 2060, -8970]

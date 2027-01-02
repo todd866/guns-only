@@ -8,6 +8,7 @@ mod ground;
 pub mod access;
 pub mod bars;
 pub mod base;
+pub mod derby;
 pub mod maps;
 pub mod pack;
 pub mod roads;

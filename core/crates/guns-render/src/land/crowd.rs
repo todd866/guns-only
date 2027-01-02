@@ -113,6 +113,8 @@ pub struct Crowd {
     pub draws: Vec<Batch>,
     /// Where each origin lies from the eye.
     pub origins: Vec<[f32; 4]>,
+    /// Estimated screen-space rasterized scenery pixels (dots): `[total, alpha_tested]`.
+    pub dots: [u64; 2],
     /// Chosen one by one: by fade, then model, then version.
     piles: Vec<Vec<Placed>>,
     // The kit and its crowd share the same lifetime. Only measure models
@@ -123,22 +125,32 @@ pub struct Crowd {
 // A vertical cylinder encloses the rotating branches more tightly than
 // a sphere whose radius includes the full height of a spruce.
 #[derive(Clone, Copy)]
-struct Crown { radius: f32, low: f32, high: f32 }
+struct Crown { radius: f32, low: f32, high: f32, area: [f32; VERSIONS] }
 
 impl Crown {
     fn measure(kit: &Kit, item: usize) -> Self {
-        let mut bounds = Self { radius: 0., low: 0., high: 0. };
+        let mut bounds = Self { radius: 0., low: 0., high: 0., area: [0.0; VERSIONS] };
         // The procedural sprays and simplified crowns can reach beyond
         // the original mesh. Include both sides of every detail fade.
-        for (first,count) in kit.items[item].spans {
-            for &i in &kit.indices[first as usize..(first+count) as usize] {
-                let [x,y,z] = kit.corners[i as usize].at;
-                bounds.radius = bounds.radius.max(x*x+z*z);
+        for (tier, (first, count)) in kit.items[item].spans.into_iter().enumerate() {
+            let mut sum = 0.0_f32;
+            let idx = &kit.indices[first as usize..(first + count) as usize];
+            for &i in idx {
+                let [x, y, z] = kit.corners[i as usize].at;
+                bounds.radius = bounds.radius.max(x * x + z * z);
                 bounds.low = bounds.low.min(y);
                 bounds.high = bounds.high.max(y);
             }
+            for face in idx.as_chunks::<3>().0 {
+                let [a, b, c] = face.map(|i| kit.corners[i as usize].at);
+                let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+                let cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                sum += 0.5 * (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]).sqrt();
+            }
+            bounds.area[tier] = sum;
         }
-        bounds.radius = bounds.radius.sqrt()*1.001; // Quantised heading.
+        bounds.radius = bounds.radius.sqrt() * 1.001; // Quantised heading.
         bounds
     }
 
@@ -176,10 +188,11 @@ fn distant_tree(p: &Placed, corner: [f32;3], sides: &[[f32;3];4], sight: f32, ex
 impl Crowd {
     /// Choose, and write the rows into `placed`.
     #[allow(clippy::too_many_arguments)]
-    pub fn gather(&mut self, gpu: &Gpu, placed: &wgpu::Buffer, view: &View, budget: &Budget, full: f32, kit: &Kit, plants: &Plants, places: &Places, district: &District, jet_wash: bool) {
+    pub fn gather(&mut self, gpu: &Gpu, placed: &wgpu::Buffer, view: &View, budget: &Budget, full: f32, pixel_scale: f32, kit: &Kit, plants: &Plants, places: &Places, district: &District, jet_wash: bool) {
         self.piles.resize_with(FADES.len() * kit.items.len() * VERSIONS, Vec::new);
         self.piles.iter_mut().for_each(Vec::clear);
         self.bounds.resize(kit.items.len(),None);
+        self.dots = [0; 2];
         self.origins.clear();
         self.origins.resize(ORIGINS, [0.0; 4]);
         let from_eye = |p: V3| {
@@ -199,7 +212,7 @@ impl Crowd {
         squares.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         for (_, square) in squares {
             self.origins[square.origin as usize] = from_eye(square.corner);
-            self.add_square(&mut runs, view, &woods, kit, square, jet_wash);
+            self.add_square(&mut runs, view, &woods, pixel_scale, kit, square, jet_wash);
         }
         for s in &places.standing {
             self.add_standing(view, budget, kit, s);
@@ -241,7 +254,14 @@ impl Crowd {
                 let last = (fade == Fade::Whole || (fade == Fade::Near && cutout)) && version == VERSIONS - 1;
                 let [far, beyond]: [&[&[Placed]]; 2] = if last { runs[item].each_ref().map(Vec::as_slice) } else { [&[]; 2] };
                 let (start, count) = kit.items[item].spans[version];
-                for (pile, extra, far, count) in [(pile, extra_whole, far, count), (&[], &[], beyond, kit.items[item].plain)] {
+                let same_plain = count == kit.items[item].plain;
+                let passes = if same_plain {
+                    [(pile, extra_whole, far, beyond, count), (&[] as &[Placed], &[] as &[Placed], &[] as &[&[Placed]], &[] as &[&[Placed]], 0)]
+                } else {
+                    [(pile, extra_whole, far, &[] as &[&[Placed]], count), (&[], &[], beyond, &[], kit.items[item].plain)]
+                };
+                for (pile, extra, far, far2, count) in passes {
+                    if count == 0 { continue; }
                     let first = used;
                     let pile = &pile[..pile.len().min(ROOM - used)];
                     parts.push(pile);
@@ -249,7 +269,7 @@ impl Crowd {
                     let extra = &extra[..extra.len().min(ROOM - used)];
                     parts.push(extra);
                     used += extra.len();
-                    for part in far {
+                    for part in far.iter().chain(far2.iter()) {
                         let part = &part[..part.len().min(spare)];
                         parts.push(part);
                         used += part.len();
@@ -272,7 +292,8 @@ impl Crowd {
         }
     }
 
-    fn add_square<'a>(&mut self, runs: &mut Runs<'a>, view: &View, budget: &Budget, kit: &Kit, square: &'a Square, jet_wash: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn add_square<'a>(&mut self, runs: &mut Runs<'a>, view: &View, budget: &Budget, pixel_scale: f32, kit: &Kit, square: &'a Square, jet_wash: bool) {
         let to = square.corner - view.eye;
         let gap = |v: f64| v.max(-v - SQUARE).max(0.0);
         let level = gap(to.x).powi(2) + gap(to.z).powi(2);
@@ -289,6 +310,8 @@ impl Crowd {
         let kinds = kit.items.len() * VERSIONS;
         // Squared distances at which each of the first two models begins to go, and has gone.
         let ends = [budget.full, budget.simple].map(|end| [(end * (1.0 - BAND)).powi(2), end * end]);
+        let mut dot_sum = 0.0_f64;
+        let mut alpha_sum = 0.0_f64;
         for (item, range) in &square.groups {
             let all = &square.placed[range.clone()];
             // The rest are seen only from nearer than any part of this square is.
@@ -298,9 +321,20 @@ impl Crowd {
             let extent = sides.map(|plane| crown.support(plane));
             let pile = item * VERSIONS;
             let reach = kit.items[*item].reach();
+            let cutout = kit.items[*item].cutout;
             if nearest > budget.simple {
+                let area_far = crown.area[VERSIONS - 1];
                 let visible = |p: &Placed| distant_tree(p,corner,&sides,budget.sight,&extent,jet_wash);
-                runs[*item][usize::from(nearest > PLAIN)].extend(seen.split(|p| !visible(p)).filter(|part| !part.is_empty()));
+                for part in seen.split(|p| !visible(p)).filter(|part| !part.is_empty()) {
+                    for p in part {
+                        let [x, y, z] = core::array::from_fn(|k| corner[k] + p.at[k]);
+                        let d2 = (x * x + y * y + z * z).max(4.0);
+                        let d = f64::from(0.5 * area_far * p.scale * p.scale * pixel_scale / d2);
+                        dot_sum += d;
+                        if cutout { alpha_sum += d; }
+                    }
+                    runs[*item][usize::from(nearest > PLAIN)].push(part);
+                }
                 continue;
             }
             // Only tighten the test near the car, before the shader
@@ -326,12 +360,21 @@ impl Crowd {
                     }
                 }
                 let (version, fade) = tree_model(away, &ends);
+                let d2 = away.max(4.0);
+                let d = f64::from(0.5 * crown.area[version] * p.scale * p.scale * pixel_scale / d2);
+                dot_sum += d;
+                if cutout || fade != Fade::Whole { alpha_sum += d; }
                 self.piles[fade as usize * kinds + pile + version].push(*p);
                 if fade == Fade::Out {
+                    let d_in = f64::from(0.5 * crown.area[version + 1] * p.scale * p.scale * pixel_scale / d2);
+                    dot_sum += d_in;
+                    alpha_sum += d_in;
                     self.piles[Fade::In as usize * kinds + pile + version + 1].push(*p);
                 }
             }
         }
+        self.dots[0] += dot_sum as u64;
+        self.dots[1] += alpha_sum as u64;
     }
 
     fn add_standing(&mut self, view: &View, budget: &Budget, kit: &Kit, s: &Standing) {
@@ -441,7 +484,7 @@ mod tests {
     #[test]
     fn narrow_crown_uses_height_only_on_tilted_planes() {
         let tree = Placed { at:[0.;3], scale:1., turn:turned(0.), tint:[0,0,0,seen_from(1.,true)], tall:18., origin:0 };
-        let crown = Crown { radius:2., low:0., high:18. };
+        let crown = Crown { radius:2., low:0., high:18., area:[0.; VERSIONS] };
         let sees = |x,y,plane| distant_tree(&tree,[x,y,800.],&[plane;4],1800.,&[crown.support(plane);4],false);
         assert!(!sees(-6.,0.,[1.,0.,0.]));
         assert!(sees(-4.9,0.,[1.,0.,0.]));

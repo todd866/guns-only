@@ -229,6 +229,12 @@ pub struct Exploration {
     pub(super) finish: [Option<u32>; 2],
     pub(super) sprint: Option<super::atlas::Sprint>,
     pub(crate) launch_rally: bool,
+    /// Unlocked once the Turnagain Arm raid has been cleared once: shows its 4 parts on the map.
+    pub(crate) raid_unlocked: bool,
+    /// Fastest clear time (seconds) for each individual raid part, shown on the map.
+    pub(crate) raid_part_best: [Option<f64>; 4],
+    /// Set by one press on a raid-part map pin; consumed by `App` to launch that stage alone.
+    pub(crate) launch_raid_part: Option<usize>,
     pub best: [u32; 4],
     pub(super) events: super::events::Events,
     pub manifest: super::supplies::Manifest,
@@ -279,6 +285,9 @@ impl Default for Exploration {
             rival: None,
             finish: [None; 2],
             launch_rally: false,
+            raid_unlocked: false,
+            raid_part_best: [None; 4],
+            launch_raid_part: None,
             best: [0; 4],
             events: Default::default(),
             manifest: Default::default(),

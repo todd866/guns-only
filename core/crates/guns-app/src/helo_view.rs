@@ -266,13 +266,14 @@ pub fn helmet(o: &mut Overlay, jet: &JetFrame, camera: &Camera) {
     o.project_since(mark, 0.8, |_| 1.0);
 }
 
-pub(crate) fn helmet_in(o: &mut Overlay, jet: &JetFrame, camera: &Camera, [left,top,w,h]: [f32;4]) {
+pub fn helmet_in(o: &mut Overlay, jet: &JetFrame, camera: &Camera, [left,top,w,h]: [f32;4]) {
     let ink = [0.25,1.0,0.45,0.94];
     let (x,y) = (left+w*0.5, top+h*0.5);
-    let span = (w*0.31).min(415.0);
+    // Keep speed, torque, heading, and height inside the clear upper canopy glass, off the side pillars and glare shield.
+    let span = (w*0.21).min(300.0);
     let heading = guns_core::units::to_deg(camera.att.forward().heading()).round().rem_euclid(360.0) as u16 as f64;
-    for (value,at) in [(heading,[x,y-h*0.22]), (jet.cas/KT,[x-span,y-h*0.09]),
-                       (jet.agl.max(0.0)/FT,[x+span,y-h*0.09]), (jet.power*100.0,[x-span,y-h*0.033])] {
+    for (value,at) in [(heading,[x,y-h*0.28]), (jet.cas/KT,[x-span,y-h*0.18]),
+                       (jet.agl.max(0.0)/FT,[x+span,y-h*0.18]), (jet.power*100.0,[x-span,y-h*0.115])] {
         o.figures(&format!("{value:.0}"),at,Align::Middle,28.0,ink);
         o.line([at[0]-37.0,at[1]+6.0],[at[0]+37.0,at[1]+6.0],2.0,ink);
     }

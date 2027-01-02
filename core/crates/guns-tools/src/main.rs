@@ -43,9 +43,12 @@ mod cub;
 mod day;
 mod dials;
 mod derby_cast;
+mod drones;
+mod engine;
 mod fire;
 mod fly;
 mod helo;
+mod hillfire;
 mod home;
 mod inbox;
 mod pair;
@@ -58,6 +61,7 @@ mod life;
 mod metalfx;
 mod mission;
 mod drive;
+mod derby;
 mod stages;
 mod strip;
 mod karting;
@@ -66,6 +70,7 @@ mod foot;
 mod props;
 mod quad;
 mod race;
+mod raid;
 mod raid_cast;
 mod tow;
 mod nordo;
@@ -120,7 +125,11 @@ fn main() {
         Some("sledding") => stages::sledding(&args[1..]),
         Some("rough") => stages::rough(&args[1..]),
         Some("fire") => fire::run(&args[1..]),
+        Some("fire-drones") => drones::run(&args[1..]),
+        Some("hillfire") => hillfire::run(&args[1..]),
+        Some("engine") => engine::run(&args[1..]),
         Some("jumps") => stages::jumps(&args[1..]),
+        Some("derby") => derby::run(&args[1..]),
         Some("strip") => strip::run(&args[1..]),
         Some("karting") => karting::run(&args[1..]),
         Some("rally") => drive::rally(&args[1..]),
@@ -128,6 +137,7 @@ fn main() {
         Some("props") => props::run(&args[1..]),
         Some("quad") => quad::run(&args[1..]),
         Some("race") => race::run(&args[1..]),
+        Some("raid") => raid::run(&args[1..]),
         Some("raid-cast") => raid_cast::run(&args[1..]),
         Some("shootout") => shootout::run(&args[1..]),
         Some("space") => space::run(&args[1..]),

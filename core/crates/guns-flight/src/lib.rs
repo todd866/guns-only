@@ -26,6 +26,7 @@ pub mod helo;
 mod jet;
 mod pilot;
 pub mod quad;
+pub mod scooper;
 pub mod trainer;
 mod wake;
 

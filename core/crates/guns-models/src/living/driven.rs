@@ -645,7 +645,27 @@ pub fn mirror_glass() -> Solid {
     let at = |x: f32,y: f32,z: f32| [-0.21+x*ahead+y*up[0]+z*out[0], 1.605+y*up[1]+z*out[1], 0.434-x*aside+y*up[2]+z*out[2]];
     s.skin([5,2],|i,j| at(0.0945*(i as f32/2.5-1.),0.0252*(j as f32-1.),0.005),at(0.,0.,-0.09),&ink([1.;3],Stuff::Silvered));
     look_back(&mut s,0);
+    // The two panes of each door mirror, a hair in front of the glass in parts/body/trim_chassis.py.
+    both(|h| for (y,[wide,high],z,turn) in [(1.329,[0.075,0.076],0.7585,0.14),(1.216,[0.073,0.025],0.759,0.16)] {
+        let at = |u: f32,v: f32| [h*(1.185+u*wide),y+v*high,z-turn*u*wide];
+        s.face(&[at(-1.,-1.),at(1.,-1.),at(1.,1.),at(-1.,1.)],[h*1.185,y,0.9],&ink([1.;3],Stuff::Silvered));
+    });
     s
+}
+
+#[test]
+fn the_door_mirrors_lie_on_the_glass_of_the_trucks_body() {
+    let glass = mirror_glass();
+    let model = crate::Model::read(include_bytes!("../../../../assets/models/pickup_body_lod0.glb")).unwrap();
+    let visor = crate::MATERIALS.iter().position(|m| *m == "visor").unwrap() as u8;
+    let mut met = 0;
+    for c in glass.corners.iter().filter(|c| c.at[0].abs() > 1.) {
+        let near = |p: &&crate::Place| p.owner[1] == visor && (p.pos[0]-c.at[0]).abs() < 0.012 && (p.pos[1]-c.at[1]).abs() < 0.012;
+        let gap = model.places.iter().filter(near).map(|p| p.pos[2]-c.at[2]).fold(f32::MAX, f32::min);
+        assert!((0.0005..0.012).contains(&gap), "{:?} stands {gap} m before the glass", c.at);
+        met += 1;
+    }
+    assert_eq!(met, 16);
 }
 
 /// What somebody in the truck sees of it.
@@ -1132,9 +1152,39 @@ pub fn hand_wheel(detail: bool) -> Solid {
 }
 
 /// Somebody who sits and holds a wheel, seen from outside. His seat is at the middle.
+/// Sculpted face and peaked winter work cap matching the warmth and detail of `derby_people.rs`.
 pub fn driver(fixed_arms: bool) -> Solid {
     let mut s = Solid::default();
-    let (coat, cloth, skin) = (own(1.0, Stuff::Dull), ink([0.085, 0.095, 0.070], Stuff::Dull), ink([0.40, 0.23, 0.15], Stuff::Dull));
+    let coat = own(1.0, Stuff::Dull);
+    let cloth = ink([0.085, 0.095, 0.070], Stuff::Dull);
+    let skin = ink([0.46, 0.25, 0.16], Stuff::Dull);
+    let rosy = ink([0.48, 0.20, 0.14], Stuff::Dull);
+    let hair = ink([0.075, 0.048, 0.028], Stuff::Dull);
+    let brow = ink([0.065, 0.042, 0.025], Stuff::Dull);
+    let lip = ink([0.32, 0.11, 0.08], Stuff::Dull);
+    let eye_white = ink([0.74, 0.72, 0.68], Stuff::Dull);
+    let eye = ink([0.015, 0.018, 0.024], Stuff::Dull);
+    let cap_navy = ink([0.026, 0.058, 0.115], Stuff::Dull);
+    let cap_trim = ink([0.58, 0.48, 0.34], Stuff::Dull);
+    let cap_brim = ink([0.018, 0.036, 0.072], Stuff::Dull);
+
+    let sew = |s: &mut Solid, rows: &[(f32, f32, f32, f32, f32, Ink)]| {
+        const N: usize = 10;
+        let rings: Vec<[[f32; 3]; N]> = rows.iter().map(|&(y, x, z, w, d, _)| {
+            core::array::from_fn(|i| {
+                let (sn, cs) = (core::f32::consts::TAU * i as f32 / N as f32).sin_cos();
+                [x + w * sn, y, z + d * cs]
+            })
+        }).collect();
+        for (pair, row) in rings.windows(2).zip(rows) {
+            s.band(&pair[0], &pair[1], &row.5);
+        }
+        let mid = rows[rows.len() / 2];
+        for i in [0, rows.len() - 1] {
+            s.face(&rings[i], [mid.1, mid.0, mid.2], &rows[i].5);
+        }
+    };
+
     both(|h| {
         s.limb([0.11 * h, 0.10, 0.02], [0.13 * h, 0.12, 0.46], [0.085, 0.066], &cloth);
         s.limb([0.13 * h, 0.14, 0.46], [0.13 * h, -0.24, 0.54], [0.060, 0.050], &cloth);
@@ -1144,19 +1194,97 @@ pub fn driver(fixed_arms: bool) -> Solid {
             s.limb([0.27 * h, 0.32, 0.16], [0.15 * h, 0.38, 0.46], [0.048, 0.036], &coat);
             s.limb([0.15 * h, 0.38, 0.46], [0.13 * h, 0.41, 0.53], [0.040, 0.034], &skin);
         }
-        // Cups over the ears.
-        s.limb([0.075 * h, 0.80, 0.02], [0.125 * h, 0.80, 0.02], [0.050, 0.042], &RUBBER);
     });
     s.slab(&[[-0.13, 0.02, 0.16], [-0.15, 0.40, 0.21], [-0.10, 0.62, 0.17], [-0.03, 0.665, 0.09], [0.05, 0.655, 0.09], [0.10, 0.58, 0.17], [0.13, 0.36, 0.20], [0.14, 0.02, 0.17]], &coat, &coat);
-    // Two bright bands over the coat.
+    // Two bright bands over the coat + collar.
     for y in [0.22, 0.44] {
         s.slab(&[[-0.152, y, 0.212], [-0.156, y + 0.05, 0.214]], &WHITE, &WHITE);
         s.slab(&[[0.142, y + 0.05, 0.206], [0.146, y, 0.204]], &WHITE, &WHITE);
     }
-    s.limb([0.0, 0.62, 0.0], [0.0, 0.74, 0.02], [0.055, 0.052], &skin);
-    s.tube(&[[-0.10, 0.80, 0.045, 0.06], [-0.05, 0.81, 0.082, 0.105], [0.04, 0.80, 0.084, 0.115], [0.095, 0.785, 0.058, 0.085], [0.115, 0.77, 0.02, 0.03]], 10, |_, up| if up > 0.35 { RUBBER } else { skin });
-    // The peak of a cap, and the band that holds the cups.
-    s.face(&[[-0.07, 0.862, 0.07], [0.07, 0.862, 0.07], [0.05, 0.845, 0.19], [-0.05, 0.845, 0.19]], [0.0, 0.0, 0.0], &RUBBER);
+    // Neck & collar
+    sew(&mut s, &[
+        (0.615, 0.0, 0.005, 0.072, 0.070, cap_navy),
+        (0.655, 0.0, 0.012, 0.056, 0.056, skin),
+        (0.715, 0.0, 0.018, 0.052, 0.052, skin),
+    ]);
+    // Sculpted head oval (chin at y = 0.685, crown at y = 0.895 -> natural seated height!)
+    let y0 = 0.685_f32;
+    let hh = 0.210_f32;
+    let hw = 0.092_f32;
+    let hd = 0.102_f32;
+    sew(&mut s, &[
+        (y0, 0.0, 0.024, hw * 0.58, hd * 0.62, skin),
+        (y0 + hh * 0.22, 0.0, 0.022, hw * 0.90, hd * 0.94, skin),
+        (y0 + hh * 0.52, 0.0, 0.016, hw, hd, skin),
+        (y0 + hh * 0.78, 0.0, 0.008, hw * 0.94, hd * 0.96, hair),
+        (y0 + hh, 0.0, 0.0, hw * 0.48, hd * 0.50, hair),
+    ]);
+    // Back-of-head hair / sideburns (reads cleanly through the rear sliding window!)
+    sew(&mut s, &[
+        (y0 + 0.035, 0.0, -0.026, hw * 0.82, hd * 0.72, hair),
+        (y0 + 0.100, 0.0, -0.018, hw * 0.96, hd * 0.88, hair),
+        (y0 + 0.160, 0.0, -0.006, hw * 0.98, hd * 0.94, hair),
+    ]);
+    // Expressive face: prominent nose, brows, eyes with whites, rosy cheeks, warm smile, ears
+    let front_z = 0.016 + hd;
+    let y_eye = y0 + hh * 0.54;
+    let y_brow = y0 + hh * 0.65;
+    let y_nose = y0 + hh * 0.44;
+    let y_mouth = y0 + hh * 0.23;
+    s.limb([0.0, y_nose + 0.018, front_z - 0.010], [0.0, y_nose - 0.008, front_z + 0.028], [0.012, 0.016], &skin);
+    both(|h| {
+        let ex = h * hw * 0.38;
+        s.limb([ex - h * 0.018, y_brow - 0.002, front_z - 0.004], [ex + h * 0.020, y_brow + 0.005, front_z - 0.010], [0.008; 2], &brow);
+        let z_eye = front_z - 0.004;
+        s.face(&[
+            [ex - 0.012, y_eye - 0.008, z_eye],
+            [ex + 0.012, y_eye - 0.008, z_eye],
+            [ex + 0.012, y_eye + 0.009, z_eye],
+            [ex - 0.012, y_eye + 0.009, z_eye],
+        ], [0.0, y_eye, 0.0], &eye_white);
+        s.face(&[
+            [ex - 0.007, y_eye - 0.006, z_eye + 0.003],
+            [ex + 0.007, y_eye - 0.006, z_eye + 0.003],
+            [ex + 0.007, y_eye + 0.007, z_eye + 0.003],
+            [ex - 0.007, y_eye + 0.007, z_eye + 0.003],
+        ], [0.0, y_eye, 0.0], &eye);
+        // Ears & warm rosy cheek pads
+        s.limb([h * (hw + 0.004), y_nose - 0.010, 0.006], [h * (hw + 0.006), y_nose + 0.024, 0.004], [0.013, 0.015], &skin);
+        s.limb([h * hw * 0.50, y_nose - 0.012, front_z - 0.020], [h * hw * 0.54, y_nose - 0.010, front_z - 0.014], [0.015; 2], &rosy);
+    });
+    let zm = front_z - 0.005;
+    s.limb([-0.024, y_mouth + 0.005, zm - 0.003], [0.0, y_mouth - 0.002, zm + 0.004], [0.005; 2], &lip);
+    s.limb([0.0, y_mouth - 0.002, zm + 0.004], [0.024, y_mouth + 0.005, zm - 0.003], [0.005; 2], &lip);
+
+    // Alaska winter peaked cap: snug navy dome with warm wool cuff band & curved front peak!
+    sew(&mut s, &[
+        (y0 + 0.145, 0.0, 0.008, hw * 1.07, hd * 1.08, cap_trim),
+        (y0 + 0.174, 0.0, 0.005, hw * 1.09, hd * 1.10, cap_navy),
+        (y0 + 0.215, 0.0, 0.000, hw * 1.02, hd * 1.04, cap_navy),
+        (y0 + 0.242, 0.0, -0.004, hw * 0.62, hd * 0.66, cap_navy),
+        (y0 + 0.252, 0.0, -0.006, hw * 0.22, hd * 0.24, cap_trim),
+    ]);
+    // Curved cap peak / visor shielding the brow while keeping eyes clearly visible from front 3/4
+    let p_y0 = y0 + 0.158;
+    let p_z0 = 0.016 + hd * 0.90;
+    s.skin([6, 2], |i, j| {
+        let u = i as f32 / 3.0 - 1.0;
+        let t = j as f32 / 2.0;
+        let arch = (1.0 - u * u) * 0.016;
+        let w = hw * (0.84 - 0.14 * t);
+        let z = p_z0 + t * (0.078 + 0.020 * (1.0 - u * u));
+        let y = p_y0 - t * 0.008 + arch * (0.5 + 0.5 * t);
+        [u * w, y, z]
+    }, [0.0, p_y0 - 0.06, p_z0], &cap_brim);
+    s.skin([6, 2], |i, j| {
+        let u = i as f32 / 3.0 - 1.0;
+        let t = j as f32 / 2.0;
+        let arch = (1.0 - u * u) * 0.016;
+        let w = hw * (0.84 - 0.14 * t);
+        let z = p_z0 + t * (0.078 + 0.020 * (1.0 - u * u));
+        let y = p_y0 - 0.007 - t * 0.008 + arch * (0.5 + 0.5 * t);
+        [u * w, y, z]
+    }, [0.0, p_y0 + 0.06, p_z0], &cap_brim);
     s
 }
 

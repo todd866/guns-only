@@ -260,6 +260,11 @@ impl Towns {
         self.over(at, margin).map(|b| b.top(ground)).reduce(f64::max)
     }
 
+    /// Like [`Towns::roof`], standing Alaska commercial buildings at the pavement height of their street side.
+    pub fn roof_with_roads(&self, at: [f64; 2], margin: f64, ground: &Ground, roads: Option<&crate::roads::Roads>) -> Option<f64> {
+        self.over(at, margin).map(|b| b.top_with_roads(ground, roads)).reduce(f64::max)
+    }
+
     /// The buildings that are over a place, or within `margin` metres of it, up to 20.
     pub fn over(&self, at: [f64; 2], margin: f64) -> impl Iterator<Item = &Building> {
         let k = cell(at[1]) * CELLS + cell(at[0]);
@@ -301,7 +306,12 @@ impl Roofs {
             for k in cells(b) {
                 first[k + 2] += 1;
                 let block = &mut tallest[k / CELLS / BLOCK * side + k % CELLS / BLOCK];
-                *block = block.max(b.height + if b.build == Build::House { 7.75 } else { 0. });
+                let margin = match b.build {
+                    Build::House => 7.75,
+                    Build::Block | Build::Tower => 8.0,
+                    _ => 0.0,
+                };
+                *block = block.max(b.height + margin);
             }
         }
         for k in 2..first.len() {
@@ -464,6 +474,134 @@ impl Building {
         } else { ground.height(self.at[0] as f64, self.at[1] as f64) };
         base + self.height as f64
     }
+
+    /// Lowest ground height under the building's centre and corners (inset slightly from the edges).
+    pub fn lowest_corner(&self, height: &impl Fn(f64, f64) -> f64) -> f64 {
+        let (s, c) = math::sin_cos(f64::from(self.heading));
+        let (l, w) = (f64::from(self.length) * 0.45, f64::from(self.width) * 0.45);
+        let at = |x: f64, y: f64| height(f64::from(self.at[0]) + s * y + c * x, f64::from(self.at[1]) + c * y - s * x);
+        [at(0.0, 0.0), at(w, l), at(-w, l), at(w, -l), at(-w, -l)].into_iter().fold(f64::MAX, f64::min)
+    }
+
+    /// World position `[east, north]` of a commercial unit's main street door (`out` metres in front of its `+Z` wall).
+    /// Matches the bay layout in `buildings.wgsl`.
+    pub fn shop_door(&self, out: f64) -> [f64; 2] {
+        let run = f64::from(self.length);
+        let count = (run / 3.4 + 0.5).floor().max(1.0);
+        let pitch = run / count;
+        let u_door = ((count * 0.5).floor() + 0.5) * pitch;
+        let along = u_door - run * 0.5;
+        let front = f64::from(self.width) * 0.5 + out;
+        let (s, c) = math::sin_cos(f64::from(self.heading));
+        [f64::from(self.at[0]) + s * along - c * front, f64::from(self.at[1]) + c * along + s * front]
+    }
+
+    /// Orient a commercial building so its `+local_z` face (`(-cos(h), sin(h))`) faces the nearest real street,
+    /// or the higher street side when two sides face roads, without moving the surveyed footprint.
+    pub fn commercial_face(&self, height: &impl Fn(f64, f64) -> f64, roads: &crate::roads::Roads) -> Building {
+        let h = f64::from(self.heading);
+        let (s, c) = math::sin_cos(h);
+        let [x, z] = self.at.map(f64::from);
+        let hl = f64::from(self.length) * 0.5;
+        let hw = f64::from(self.width) * 0.5;
+        let candidates = [
+            (h, self.length, self.width, [x - c * (hw + 3.0), z + s * (hw + 3.0)], [x - c * (hw + 0.5), z + s * (hw + 0.5)]),
+            (h + core::f64::consts::PI, self.length, self.width, [x + c * (hw + 3.0), z - s * (hw + 3.0)], [x + c * (hw + 0.5), z - s * (hw + 0.5)]),
+            (h + core::f64::consts::FRAC_PI_2, self.width, self.length, [x + s * (hl + 3.0), z + c * (hl + 3.0)], [x + s * (hl + 0.5), z + c * (hl + 0.5)]),
+            (h - core::f64::consts::FRAC_PI_2, self.width, self.length, [x - s * (hl + 3.0), z - c * (hl + 3.0)], [x - s * (hl + 0.5), z - c * (hl + 0.5)]),
+        ];
+        let mut dists = candidates.map(|(_, _, _, p, _)| way_clearance(roads, p, true));
+        let best_street = dists.iter().copied().fold(f64::MAX, f64::min);
+        if best_street > 36.0 {
+            dists = candidates.map(|(_, _, _, p, _)| way_clearance(roads, p, false));
+        }
+        let paves = candidates.map(|(_, _, _, _, d)| pavement_height(d, height, roads));
+        // Long strip blocks front along a long wall (+Z / -Z); compact blocks consider all four sides.
+        let allowed: &[usize] = if self.length >= self.width * 1.65 { &[0, 1] } else { &[0, 1, 2, 3] };
+        let best_d = allowed.iter().map(|&k| dists[k]).fold(f64::MAX, f64::min);
+        // When two allowed sides both face real streets (within 14 m of the road edge and 4 m of the nearest),
+        // pick the higher street side so the door and floor stand at the upper pavement.
+        let mut best = if dists[1] + 0.5 < dists[0] { 1 } else { 0 };
+        if allowed.len() == 4 {
+            let best_x = if dists[3] + 0.5 < dists[2] { 3 } else { 2 };
+            if dists[best_x] + 4.0 < dists[best] {
+                best = best_x;
+            }
+        }
+        if best_d <= 14.0 {
+            let mut highest = f64::NEG_INFINITY;
+            for &k in allowed {
+                if dists[k] <= 14.0 && dists[k] <= best_d + 4.0 && paves[k] > highest {
+                    highest = paves[k];
+                    best = k;
+                }
+            }
+        }
+        let (nh, nlen, nwid, _, _) = candidates[best];
+        Building { heading: wrap_pi(nh), length: nlen, width: nwid, ..*self }
+    }
+
+    /// Floor height for an already street-oriented commercial shop unit (`+local_z` is the street front).
+    /// Places the door sill ~0.10 m above the pavement in front of the door (staying in `[0, 0.25] m` after packing).
+    pub fn oriented_commercial_floor(&self, height: &impl Fn(f64, f64) -> f64, roads: &crate::roads::Roads) -> f64 {
+        pavement_height(self.shop_door(0.5), height, roads) + 0.10
+    }
+
+    /// Street-side floor height for a commercial block or tower on Alaska.
+    /// Tall blocks and towers on a corner stand at the higher of their road-facing sides; shops stand at their door's pavement.
+    pub fn commercial_floor(&self, height: &impl Fn(f64, f64) -> f64, roads: &crate::roads::Roads) -> f64 {
+        let oriented = self.commercial_face(height, roads);
+        let mut floor = oriented.oriented_commercial_floor(height, roads);
+        if self.build == Build::Tower || self.height > 15.5 {
+            let (s, c) = math::sin_cos(f64::from(oriented.heading));
+            let [x, z] = oriented.at.map(f64::from);
+            let hl = f64::from(oriented.length) * 0.5;
+            let hw = f64::from(oriented.width) * 0.5;
+            let sides = [
+                ([x - c * (hw + 3.0), z + s * (hw + 3.0)], [x - c * (hw + 0.5), z + s * (hw + 0.5)]),
+                ([x + c * (hw + 3.0), z - s * (hw + 3.0)], [x + c * (hw + 0.5), z - s * (hw + 0.5)]),
+                ([x + s * (hl + 3.0), z + c * (hl + 3.0)], [x + s * (hl + 0.5), z + c * (hl + 0.5)]),
+                ([x - s * (hl + 3.0), z - c * (hl + 3.0)], [x - s * (hl + 0.5), z - c * (hl + 0.5)]),
+            ];
+            for (probe, edge) in sides {
+                if way_clearance(roads, probe, true) <= 14.0 {
+                    floor = floor.max(pavement_height(edge, height, roads) + 0.10);
+                }
+            }
+        }
+        floor
+    }
+
+    /// Floor height from a terrain-height function, shared by collisions, skyline, shadows and rendering.
+    pub fn floor_from_fn(&self, height: impl Fn(f64, f64) -> f64, roads: Option<&crate::roads::Roads>) -> f64 {
+        if self.build == Build::House {
+            return self.house_base(height).0;
+        }
+        if let Some(roads) = roads
+            && matches!(self.build, Build::Block | Build::Tower)
+        {
+            return self.commercial_floor(&height, roads);
+        }
+        self.lowest_corner(&height)
+    }
+
+    /// Floor height on a map, accounting for San Francisco hills on Pacific and street-side commercial floors on Alaska.
+    pub fn floor_with_roads(&self, ground: &Ground, roads: Option<&crate::roads::Roads>) -> f64 {
+        let coast = *ground.map() == crate::maps::PACIFIC;
+        if coast && self.on_francisco_hills() && matches!(self.build, Build::House | Build::Tower) {
+            return self.hill_base(ground).0;
+        }
+        self.floor_from_fn(|x, z| ground.height(x, z), (!coast).then_some(roads).flatten())
+    }
+
+    /// Roof top height above sea level, unified across rendering, shadows, skyline, roofs and collision.
+    pub fn top_with_roads(&self, ground: &Ground, roads: Option<&crate::roads::Roads>) -> f64 {
+        let coast = *ground.map() == crate::maps::PACIFIC;
+        if !coast && roads.is_some() && matches!(self.build, Build::Block | Build::Tower) {
+            return self.floor_with_roads(ground, roads) + f64::from(self.height);
+        }
+        self.top(ground)
+    }
     /// Drawn with a level top that something could stand on.
     pub fn is_level(&self) -> bool {
         matches!(self.build, Build::Block | Build::Tower | Build::Pier | Build::Containers)
@@ -480,6 +618,86 @@ impl Building {
 fn build_of(b: u8) -> Result<Build, PackError> {
     use Build::*;
     [House, Block, Shed, Hangar, Tower, Barn, Tank, Trailer, Mast, Glasshouse, Pylon, Silo, Fence, Pier, LightPlane, FloatPlane, Airliner, Freighter, Containers].get(b as usize).copied().ok_or(PackError::Damaged)
+}
+
+fn wrap_pi(mut a: f64) -> f32 {
+    while a > core::f64::consts::PI {
+        a -= core::f64::consts::TAU;
+    }
+    while a <= -core::f64::consts::PI {
+        a += core::f64::consts::TAU;
+    }
+    a as f32
+}
+
+/// Distance from `p` to the nearest drivable road edge (negative inside a carriageway).
+/// When `streets_only` is true, service lanes and tracks are ignored.
+pub fn way_clearance(roads: &crate::roads::Roads, p: [f64; 2], streets_only: bool) -> f64 {
+    use crate::roads::Kind;
+    roads.near(p, 48.0).into_iter().filter(|&id| {
+        let w = &roads.ways[id];
+        !w.tunnel && !w.bridge && !matches!(w.kind, Kind::Rail | Kind::Taxiway)
+            && (!streets_only || !matches!(w.kind, Kind::Service | Kind::Track))
+    }).map(|id| roads.away(id, p) - roads.ways[id].width * 0.5).fold(f64::MAX, f64::min)
+}
+
+/// Distance from `p` to the nearest drivable road's outer edge (negative inside a carriageway).
+pub fn road_clearance(roads: &crate::roads::Roads, p: [f64; 2]) -> f64 {
+    way_clearance(roads, p, false)
+}
+
+/// Height of the pavement (sidewalk or cleared shopfront apron) at world point `at`.
+/// Matches `made.rs` kerbed sidewalks (`edge_y + 0.16 + PAVING`) near urban streets and cleared walkways (`ground + 0.05 + PAVING`) elsewhere.
+pub fn pavement_height(at: [f64; 2], height: &impl Fn(f64, f64) -> f64, roads: &crate::roads::Roads) -> f64 {
+    use crate::roads::{Kind, PAVING};
+    let g = height(at[0], at[1]);
+    let base = g + 0.05 + PAVING;
+    let mut best = base;
+    for w in roads.near(at, 20.0) {
+        let way = &roads.ways[w];
+        if way.tunnel || way.bridge || !matches!(way.kind, Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street) {
+            continue;
+        }
+        let line = roads.line(w);
+        let mut best_sq = f64::MAX;
+        let mut proj = [0.0; 2];
+        let mut side = [1.0, 0.0];
+        for pair in line.windows(2) {
+            let a = [f64::from(pair[0][0]), f64::from(pair[0][1])];
+            let b = [f64::from(pair[1][0]), f64::from(pair[1][1])];
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len_sq = dx * dx + dz * dz;
+            if len_sq < 1e-9 {
+                continue;
+            }
+            let t = (((at[0] - a[0]) * dx + (at[1] - a[1]) * dz) / len_sq).clamp(0.0, 1.0);
+            let q = [a[0] + dx * t, a[1] + dz * t];
+            let d2 = math::sq(at[0] - q[0]) + math::sq(at[1] - q[1]);
+            if d2 < best_sq {
+                best_sq = d2;
+                proj = q;
+                let inv = 1.0 / len_sq.sqrt();
+                side = [dz * inv, -dx * inv];
+            }
+        }
+        if best_sq == f64::MAX {
+            continue;
+        }
+        let signed = (at[0] - proj[0]) * side[0] + (at[1] - proj[1]) * side[1];
+        let clear = signed.abs() - way.width * 0.5;
+        if clear > 8.0 {
+            continue;
+        }
+        let bed = crate::roads::lie(height, proj, side, way.width * 0.5);
+        let edge_y = bed.high[usize::from(signed > 0.0)];
+        let sidewalk_y = edge_y + 0.16 + PAVING;
+        let weight = 1.0 - math::smoothstep(clear, 3.0, 8.0);
+        let cand = base + (sidewalk_y - base).max(0.0) * weight;
+        if cand > best {
+            best = cand;
+        }
+    }
+    best
 }
 
 #[cfg(test)]
