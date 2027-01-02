@@ -60,7 +60,9 @@ impl Person {
             0.10 + 1.75 * slip
         };
         self.vel = self.vel + (to - self.vel) * lag(DT, tau);
-        if push == 0.0 && self.vel.length() < 0.02 {
+        // A push so slight that a step of it is less than this moves nobody, and a worn stick gives one all the time. On ice
+        // every start is as slow as that.
+        if (push == 0.0 || slip == 0.0) && self.vel.length() < 0.02 {
             self.vel = V3::ZERO;
         }
         let from = self.pos;

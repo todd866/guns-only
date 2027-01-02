@@ -149,7 +149,11 @@ def plainer(model):
             for name, which in part["attributes"].items():
                 values = layout["accessors"][which]
                 view = layout["bufferViews"][values["bufferView"]]
-                assert values["componentType"] == 5126 and "byteStride" not in view, name
+                # Already no wider than it needs to be: see tools/workshop/slim.py.
+                if values["componentType"] != 5126:
+                    assert values["componentType"] in (5120, 5121, 5122, 5123), name
+                    continue
+                assert "byteStride" not in view, name
                 at, count = start + view.get("byteOffset", 0), view["byteLength"] // 4
                 exact = np.frombuffer(model, "<f4", count, at)
                 body[at : at + 4 * count] = (np.round(exact * steps[name]) / steps[name] + 0.0).astype("<f4").tobytes()
